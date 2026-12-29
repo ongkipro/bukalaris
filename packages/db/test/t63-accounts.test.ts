@@ -59,7 +59,7 @@ describe("SA-23 search: canonical forms, masked hits, rate limit, no raw query i
     expect(json).not.toContain("Rahayu");
   });
 
-  it("a staff identity never appears; a phone query is canonicalized but matches no seller account; unknown input gives nothing", async () => {
+  it("a staff identity never appears; a phone query is canonicalized and matches nobody when no store shows it; unknown input gives nothing", async () => {
     const op = await makeOperator(SUPPORT);
     const [staffUser] = await admin.select().from(user).where(eq(user.id, op.userId));
     expect((await searchAccounts(op, { query: staffUser!.email })).hits).toEqual([]);

@@ -16,6 +16,7 @@ import { withPersonalDataAccess, PURPOSES_BY_CAPABILITY } from "./console-access
 import { activeRevealedFields } from "./accounts-governance-reveal.ts";
 import { canonicalPhone, maskEmail, maskName, queryFingerprint, requireAccountTarget, requireOpenCase } from "./accounts-governance.ts";
 import { affiliateProjection } from "./accounts-governance-affiliate.ts";
+import { MAIL_KIND, UNKNOWN_MAILS, type MailKind } from "./jobs/observability.ts";
 import type { PlatformCapability } from "./schema-ops.ts";
 
 export type AccountKind = "seller" | "affiliate" | "buyer";
@@ -53,6 +54,8 @@ export interface AccountDiagnostics {
   openCases: { id: number; caseNumber: string; title: string; status: string }[];
   history: { id: number; fromStatus: string | null; toStatus: string; reasonCode: string; createdAt: Date }[];
   actions: { id: number; actionKind: string; status: string; resultCode: string | null; approvalRequestId: number | null; createdAt: Date }[];
+  /** The last mails to the account's own address: what for, when and where each stands. Never a subject or a body, and none it got as a buyer. */
+  mails: { id: number; kind: MailKind; state: "pending" | "accepted" | "bounced" | "failed" | "expired" | "unknown"; createdAt: Date }[];
   /** Fields whose reveal window is still open for THIS staff member; empty once the window ends (masked again). */
   revealed: { field: "email" | "name"; value: string; expiresAt: Date }[];
 }
@@ -76,12 +79,12 @@ export const sellerProjection: AccountProjection = {
   kind: "seller",
   capability: "accounts.read",
   async find(tx, q) {
-    // Seller team accounts carry an e-mail only; a phone query is accepted and canonicalized but has nothing to match until a verified phone exists.
-    if (q.kind === "phone") return [];
+    // An account keeps no phone number: a number finds the owners of the stores that show it as their WhatsApp. Anyone may type a number there, so a hit is a lead and proves nothing about who is asking.
+    const byStorePhone = sql`exists (select 1 from ${membership} m join ${store} s on s.id = m.store_id where m.user_id = ${user.id} and m.role = 'owner' and s.whatsapp = ${q.value})`;
     const rows = await tx
       .select({ id: user.id, name: user.name, email: user.email, suspendedAt: user.suspendedAt, memberships: sql<number>`(select count(*)::int from ${membership} m where m.user_id = ${user.id})` })
       .from(user)
-      .where(and(q.kind === "email" ? sql`lower(${user.email}) = ${q.value}` : eq(user.id, q.value), notStaff, isSeller))
+      .where(and(q.kind === "phone" ? byStorePhone : q.kind === "email" ? sql`lower(${user.email}) = ${q.value}` : eq(user.id, q.value), notStaff, isSeller))
       .limit(5);
     return rows.map((r) => ({ kind: "seller" as const, id: r.id, maskedName: maskName(r.name), maskedEmail: maskEmail(r.email), status: status(r.suspendedAt), memberships: r.memberships }));
   },
@@ -89,7 +92,7 @@ export const sellerProjection: AccountProjection = {
     // A user with no store membership is no seller team account (the search finds none either); an affiliate-only user is SA-11's (D-72).
     const [u] = await tx.select({ id: user.id, name: user.name, email: user.email, emailVerified: user.emailVerified, twoFactorEnabled: user.twoFactorEnabled, suspendedAt: user.suspendedAt }).from(user).where(and(eq(user.id, id), notStaff, isSeller));
     if (!u) return null;
-    const [members, sessions, openCases, history, actions, affiliateRows] = await Promise.all([
+    const [members, sessions, openCases, history, actions, affiliateRows, mails] = await Promise.all([
       tx.select({ storeId: store.id, storeName: store.name, storeSlug: store.slug, storeStatus: store.status, role: membership.role }).from(membership).innerJoin(store, eq(store.id, membership.storeId)).where(eq(membership.userId, id)).orderBy(store.id),
       tx.select({ active: sql<number>`count(*) filter (where ${session.expiresAt} > now())::int`, newest: sql<Date | string | null>`max(${session.createdAt}) filter (where ${session.expiresAt} > now())` }).from(session).where(eq(session.userId, id)),
       tx.select({ id: supportCase.id, caseNumber: supportCase.caseNumber, title: supportCase.title, status: supportCase.status }).from(supportCase).where(and(
@@ -100,6 +103,10 @@ export const sellerProjection: AccountProjection = {
       tx.select({ id: accountStatusEvent.id, fromStatus: accountStatusEvent.fromStatus, toStatus: accountStatusEvent.toStatus, reasonCode: accountStatusEvent.reasonCode, createdAt: accountStatusEvent.createdAt }).from(accountStatusEvent).where(and(eq(accountStatusEvent.subjectKind, "user"), eq(accountStatusEvent.subjectId, id))).orderBy(desc(accountStatusEvent.id)).limit(20),
       tx.select({ id: supportAction.id, actionKind: supportAction.actionKind, status: supportAction.status, resultCode: supportAction.resultCode, approvalRequestId: supportAction.approvalRequestId, createdAt: supportAction.createdAt }).from(supportAction).where(and(eq(supportAction.subjectKind, "user"), eq(supportAction.subjectId, id))).orderBy(desc(supportAction.id)).limit(20),
       tx.select({ id: affiliate.id }).from(affiliate).where(eq(affiliate.userId, id)).limit(1),
+      // lazy: to_email has no index, so this scans the table; add one when mail_outbox grows large.
+      tx.execute<{ id: string | number; kind: MailKind; state: AccountDiagnostics["mails"][number]["state"]; created_at: Date | string }>(sql`
+        select id, ${MAIL_KIND} as kind, case when delivery_status = 'pending' and id in ${UNKNOWN_MAILS} then 'unknown' else delivery_status end as state, created_at
+        from mail_outbox where lower(to_email) = lower(${u.email}) and one_time_purpose is distinct from 'buyer_proof' and recipient is distinct from 'buyer' order by id desc limit 5`),
     ]);
     const s = sessions[0]!;
     return {
@@ -119,6 +126,7 @@ export const sellerProjection: AccountProjection = {
       openCases: openCases.map((c) => ({ ...c, caseNumber: c.caseNumber! })),
       history,
       actions,
+      mails: [...mails].map((m) => ({ id: Number(m.id), kind: m.kind, state: m.state, createdAt: new Date(m.created_at) })),
     };
   },
 };
@@ -152,7 +160,7 @@ export async function searchAccounts(op: OperatorScope, raw: unknown, env: NodeJ
   await requirePlatformCap(op, "accounts.read");
   const i = searchInput.parse(raw);
   const canon = canonicalizeQuery(i.query);
-  if (!canon) throw new DomainError("query_invalid", "Masukkan email, nomor ponsel, atau ID akun (minimal 3 karakter).");
+  if (!canon) throw new DomainError("query_invalid", "Tulis email lengkap, nomor ponsel, atau ID akun. Untuk nama toko, cari di halaman Toko.");
   const fp = queryFingerprint(`${canon.kind}:${canon.value}`, env);
   // The attempt is counted first, in its own transaction under a per-staff lock, so concurrent searches cannot slip past the limit.
   const { max, windowMs } = searchLimit(env);

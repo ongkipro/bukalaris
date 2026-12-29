@@ -131,6 +131,12 @@ export async function providerGuard<T>(fn: () => Promise<T>, keyRefused?: string
   try {
     return await fn();
   } catch (err) {
+    // The switch of the platform is no business of a buyer (`keyRefused` is only given for the seller's own form).
+    if (keyRefused === undefined && err instanceof DomainError && err.code === "provider_off") {
+      const off = new DomainError("provider_off", SHIPPING_NOT_READY_MESSAGE);
+      off.cause = err;
+      throw off;
+    }
     if (!(err instanceof MengantarError)) throw err;
     const e = keyRefused && (err.status === 401 || err.status === 403) ? new DomainError("key_refused", keyRefused) : new DomainError("provider", "Layanan ongkir sedang gangguan. Coba lagi sebentar.");
     e.cause = err;

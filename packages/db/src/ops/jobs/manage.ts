@@ -3,7 +3,7 @@ import type { Db, Executor } from "../../client.ts";
 import type { OperatorScope } from "../../platform/scoped.ts";
 import { auditLog, job } from "../../schema.ts";
 import { requirePlatformCap } from "../capabilities.ts";
-import { deadLetterKey } from "./observability.ts";
+import { deadLetterKey, refusedUnsent } from "./observability.ts";
 import { JOB_CHANNEL, type Job, kindPolicy } from "./jobs.ts";
 
 // Operator-side job management (JOB-22, OBS-7, D-21, T-74). Every service takes the Owner console scope and
@@ -77,13 +77,33 @@ export async function resolveUnknownJob(op: OperatorScope, input: { jobId: numbe
   await settleUnknownJob(op.exec, { ...input, actorUserId: op.userId });
 }
 
+/**
+ * Send the mails of one `unknown` group again (`deadLetterKey`) when the provider's answer proves none was sent (`refusedUnsent`, read again on every locked job).
+ * Each job is settled as `effect_absent` in its own transaction with its own audit row; one that changed meanwhile is left alone.
+ */
+export async function resendRefusedMails(op: OperatorScope, input: { key: string; evidence: string }): Promise<number> {
+  await requirePlatformCap(op, JOBS_MANAGE_CAPABILITY);
+  const rows = await op.exec.select({ id: job.id }).from(job).where(and(eq(job.kind, "mail.deliver"), eq(job.status, "unknown"), eq(deadLetterKey, input.key))).orderBy(asc(job.id)).limit(REQUEUE_GROUP_MAX);
+  let done = 0;
+  for (const { id } of rows) {
+    try {
+      await settleUnknownJob(op.exec, { jobId: id, outcome: "effect_absent", evidence: input.evidence, actorUserId: op.userId, onlyIf: refusedUnsent });
+      done += 1;
+    } catch (err) {
+      if (!(err instanceof JobManageError && (err.code === "not_unknown" || err.code === "not_found"))) throw err;
+    }
+  }
+  return done;
+}
+
 /** The state change itself, without a capability check: reached by an authorised operator above or by the automatic reconciler. */
-async function settleUnknownJob(db: Executor, input: { jobId: number; outcome: "effect_confirmed" | "effect_absent"; actorUserId: string; evidence: string }): Promise<void> {
+async function settleUnknownJob(db: Executor, input: { jobId: number; outcome: "effect_confirmed" | "effect_absent"; actorUserId: string; evidence: string; onlyIf?: (j: Job) => boolean }): Promise<void> {
   const evidence = needReason(input.evidence);
   await db.transaction(async (tx) => {
     const [j] = await tx.select().from(job).where(eq(job.id, input.jobId)).for("update");
     if (!j) throw new JobManageError("not_found", `job ${input.jobId} not found`);
     if (j.status !== "unknown") throw new JobManageError("not_unknown", `job ${j.id} is ${j.status}, only unknown jobs are reconciled`);
+    if (input.onlyIf && !input.onlyIf(j)) throw new JobManageError("not_unknown", `job ${j.id} may have had its effect`);
     await tx
       .update(job)
       .set(

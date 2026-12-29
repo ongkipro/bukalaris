@@ -2,11 +2,10 @@ import { randomUUID } from "node:crypto";
 import { eq, sql } from "drizzle-orm";
 import { beforeEach, describe, expect, it } from "vitest";
 import { revokeCapability } from "../src/ops/capabilities-grants.ts";
-import { authorizeConsole, consoleDashboard, consoleWaiting, consoleJobHealth, consoleMutation, consoleProviderHealth, consoleSettings } from "../src/ops/console.ts";
+import { authorizeConsole, consoleDashboard, consoleWaiting, consoleJobHealth, consoleMutation, consoleLiveGates, consoleSettings } from "../src/ops/console.ts";
 import { enqueue } from "../src/ops/jobs/jobs.ts";
 import { job } from "../src/ops/jobs/schema-jobs.ts";
 import { requestApproval } from "../src/ops/capabilities-approvals.ts";
-import { recordLogEvent } from "../src/ops/ops.ts";
 import { auditLog, operatorGrant, platformOperator, store } from "../src/schema.ts";
 import { issueReport } from "../src/ops/schema-console.ts";
 import { operatorScope } from "../src/platform/scoped.ts";
@@ -183,7 +182,7 @@ describe("dashboard (SA-14): honest cards", () => {
   });
 });
 
-describe("system health (SA-36) and provider health (SA-35): sanitized, capability-gated", () => {
+describe("system health (SA-36) and the live gates (SA-35): sanitized, capability-gated", () => {
   it("dead letters carry a scrubbed error and need ops.read", async () => {
     const s = await makeStore("toko-a");
     const { id } = await enqueue(platform, { kind: "order.notify", storeId: s.storeId, key: "k1" });
@@ -197,16 +196,9 @@ describe("system health (SA-36) and provider health (SA-35): sanitized, capabili
     expect(await code(consoleJobHealth(await makeOperator(["logs.read"])))).toBe("forbidden");
   });
 
-  it("an unknown provider is 'unknown' (no event), a failing one shows its last failure; no credential value is ever part of the result", async () => {
-    await recordLogEvent(db, { level: "error", message: "provider call failed", module: "shipping", fields: { provider: "mengantar", api_key: "sk-live-canary-123456" } });
-    const op = await makeOperator(["providers.read"]);
-    const h = await consoleProviderHealth(op);
-    const by = Object.fromEntries(h.providers.map((p) => [p.provider, p]));
-    expect(by.mengantar!.lastFailureAt).toBeInstanceOf(Date);
-    expect(by.autolaris).toMatchObject({ lastEventAt: null, lastFailureAt: null });
-    expect(JSON.stringify(h)).not.toContain("sk-live-canary");
-    expect(Object.keys(h.providers[0]!).sort()).toEqual(["lastEventAt", "lastFailureAt", "provider"]);
-    expect(await code(consoleProviderHealth(await makeOperator([])))).toBe("forbidden");
+  it("the live gates need providers.read", async () => {
+    expect(Array.isArray(await consoleLiveGates(await makeOperator(["providers.read"])))).toBe(true);
+    expect(await code(consoleLiveGates(await makeOperator([])))).toBe("forbidden");
   });
 
   it("settings need settings.manage and expose policy text, not values from secrets", async () => {

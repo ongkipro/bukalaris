@@ -9,8 +9,9 @@ import type { Executor } from "../client.ts";
 import { digitalPrepaidReady, hasOwnAccountSql, physicalActivationAllowed, storeMoneyMode, type MoneyMode } from "../ledger/boundary.ts";
 import { requirePlatformCap } from "../ops/capabilities.ts";
 import { DomainError, requireCap, requireRead, type OperatorScope, type SellerScope } from "../platform/scoped.ts";
+import { openOwnerInvitation, type OwnerInvitation } from "../platform/accounts.ts";
 import { inStore } from "../platform/tenant.ts";
-import { product, sellerTermsVersion, store, storeTermsAcceptance } from "../schema.ts";
+import { membership, product, sellerTermsVersion, store, storeTermsAcceptance } from "../schema.ts";
 import { courierSwitches } from "../shipping/rules.ts";
 import { webhookSecretStores } from "../shipping/sync.ts";
 import { gatewayEnabled } from "./gateway.ts";
@@ -143,20 +144,26 @@ export async function operatorSetupChecklist(op: OperatorScope, storeId: number)
   return storeSetup(op.exec, storeId);
 }
 
+/** Nobody belongs to the store yet, by what became of the invitation of its owner. */
+export type OwnerBlocker = `owner_${OwnerInvitation["state"] | "none"}`;
 export type SellingBlocker = SetupStepId | "product";
 /** What keeps a store from selling: its first open required step, and after those a product on sale. Null: it can sell. */
 export const sellingBlocker = (c: SetupChecklist): SellingBlocker | null => c.steps.find((st) => !st.done && !st.recommended)?.id ?? (c.productOnSale ? null : "product");
 /**
- * T-188: the active stores that cannot sell yet with what blocks each, of `among` or of all. The tile, the group and the row of the store list all read
+ * T-188: the active stores that cannot sell yet with what blocks each, of `among` or of all. Without a member no setup step can be taken, so the owner's invitation comes first. The tile, the group and the row of the store list all read
  * this, so a count is the rows it opens. A suspended store is another matter and is left out.
  * lazy: without `among` this reads the setup rows of every active store in about ten queries; keep a stored flag when there are thousands of stores.
  */
-export async function sellingBlockers(op: OperatorScope, among?: number[]): Promise<Map<number, SellingBlocker>> {
+export async function sellingBlockers(op: OperatorScope, among?: number[]): Promise<Map<number, SellingBlocker | OwnerBlocker>> {
   await requirePlatformCap(op, "tenants.read");
   const active = await op.exec.select({ id: store.id }).from(store).where(and(eq(store.status, "active"), among && inArray(store.id, among)));
   const inputs = await setupInputs(op.exec, active.map((s) => s.id));
+  const manned = new Set((await op.exec.selectDistinct({ id: membership.storeId }).from(membership).where(inArray(membership.storeId, active.map((s) => s.id)))).map((m) => m.id));
+  const owners = new Map<number, OwnerBlocker>();
+  // lazy: one query per store without a member, which is none or a few; join them when many invitations are open at once.
+  for (const { id } of active) if (!manned.has(id)) owners.set(id, `owner_${(await openOwnerInvitation(op.exec, id))?.state ?? "none"}`);
   return new Map([...inputs].flatMap(([id, input]) => {
-    const blocker = sellingBlocker(setupChecklist(input));
+    const blocker = owners.get(id) ?? sellingBlocker(setupChecklist(input));
     return blocker ? [[id, blocker] as const] : [];
   }));
 }

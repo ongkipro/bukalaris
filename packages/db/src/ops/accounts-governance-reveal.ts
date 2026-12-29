@@ -12,7 +12,7 @@ import { auditLog, membership, platformOperator, user } from "../schema.ts";
 import { pageAt } from "../platform/page.ts";
 import { DomainError, type OperatorScope } from "../platform/scoped.ts";
 import { consumeApproval, canonicalPayload, liveApprovals, payloadHash, requestApproval, type LiveApproval } from "./capabilities-approvals.ts";
-import { BREAK_GLASS_ALLOWLIST, requirePlatformCap } from "./capabilities.ts";
+import { BREAK_GLASS_ALLOWLIST, capabilityHolders, requirePlatformCap } from "./capabilities.ts";
 import { withPersonalDataAccess } from "./console-access.ts";
 import { maskName, OPEN_CASE_STATUSES, requireAccountTarget, requireOpenCase, reasonText } from "./accounts-governance.ts";
 import { supportCase } from "./schema-governance.ts";
@@ -192,16 +192,10 @@ export async function activateBreakGlass(op: OperatorScope, approvalId: number):
       .returning({ id: breakGlassGrant.id, startsAt: breakGlassGrant.startsAt, expiresAt: breakGlassGrant.expiresAt });
     await tx.insert(auditLog).values({ actorUserId: op.userId, actorCapability: "break_glass.approve", action: "break_glass.grant", subjectKind: "user", subjectId: p.userId, caseId: cited.caseNumber, accessLevel: "write", outcome: "allowed", reason: `grant:${g!.id} approval:${approvalId}` });
     // Every holder of audit.read is told at grant time (ids and times only: no contact, no reason text).
-    const holders = await tx
-      .selectDistinct({ email: user.email })
-      .from(operatorGrant)
-      .innerJoin(platformOperator, eq(platformOperator.userId, operatorGrant.userId))
-      .innerJoin(user, eq(user.id, operatorGrant.userId))
-      .where(and(eq(operatorGrant.capability, "audit.read"), isNull(platformOperator.deactivatedAt), sql`(${operatorGrant.expiresAt} is null or ${operatorGrant.expiresAt} > now())`));
     const mailer = dbMailer(tx);
-    for (const h of holders) {
+    for (const to of await capabilityHolders(tx, "audit.read")) {
       await mailer.send({
-        to: h.email,
+        to,
         subject: `Akses darurat #${g!.id} diberikan`,
         text: [`Akses darurat #${g!.id} untuk kasus ${cited.caseNumber} diberikan.`, `Peminta: ${op.userId}; penyetuju: ${decidedBy}.`, `Berlaku sampai ${g!.expiresAt.toISOString()}.`, "Tinjau di Owner console setelah akses berakhir."].join("\n"),
       });

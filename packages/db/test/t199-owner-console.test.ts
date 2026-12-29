@@ -268,8 +268,8 @@ describe("outgoing mail and the subscription's history", () => {
     await mail({ deliveryStatus: "accepted", deliveredAt: new Date() });
     const { rows } = await consoleMailHealth(await makeOperator(["ops.read"]));
     expect(rows).toEqual([
-      { kind: "invitation", accepted: 0, pending: 1, refused: 2, expired: 0, lastAcceptedAt: deliveredAt },
-      { kind: "other", accepted: 1, pending: 0, refused: 0, expired: 0, lastAcceptedAt: expect.any(Date) },
+      { kind: "invitation", accepted: 0, pending: 1, unknown: 0, refused: 2, expired: 0, lastAcceptedAt: deliveredAt },
+      { kind: "other", accepted: 1, pending: 0, unknown: 0, refused: 0, expired: 0, lastAcceptedAt: expect.any(Date) },
     ]);
     expect(JSON.stringify(rows)).not.toMatch(/rahasia/i);
     expect(await code(consoleMailHealth(await makeOperator(["tenants.read"])))).toBe("forbidden");

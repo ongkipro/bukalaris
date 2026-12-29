@@ -29,15 +29,16 @@ const openInput = z.strictObject({
   reason: reasonText,
 });
 
-/** Open a case (cases.write). The new row and its audit row are one transaction. */
+/** Open a case (cases.write). The new row, its reason as the first note and its audit row are one transaction. */
 export async function openCase(op: OperatorScope, raw: unknown): Promise<{ id: number; caseNumber: string }> {
   const i = openInput.parse(raw);
   if ((i.subjectKind === undefined) !== (i.subjectId === undefined)) throw new DomainError("invalid", "Jenis dan ID subjek harus diisi bersamaan.");
-  return governed(op, { capability: "cases.write", action: "case.open", subjectKind: "case", subjectId: "new", reasonCode: i.reasonCode, reason: i.reason }, async (tx) => {
+  return governed(op, { capability: "cases.write", action: "case.open", subjectKind: "case", subjectId: (c) => String(c.id), reasonCode: i.reasonCode, reason: i.reason }, async (tx) => {
     const [row] = await tx
       .insert(supportCase)
       .values({ kind: i.kind, subjectKind: i.subjectKind ?? null, subjectId: i.subjectId ?? null, title: scrubText(i.title, 200), priority: i.priority, dueAt: i.dueAt ?? null, openedByUserId: op.userId, assigneeUserId: op.userId })
       .returning({ id: supportCase.id, caseNumber: supportCase.caseNumber });
+    await tx.insert(supportCaseNote).values({ caseId: row!.id, kind: "note", authorUserId: op.userId, body: scrubText(i.reason, 500) });
     return { id: row!.id, caseNumber: row!.caseNumber! };
   });
 }

@@ -1,9 +1,10 @@
 // Owner console capability checks (T-60, IAM-8, IAM-15). A capability is a standing `operator_grant` row that has
 // not expired, re-read from the database on every call (never from a cookie or a cached scope). Seller membership,
 // break-glass elevations and role presets never count here: the server authorizes by explicit grant only.
-import { and, asc, eq, gt, isNull, or, sql } from "drizzle-orm";
+import { and, asc, eq, gt, isNull, ne, or, sql } from "drizzle-orm";
+import { z } from "zod";
 import type { Executor } from "../client.ts";
-import { auditLog, operatorGrant, platformOperator } from "../schema.ts";
+import { auditLog, operatorGrant, platformOperator, user } from "../schema.ts";
 import { DomainError, type OperatorScope } from "../platform/scoped.ts";
 import type { PlatformCapability } from "./schema-ops.ts";
 
@@ -39,6 +40,17 @@ export async function holdsCapability(exec: Executor, userId: string, capability
     )
     .limit(1);
   return row !== undefined;
+}
+
+/** The addresses of the active staff who hold `capability` now, for a mail about their work; `except` leaves one person out. */
+export async function capabilityHolders(exec: Executor, capability: PlatformCapability, except?: string): Promise<string[]> {
+  const rows = await exec
+    .selectDistinct({ email: user.email })
+    .from(operatorGrant)
+    .innerJoin(platformOperator, eq(platformOperator.userId, operatorGrant.userId))
+    .innerJoin(user, eq(user.id, operatorGrant.userId))
+    .where(and(eq(operatorGrant.capability, capability), isNull(platformOperator.deactivatedAt), or(isNull(operatorGrant.expiresAt), gt(operatorGrant.expiresAt, sql`now()`)), except === undefined ? undefined : ne(user.id, except)));
+  return rows.map((r) => r.email).filter((e) => z.email().safeParse(e).success); // an address no mailer takes must not stop the work it tells about
 }
 
 export const hasPlatformCap = (op: OperatorScope, cap: PlatformCapability) => holdsCapability(op.exec, op.userId, cap);

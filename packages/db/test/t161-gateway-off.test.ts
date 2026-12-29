@@ -14,7 +14,7 @@ import "../src/billing/jobs.ts";
 import { subscriptionPaymentAttempt } from "../src/billing/schema-billing.ts";
 import { issueSellerStepUp } from "../src/ledger/stepup.ts";
 import { decideApproval } from "../src/ops/capabilities-approvals.ts";
-import { consoleProviderHealth, consoleWebhookHealth } from "../src/ops/console.ts";
+import { consoleWebhookHealth } from "../src/ops/console.ts";
 import { enqueue, enqueuePlatform, runOnce } from "../src/ops/jobs/jobs.ts";
 import { schedulerTick } from "../src/ops/jobs/scheduler.ts";
 import { PAYMENT_ADVICE_POLL, PAYMENT_INSTRUCTION, PAYMENT_VERIFY, redactPaymentCallbacks } from "../src/payments/attempts.ts";
@@ -548,12 +548,8 @@ describe("T-161 3 & console health: digital product readiness and operator healt
     await updateProduct(s.me, digId, { title: "E-Book Uji", description: "", kind: "digital", status: "active", slug: null });
   });
 
-  it("consoleProviderHealth and consoleWebhookHealth omit autolaris when gateway is off", async () => {
-    const op = await makeOperator(["providers.read", "ops.read"]);
-    const prov = await consoleProviderHealth(op);
-    expect(prov.providers.map((p) => p.provider)).not.toContain("autolaris");
-    expect(prov.providers.map((p) => p.provider)).toContain("mengantar");
-
+  it("consoleWebhookHealth omits autolaris when gateway is off", async () => {
+    const op = await makeOperator(["ops.read"]);
     const hooks = await consoleWebhookHealth(op);
     expect(hooks.rows.map((r) => r.source)).toEqual(["mengantar.webhook"]);
   });

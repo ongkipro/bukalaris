@@ -9,6 +9,7 @@ import { sellingBlockers } from "../payments/setup-checklist.ts";
 import { hasPlatformCap, requirePlatformCap } from "../ops/capabilities.ts";
 import { DEMO_STORE_SLUGS, newStoresSince, wibWindow, type OrderDays } from "../ops/console-figures.ts";
 import { billingStateSql, coveredUntilSql, vipNowSql } from "../billing/access.ts";
+import { auditOfStore } from "../ops/console-redaction.ts";
 import { governed, reasonCode } from "../ops/accounts-governance.ts";
 import { notifyOwners } from "../ops/jobs/notify.ts";
 import { supportContact } from "./support.ts";
@@ -90,7 +91,7 @@ export async function listStores(op: OperatorScope, { q = "", status, billing, g
   const blockers = unready ?? (await sellingBlockers(op, rows.map((r) => r.id)));
   const stores = rows.map(({ billingState, coveredUntil, lastOrderAt, ...r }) => ({
     ...r,
-    /** The first thing that keeps an active store from selling; null when nothing does. */
+    /** The first thing that keeps an active store from selling, an owner who has no account yet before anything else; null when nothing does. */
     blocker: blockers.get(r.id) ?? null,
     lastOrderAt: lastOrderAt ? new Date(lastOrderAt) : null,
     /** `until` null: VIP without an end. */
@@ -101,7 +102,7 @@ export async function listStores(op: OperatorScope, { q = "", status, billing, g
 
 export async function storeAudit(op: OperatorScope, storeId: number) {
   await requirePlatformCap(op, "audit.read");
-  return op.exec.select().from(auditLog).where(eq(auditLog.storeId, storeId)).orderBy(desc(auditLog.id)).limit(20);
+  return op.exec.select().from(auditLog).where(auditOfStore(storeId)).orderBy(desc(auditLog.id)).limit(20);
 }
 
 /** A page shows a run of spaces as one, so that is what a person copies from it. */
@@ -113,12 +114,14 @@ const transition = z.strictObject({
   reasonCode: reasonCode.default("operator_decision"),
   /** An open `support_case` (id or `C-000123`). Optional for a store lifecycle change; every identity action (T-63 slice 4) requires one. */
   caseId: z.union([z.number().int().positive(), z.string().regex(/^C-\d{6,}$/)]).optional(),
+  /** What the owners read in the mail as the reason of a suspension. The console always sends it; `reason` stays with the team. */
+  ownerMessage: z.string().trim().min(5, "Pesan untuk pemilik minimal 5 karakter.").max(500, "Pesan untuk pemilik terlalu panjang.").optional(),
   /** What the operator typed as the store's name before suspending it; the console always sends it. */
   storeName: z.string().max(200).optional(),
 });
 
-/** The mail of a status change. No reason in it: the one that is recorded is written for the team, and the code beside it is one of the console's. */
-function statusMail(name: string, status: "active" | "suspended"): { subject: string; text: string } {
+/** The mail of a status change. The recorded reason is written for the team and never in it; `message` is what the operator wrote for the owners. */
+function statusMail(name: string, status: "active" | "suspended", message?: string): { subject: string; text: string } {
   const { whatsapp, email } = supportContact();
   const contact = [whatsapp && `WhatsApp: https://wa.me/${whatsapp}`, email && `Email: ${email}`].filter(Boolean);
   const suspended = status === "suspended";
@@ -126,7 +129,8 @@ function statusMail(name: string, status: "active" | "suspended"): { subject: st
     subject: suspended ? `Toko ${name} ditangguhkan` : `Penangguhan toko ${name} dicabut`,
     text: [
       suspended ? `Toko ${name} ditangguhkan oleh tim Bukalaris. Selama ditangguhkan, toko dan checkout tidak bisa dibuka pembeli, dan kamu tidak bisa mengelola toko ini. Tagihan langganan baru tidak dibuat selama itu.` : `Penangguhan toko ${name} sudah dicabut oleh tim Bukalaris.`,
-      suspended ? "Untuk menanyakan alasannya, hubungi tim Bukalaris." : "Ada pertanyaan? Hubungi tim Bukalaris.",
+      ...(suspended && message ? [`Alasan: ${message}`] : []),
+      suspended ? (message ? "Keberatan? Hubungi tim Bukalaris." : "Untuk menanyakan alasannya, hubungi tim Bukalaris.") : "Ada pertanyaan? Hubungi tim Bukalaris.",
       ...contact,
     ].join("\n"),
   };
@@ -160,7 +164,7 @@ export async function setStoreStatus(op: OperatorScope, storeId: number, raw: un
         actorUserId: op.userId,
         caseId: cited?.id ?? null,
       });
-      const mail = statusMail(moved[0]!.name, i.status);
+      const mail = statusMail(moved[0]!.name, i.status, i.ownerMessage);
       await notifyOwners(tx, storeId, mail.subject, mail.text);
     },
   );

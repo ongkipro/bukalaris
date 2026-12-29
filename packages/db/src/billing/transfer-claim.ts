@@ -4,6 +4,7 @@ import type { Db } from "../client.ts";
 import { requirePlatformCap } from "../ops/capabilities.ts";
 import { withPersonalDataAccess } from "../ops/console-access.ts";
 import { consoleMutation } from "../ops/console.ts";
+import { enqueue } from "../ops/jobs/jobs.ts";
 import { notifyOwners } from "../ops/jobs/notify.ts";
 import { hit } from "../platform/rate-limit.ts";
 import { DomainError, requireCap, type OperatorScope, type SellerScope } from "../platform/scoped.ts";
@@ -19,6 +20,8 @@ import { lockSubscription, recordEvent } from "./state.ts";
 // waits for its second person; a period that ends closes the invoice all the same and leaves the claim in sight until the team answers it.
 
 export const CLAIM_MAX_AGE_DAYS = 90; // the same bound stands in subscription_claim_transfer()
+/** Tells the team by mail that a claim came in (`billing/jobs.ts`). The seller's connection cannot read staff, so it only leaves the job. */
+export const TRANSFER_CLAIM_NOTIFY = "billing.transfer_claim.notify";
 export const RL_TRANSFER_CLAIM = { limit: 10, windowSec: 3600 } as const;
 
 export type TransferClaim = { id: number; invoiceId: string; transferDate: string; senderName: string | null; status: "open" | "recorded" | "not_found" | "handled"; createdAt: Date; updatedAt: Date; endedAt: Date | null; endReason: string | null };
@@ -44,6 +47,10 @@ export async function claimSubscriptionTransfer(scope: SellerScope, raw: unknown
   await withStore(scope.exec, scope.storeId, async (tx) => {
     const [row] = (await tx.execute(sql`select public.subscription_claim_transfer(${i.invoiceId}::uuid, ${i.transferDate}::date, ${i.senderName}, ${scope.userId}) as result`)) as unknown as { result: "sent" | "changed" | "not_pending" }[];
     if (row!.result === "not_pending") throw new DomainError("not_found", "Tagihan ini sudah tidak menunggu pembayaran. Muat ulang halaman.");
+    if (row!.result === "sent") {
+      const [claim] = await tx.select({ id: t.id }).from(t).where(and(eq(t.storeId, scope.storeId), eq(t.invoiceId, i.invoiceId), eq(t.status, "open")));
+      await enqueue(tx, { kind: TRANSFER_CLAIM_NOTIFY, storeId: scope.storeId, key: `claim:${claim!.id}`, payload: { claimId: claim!.id } });
+    }
     await tx.insert(auditLog).values({ storeId: scope.storeId, actorUserId: scope.userId, actorCapability: "billing.pay", action: row!.result === "sent" ? "billing.transfer_claim.send" : "billing.transfer_claim.change", subjectKind: "invoice", subjectId: i.invoiceId, accessLevel: "write", outcome: "allowed" });
   });
 }

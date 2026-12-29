@@ -45,7 +45,16 @@ export async function jobLagByKind(db: Executor, now: Date): Promise<KindLag[]> 
   }));
 }
 
-export type DeadLetter = { id: number; storeId: number | null; storeName: string | null; attempts: number; updatedAt: Date };
+/** What a mail is for, from the columns that say so; the subject and the store are never read. */
+export const MAIL_KIND = sql`case when one_time_purpose is not null then one_time_purpose when order_id is not null then 'order_' || recipient when event_key is not null then 'affiliate' else 'other' end`;
+export const MAIL_KINDS = ["invitation", "recovery", "support_recovery", "buyer_proof", "order_buyer", "order_seller", "affiliate", "other"] as const;
+export type MailKind = (typeof MAIL_KINDS)[number];
+/** The mails whose delivery job stands in `unknown`: neither sent nor waiting. */
+export const UNKNOWN_MAILS = sql`(select (payload ->> 'mailId')::bigint from job where kind = 'mail.deliver' and status = 'unknown')`;
+/** The provider answered 401, 403 or 429 and took nothing, so sending again cannot send twice. Never a network error, a 5xx or the generic text. */
+export const refusedUnsent = (j: { kind: string; status: string; lastError: string | null }) => j.kind === "mail.deliver" && j.status === "unknown" && /^(Error: )?mail provider refused: http_(401|403|429):(\d+|unrecognised)$/.test(j.lastError ?? "");
+
+export type DeadLetter = { id: number; storeId: number | null; storeName: string | null; attempts: number; updatedAt: Date; /** Of a `mail.deliver` job: which mail, with a masked address (`scrubbedLetters`). */ mail?: { id: number; kind: MailKind; to: string } };
 /** Jobs of one kind that stopped in the same state with the same error text. */
 export type DeadLetterGroup = {
   key: string;
@@ -57,6 +66,8 @@ export type DeadLetterGroup = {
   oldestAt: Date;
   /** `dead` and replay-safe: an audited requeue is allowed. */
   requeueable: boolean;
+  /** Unknown mails that were surely not sent (`refusedUnsent`): the group may be sent again in one press. */
+  resendable: boolean;
   /** The newest of them, at most `DEAD_LETTER_JOBS`. */
   jobs: DeadLetter[];
 };
@@ -101,7 +112,7 @@ export async function deadLetters(db: Executor, { status, q = "", kinds = [], pa
   const jobs = groups.length ? await db.select({ key: ranked.key, id: ranked.id, storeId: ranked.storeId, storeName: store.name, attempts: ranked.attempts, updatedAt: ranked.updatedAt }).from(ranked).leftJoin(store, eq(store.id, ranked.storeId)).where(sql`${ranked.place} <= ${DEAD_LETTER_JOBS}`).orderBy(ranked.place) : [];
   return {
     counts: counts.map((c) => ({ ...c, status: c.status as "dead" | "unknown" })),
-    groups: groups.map((g) => ({ ...g, requeueable: g.status === "dead" && kindPolicy(g.kind).replaySafe, jobs: jobs.filter((j) => j.key === g.key).map(({ key: _, ...j }) => j) })),
+    groups: groups.map((g) => ({ ...g, requeueable: g.status === "dead" && kindPolicy(g.kind).replaySafe, resendable: refusedUnsent(g), jobs: jobs.filter((j) => j.key === g.key).map(({ key: _, ...j }) => j) })),
     total: n!.total,
     page: at.page,
     pages: at.pages,

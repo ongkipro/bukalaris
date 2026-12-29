@@ -6,9 +6,11 @@ import { createHash } from "node:crypto";
 import { and, desc, eq, gt, inArray, sql } from "drizzle-orm";
 import { z } from "zod";
 import type { Executor, Tx } from "../client.ts";
-import { operatorStepUpProof, approvalRequest, FOUR_EYES_MATRIX, fourEyesRule, sessionMfa } from "./schema-ops.ts";
+import { APPROVAL_ACTION_LABEL, operatorStepUpProof, approvalRequest, FOUR_EYES_MATRIX, fourEyesRule, sessionMfa } from "./schema-ops.ts";
 import { DomainError, type OperatorScope } from "../platform/scoped.ts";
-import { holdsCapability, pgCode, requirePlatformCap } from "./capabilities.ts";
+import { dbMailer } from "../platform/accounts.ts";
+import { surfaceOriginsFromEnv } from "../platform/host.ts";
+import { capabilityHolders, holdsCapability, pgCode, requirePlatformCap } from "./capabilities.ts";
 import type { FourEyesAction } from "./schema-ops.ts";
 
 /** Canonical JSON (sorted keys, ISO dates): the same logical payload always hashes the same. */
@@ -25,6 +27,7 @@ export const canonicalPayload = (payload: unknown): string => canonical(payload)
 /** SHA-256 hex of the exact payload an approval or proof is bound to. */
 export const payloadHash = (payload: unknown): string => createHash("sha256").update(canonical(payload)).digest("hex");
 
+const wib = new Intl.DateTimeFormat("id-ID", { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Jakarta" });
 const requestInput = z.strictObject({
   actionKey: z.string().min(1).max(64),
   targetKind: z.string().trim().min(1).max(32),
@@ -51,6 +54,15 @@ export async function requestApproval(actor: OperatorScope, raw: unknown): Promi
         .insert(approvalRequest)
         .values({ actionKey: input.actionKey, targetKind: input.targetKind, targetId: input.targetId, payloadSha256, payloadCanonical, requestedBy: actor.userId, reason: input.reason, expiresAt: expiresAt as unknown as Date })
         .returning({ id: approvalRequest.id, expiresAt: approvalRequest.expiresAt });
+      // Whoever can decide it is told outside the console too: it lapses within a day. No name, amount, reason or target in the mail.
+      const mailer = dbMailer(tx);
+      for (const to of await capabilityHolders(tx, rule.capability, actor.userId)) {
+        await mailer.send({
+          to,
+          subject: `Permintaan persetujuan #${row!.id} menunggu kamu`,
+          text: [`Tindakan: ${APPROVAL_ACTION_LABEL[input.actionKey] ?? input.actionKey}.`, `Berlaku sampai ${wib.format(row!.expiresAt)} WIB. Lewat dari itu harus diminta lagi.`, "", `Buka: ${surfaceOriginsFromEnv(process.env).appOrigin}/admin/approvals`].join("\n"),
+        });
+      }
       return { id: row!.id, payloadSha256, expiresAt: row!.expiresAt };
     });
   } catch (err) {

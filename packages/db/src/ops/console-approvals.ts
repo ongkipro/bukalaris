@@ -1,7 +1,7 @@
-import { and, desc, eq, ilike, inArray, ne, or, sql, type SQL } from "drizzle-orm";
+import { and, asc, desc, eq, ilike, inArray, ne, or, sql, type SQL } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { z } from "zod";
-import { billingTransferAccount, subscriptionPlan } from "../billing/schema-billing.ts";
+import { billingTransferAccount, subscriptionInvoice, subscriptionPlan } from "../billing/schema-billing.ts";
 import type { Executor } from "../client.ts";
 import { paymentProductionSwitch } from "../payments/schema-payments.ts";
 import { affiliate, auditLog, membership, shippingMarginRule, user } from "../schema.ts";
@@ -29,7 +29,7 @@ export type InboxTab = "waiting" | "ready" | "mine" | "decided";
  * payload the approver reads and its SHA-256. The immutable bank snapshot of a transfer approval is a disclosure of a bank
  * value: it is recorded as a `full` access event in the same transaction, before the rows are returned.
  */
-export type InboxItem = typeof approvalRequest.$inferSelect & { capability: PlatformCapability; own: boolean; requesterName: string | null; deciderName: string | null; /** An `mfa.reset` of an account without a store: the affiliator whose page runs it; null for everybody else. */ affiliateId: number | null; /** What the changed values are now, by the payload's own field names; null when nothing is replaced. */ before: Record<string, unknown> | null };
+export type InboxItem = typeof approvalRequest.$inferSelect & { capability: PlatformCapability; own: boolean; requesterName: string | null; deciderName: string | null; /** The number of the invoice a payment request is about. */ invoiceNumber: string | null; /** An `mfa.reset` of an account without a store: the affiliator whose page runs it; null for everybody else. */ affiliateId: number | null; /** What the changed values are now, by the payload's own field names; null when nothing is replaced. */ before: Record<string, unknown> | null };
 
 /** The live values an open request would replace. */
 async function currentValues(exec: Executor, r: Pick<typeof approvalRequest.$inferSelect, "actionKey" | "targetKind" | "targetId">): Promise<Record<string, unknown> | null> {
@@ -74,7 +74,7 @@ export async function approvalInbox(op: OperatorScope, tab: InboxTab = "waiting"
       .leftJoin(user, eq(user.id, approvalRequest.requestedBy))
       .leftJoin(decider, eq(decider.id, approvalRequest.decidedBy))
       .where(where)
-      .orderBy(desc(approvalRequest.id))
+      .orderBy(tab === "waiting" ? asc(approvalRequest.id) : desc(approvalRequest.id)) // what waits longest lapses first
       .limit(APPROVALS_PAGE_SIZE)
       .offset(at.offset);
     for (const { request, live: isLive } of rows) {
@@ -87,11 +87,14 @@ export async function approvalInbox(op: OperatorScope, tab: InboxTab = "waiting"
     const names = await auditNames(tx, rows.flatMap(({ request }) => [userIdOf(request.payloadCanonical), request.targetId]), rows.flatMap(({ request }) => [storeIdOf(request.payloadCanonical), request.targetKind === "store" ? request.targetId : null]));
     const resets = rows.flatMap(({ request }) => (request.actionKey === "mfa.reset" ? [request.targetId] : []));
     const affiliates = resets.length ? await tx.select({ id: affiliate.id, userId: affiliate.userId }).from(affiliate).where(and(inArray(affiliate.userId, resets), sql`not exists (select 1 from ${membership} m where m.user_id = ${affiliate.userId})`)) : [];
+    const bills = rows.flatMap(({ request }) => (/^billing\.(mark_paid|correct_transfer)$/.test(request.actionKey) && z.uuid().safeParse(request.targetId).success ? [request.targetId] : []));
+    const numbers = new Map(bills.length ? (await tx.select({ id: subscriptionInvoice.id, number: subscriptionInvoice.number }).from(subscriptionInvoice).where(inArray(subscriptionInvoice.id, bills))).map((b) => [b.id, b.number]) : []);
     const items = rows.map(({ request, capability, requesterName, deciderName, live: isLive }) => ({
       ...request,
       requesterName,
       deciderName,
       affiliateId: request.actionKey === "mfa.reset" ? (affiliates.find((a) => a.userId === request.targetId)?.id ?? null) : null,
+      invoiceNumber: numbers.get(request.targetId) ?? null,
       before: before.get(request.id) ?? null,
       status: (request.status === "pending" || request.status === "approved") && !isLive ? ("expired" as const) : request.status,
       capability,
