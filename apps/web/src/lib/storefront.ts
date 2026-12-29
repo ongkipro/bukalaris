@@ -74,14 +74,14 @@ export const checkoutCart = cache(async (requested: unknown): Promise<{ scope: S
 
 /**
  * What a platform-owned buyer page shows of the store: its logo (undefined on the checkout host, which serves no store images) and its WhatsApp
- * number. Nothing for a store that is not active.
+ * number and public e-mail address. Nothing for a store that is not active.
  */
-export async function buyerStore(slug: string): Promise<{ logo?: LogoImage; whatsapp?: string }> {
+export async function buyerStore(slug: string): Promise<{ logo?: LogoImage; whatsapp?: string; publicEmail?: string }> {
   const media = await buyerMedia(slug);
   const scope = media?.scope ?? (await storefrontScope(db(), slug));
   if (!scope) return {};
-  const { logo, whatsapp } = await getStorefrontStore(scope);
-  return { logo: media && logo ? logoImage(media.base, logo) : undefined, whatsapp: whatsapp ?? undefined };
+  const { logo, whatsapp, publicEmail } = await getStorefrontStore(scope);
+  return { logo: media && logo ? logoImage(media.base, logo) : undefined, whatsapp: whatsapp ?? undefined, publicEmail: publicEmail ?? undefined };
 }
 
 /** Where a platform-owned buyer page of this store loads the store's own images from; undefined on the checkout host, which serves none. */

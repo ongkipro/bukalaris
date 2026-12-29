@@ -99,7 +99,7 @@ export * from "./seller/commerce/ship-queue.ts";
 export * from "./storefront/landing.ts";
 export * from "./seller/commerce/privacy.ts";
 export * from "./seller/commerce/abandoned.ts";
-export { buyerChats, buyerStatusLink, waUrl } from "./seller/commerce/buyer-contact.ts";
+export { buyerChats, buyerStatusLink, parcelTrouble, waUrl } from "./seller/commerce/buyer-contact.ts";
 export * from "./ops/console.ts";
 export { consoleNewStores, consoleOrders, storeOrders, subscriptionFigures, wibWindow, type ConsoleNewStores, type ConsoleOrders, type OrderDays, type SubscriptionFigures } from "./ops/console-figures.ts";
 export * from "./ops/console-store.ts";

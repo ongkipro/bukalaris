@@ -114,7 +114,8 @@ test("bank transfer: the buyer pays the seller's own account and sends a private
   await expect(bp.getByTestId("bank-transfer-section")).toBeVisible();
   await bp.getByLabel(/Foto bukti transfer/).setInputFiles({ name: "bukti.png", mimeType: "image/png", buffer: PNG });
   await bp.getByRole("button", { name: "Kirim bukti transfer" }).click();
-  await expect(bp.getByTestId("proof-waiting")).toBeVisible();
+  await expect(bp.getByTestId("proof-waiting")).toContainText("Jangan transfer lagi");
+  await expect(bp.getByRole("main")).not.toContainText(account); // nothing asks for the money again
   await expect(bp.getByTestId("order-status")).toHaveText("Menunggu pembayaran");
   await evidence(bp, info, "t113-order-status-proof-sent");
   const proofHref = (await bp.getByRole("link", { name: "Unduh foto 1" }).getAttribute("href"))!;

@@ -101,6 +101,7 @@ export type ShipQueueRow = {
   /** From `orderFulfilment`: why a booking waits or ended, and the courier whose hand-over still has to be chosen. */
   reason: OrderFulfilment["reason"];
   handOverCourier: OrderFulfilment["handOverCourier"];
+  hasNote: boolean;
   bookedAt: Date | null;
   createdAt: Date;
 };
@@ -359,6 +360,7 @@ export async function shipQueue(
           lastUpdateAt: r.queue_state === "returning" || r.queue_state === "stuck" ? since(r.update_at) : null,
           reason: f?.reason ?? null,
           handOverCourier: f?.handOverCourier ?? null,
+          hasNote: f?.hasNote ?? false,
           bookedAt: r.booked_at === null ? null : toDate(r.booked_at),
           createdAt: toDate(r.created_at),
         };

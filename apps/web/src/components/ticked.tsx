@@ -1,18 +1,21 @@
 "use client";
 
 import { Button } from "@/components/ui/button";
-import { useEffect, useRef, useState } from "react";
+import { angka, rupiah } from "@/lib/format";
+import { useEffect, useRef, useState, type RefObject } from "react";
 
 const boxes = (el: Element | null, name: string) => [...(el?.closest("form")?.querySelectorAll<HTMLInputElement>(`input[type=checkbox][name="${name}"]`) ?? [])];
 
-/** " (3)" on a submit button: how many boxes called `name` are ticked in its form. Nothing without JavaScript; the server refuses an empty choice. */
-export function TickedCount({ name }: { name: string }) {
-  const at = useRef<HTMLSpanElement>(null);
-  const [n, setN] = useState(0);
+/** How many boxes called `name` are ticked in the form around `at`, and the sum of their `data-idr`. */
+function useTicked(at: RefObject<HTMLElement | null>, name: string) {
+  const [ticked, setTicked] = useState({ n: 0, idr: 0 });
   useEffect(() => {
     const form = at.current?.closest("form");
     if (!form) return;
-    const count = () => setN(boxes(at.current, name).filter((b) => b.checked).length);
+    const count = () => {
+      const on = boxes(at.current, name).filter((b) => b.checked);
+      setTicked({ n: on.length, idr: on.reduce((sum, b) => sum + Number(b.dataset.idr ?? 0), 0) });
+    };
     count();
     let after: ReturnType<typeof setTimeout> | undefined;
     const emptied = () => { after = setTimeout(count); }; // the event comes before the boxes are let go
@@ -23,8 +26,26 @@ export function TickedCount({ name }: { name: string }) {
       form.removeEventListener("change", count);
       form.removeEventListener("reset", emptied);
     };
-  }, [name]);
+  }, [at, name]);
+  return ticked;
+}
+
+/** " (3)" on a submit button. Nothing without JavaScript; the server refuses an empty choice. */
+export function TickedCount({ name }: { name: string }) {
+  const at = useRef<HTMLSpanElement>(null);
+  const { n } = useTicked(at, name);
   return <span ref={at}>{n > 0 && ` (${n})`}</span>;
+}
+
+/** "3 dipilih · Rp 540.000", from the `data-idr` of the boxes; `note` says what the amount is. */
+export function TickedSum({ name, note }: { name: string; note: string }) {
+  const at = useRef<HTMLParagraphElement>(null);
+  const { n, idr } = useTicked(at, name);
+  return (
+    <p ref={at} role="status" className="text-sm empty:hidden" data-testid="ticked-sum">
+      {n > 0 && <>{angka(n)} dipilih · <strong className="font-semibold tabular-nums">{rupiah(idr)}</strong> <span className="block text-xs text-muted-foreground">{note}</span></>}
+    </p>
+  );
 }
 
 /** Ticks every box called `name` in its form, or lets all of them go. */

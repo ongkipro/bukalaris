@@ -7,7 +7,8 @@ import { NativeSelect } from "@/components/ui/native-select";
 import { BANKS, refundReasonLabel, refundStatusLabel } from "@/lib/finance";
 import { rupiah, tanggalIso } from "@/lib/format";
 import { CopyButton } from "@/components/copy-button";
-import { BUYER_REFUND_METHOD_LABEL, BUYER_STATUS_LABEL, buyerBankTransfer, buyerOrderMoneyForLink, buyerOrderPayment, buyerReviews, db, gatewayEnabled, getOrderForLink, getPublishedPage, getRefundForLink, getShipmentForLink, providerStatusLabel, resolveBuyerOrder, resolveOrderDigitalGrants, SHIPMENT_STATUS_LABEL, shipmentTimeline, storefrontScope } from "@bukalaris/db";
+import { FileField } from "@/components/file-field";
+import { BUYER_REFUND_METHOD_LABEL, BUYER_STATUS_LABEL, buyerBankTransfer, buyerOrderMoneyForLink, buyerOrderPayment, buyerReviews, db, gatewayEnabled, getOrderForLink, getPublishedPage, getRefundForLink, getShipmentForLink, parcelTrouble, PROOF_MAX_BYTES, PROOF_MAX_FILES, providerStatusLabel, resolveBuyerOrder, resolveOrderDigitalGrants, SHIPMENT_STATUS_LABEL, shipmentTimeline, storefrontScope } from "@bukalaris/db";
 import { buyerStore, clientIp, servesStore, storefrontUrl } from "@/lib/storefront";
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
@@ -67,6 +68,7 @@ export default async function OrderStatusPage({ params, searchParams }: PageProp
   // Courier tracking (T-39): only when the seller booked through Mengantar; resi alone shows above.
   const s = o.trackingNumber ? await getShipmentForLink(db(), token) : null;
   const tracking = s && s.trackingNumber ? s : null;
+  const trouble = tracking && parcelTrouble({ status: o.status, shipmentStatus: tracking.status, providerStatus: tracking.providerStatus });
   // T-106: the payment of a prepaid order on the store's own AutoLaris account: instruction, "check now" and a new instruction.
   const ref = o.paymentMethod === "cod" ? null : await resolveBuyerOrder(db(), { token });
   const pay = ref ? await buyerOrderPayment(db(), ref) : null;
@@ -106,7 +108,8 @@ export default async function OrderStatusPage({ params, searchParams }: PageProp
       <PaymentActions payment={p} orderStatus={pay!.orderStatus} recheck={recheckPaymentByLinkAction.bind(null, token)} retry={retryPaymentByLinkAction.bind(null, token)} />
     </section>
   );
-  const transferSection = bank && (
+  // Nothing to say about a transfer that never came; the answer to a proof sent too late still needs its place.
+  const transferSection = bank && (awaited || bank.confirmed || bank.proofs.length > 0 || typeof error === "string") && (
     <section id="bank-transfer" aria-labelledby="bank-heading" className={`${CARD} scroll-mt-4`} data-testid="bank-transfer-section">
       <h2 id="bank-heading" className="font-semibold">Pembayaran transfer bank</h2>
       {!refund && <Notice error={typeof error === "string" ? error : undefined} saved={saved === "proof" ? "proof" : undefined} savedText="Bukti transfer terkirim. Penjual akan mencocokkannya dengan mutasi rekeningnya." />}
@@ -134,18 +137,17 @@ export default async function OrderStatusPage({ params, searchParams }: PageProp
       )}
       {bank.canUpload && (
         <form action={uploadProofByLinkAction.bind(null, token)} className="grid grid-cols-1 gap-2 border-t pt-4" aria-label="Kirim bukti transfer">
-          <Label htmlFor="proof">Foto bukti transfer (maksimal 3 foto, JPG, PNG atau WebP, 3 MB per foto)</Label>
-          <Input id="proof" name="proof" type="file" accept="image/jpeg,image/png,image/webp" multiple required aria-describedby="proof-help" />
-          <p id="proof-help" className="text-xs text-muted-foreground">Bukti hanya dilihat oleh kamu dan penjual. Mengirim bukti tidak langsung mengubah status pesanan: penjual mencocokkannya dengan mutasi rekeningnya lalu mengonfirmasi.</p>
+          {bank.proofs[0]?.status === "rejected" && <p className="font-medium" data-testid="proof-again">Bila kamu sudah mentransfer, jangan transfer lagi, cukup kirim bukti yang benar.</p>}
+          <FileField name="proof" label="Foto bukti transfer" multiple required maxFiles={PROOF_MAX_FILES} maxBytes={PROOF_MAX_BYTES} hint="Maksimal 3 foto JPG, PNG, atau WebP, 3 MB per foto." />
+          <p className="text-xs text-muted-foreground">Bukti hanya dilihat oleh kamu dan penjual. Mengirim bukti tidak langsung mengubah status pesanan: penjual mencocokkannya dengan mutasi rekeningnya lalu mengonfirmasi.</p>
           <SubmitButton className="w-full sm:w-fit" pendingText="Mengirim…">Kirim bukti transfer</SubmitButton>
         </form>
       )}
-      {!bank.canUpload && !bank.confirmed && bank.orderStatus === "awaiting_payment" && bank.proofs.some((p) => p.status === "sent") && <p data-testid="proof-waiting">Bukti terkirim, menunggu pemeriksaan penjual.</p>}
     </section>
   );
   const shop = await buyerStore(o.storeSlug);
   const codBill = own && own.codFeeIdr > 0 ? own.billIdr : o.total;
-  // A parcel on its way or delivered: the contact is for a complaint, beside the store's own published return page if it has one. No promise of ours.
+  // A parcel on its way or delivered: beside the contact stands the store's own published return page if it has one. No promise of ours. Only delivered goods can be a complaint.
   const sent = o.hasPhysical && (o.status === "shipped" || o.status === "completed");
   const store = sent ? await storefrontScope(db(), o.storeSlug) : null;
   const home = await storefrontUrl(o.storeSlug);
@@ -163,7 +165,7 @@ export default async function OrderStatusPage({ params, searchParams }: PageProp
         <p role="status" className="rounded-lg bg-muted/60 px-3.5 py-3 text-base">
           Status: <strong data-testid="order-status">{BUYER_STATUS_LABEL[o.status]}</strong>
         </p>
-        {o.paymentMethod === "cod" && o.status !== "cancelled" && o.status !== "returned" && o.status !== "completed" && (
+        {o.paymentMethod === "cod" && o.status !== "cancelled" && o.status !== "returned" && o.status !== "completed" && trouble !== "returning" && (
           <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 rounded-lg bg-muted/60 px-3.5 py-3">
             <div>
               <p className="text-xs font-medium text-muted-foreground">Siapkan uang tunai pas</p>
@@ -172,10 +174,11 @@ export default async function OrderStatusPage({ params, searchParams }: PageProp
             <p className="text-lg font-bold tabular-nums">{rupiah(codBill)}</p>
           </div>
         )}
-        <OrderProgress status={o.status} paymentMethod={o.paymentMethod} hasPhysical={o.hasPhysical} refundShown={!!refund || !!own?.refunds.length} paymentExpired={o.paymentExpired} paidAfterClose={o.paidAfterClose} />
-        {(shop.whatsapp || policy) && (
+        <OrderProgress status={o.status} paymentMethod={o.paymentMethod} hasPhysical={o.hasPhysical} refundShown={!!refund || !!own?.refunds.length} paymentExpired={o.paymentExpired} paidAfterClose={o.paidAfterClose} tracked={!!tracking} trouble={trouble} />
+        {(shop.whatsapp || shop.publicEmail || policy) && (
           <div className="grid justify-items-start gap-2">
-            {shop.whatsapp && <OrderContact whatsapp={shop.whatsapp} storeName={o.storeName} orderId={o.id} confirmIdr={o.paymentMethod === "cod" && (o.status === "awaiting_confirmation" || o.status === "on_hold") ? codBill : undefined} problem={sent} className="w-full sm:w-fit" />}
+            {shop.whatsapp && <OrderContact whatsapp={shop.whatsapp} storeName={o.storeName} orderId={o.id} confirmIdr={o.paymentMethod === "cod" && (o.status === "awaiting_confirmation" || o.status === "on_hold") ? codBill : undefined} problem={sent && o.status === "completed"} className="w-full sm:w-fit" />}
+            {!shop.whatsapp && shop.publicEmail && <a href={`mailto:${shop.publicEmail}?subject=${encodeURIComponent(`Pesanan #${o.id}`)}`} className="inline-flex min-h-11 items-center underline underline-offset-4 sm:min-h-6" data-testid="order-email">Email penjual</a>}
             {policy && <a href={`${home}/pages/${policy.slug}`} className="inline-flex min-h-6 items-center underline underline-offset-4" data-testid="return-policy">{policy.title}</a>}
           </div>
         )}
@@ -320,7 +323,8 @@ export default async function OrderStatusPage({ params, searchParams }: PageProp
             <><dt className="pr-4 text-muted-foreground">Ongkir{o.shippingDiscount > 0 && <span className="font-normal"> (setelah diskon)</span>}</dt><dd className="text-right" data-testid="order-shipping">{rupiah(o.shippingFee)}</dd></>
           )}
           <dt className="border-t pt-2 pr-4 font-semibold">Total</dt><dd className="border-t pt-2 text-right font-semibold" data-testid="order-total">{rupiah(o.total)}</dd>
-          {own && o.paymentMethod === "cod" && own.codFeeIdr > 0 && (
+          {/* Nothing is collected for an order that ended early, as in its mail. */}
+          {own && o.paymentMethod === "cod" && own.codFeeIdr > 0 && o.status !== "cancelled" && o.status !== "returned" && (
             <>
               <dt className="pr-4 text-muted-foreground">Biaya COD</dt><dd className="text-right" data-testid="cod-fee">{rupiah(own.codFeeIdr)}</dd>
               <dt className="border-t pt-2 pr-4 text-base font-bold">Dibayar ke kurir</dt><dd className="border-t pt-2 text-right text-base font-bold" data-testid="cod-bill">{rupiah(own.billIdr)}</dd>

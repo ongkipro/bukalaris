@@ -12,7 +12,7 @@ import { useActionState, useEffect, useRef } from "react";
 import { registerAffiliateAccountAction, type ApplyField } from "./actions";
 
 /** The sign-up form. A refused one comes back with what was typed, except the password, and the reason under its field; also without JavaScript. */
-export function ApplyForm({ next }: { next: string }) {
+export function ApplyForm({ next, termsHref }: { next: string; /** On the platform host: this one may not serve the terms. */ termsHref: string }) {
   const [state, send] = useActionState(registerAffiliateAccountAction, {});
   const { error, errors = {}, values } = state;
   const form = useRef<HTMLFormElement>(null);
@@ -58,6 +58,7 @@ export function ApplyForm({ next }: { next: string }) {
           <span>Saya memahami bahwa komisi afiliasi dibayarkan langsung oleh penjual toko dan Bukalaris tidak memegang atau menjamin pembayaran komisi.</span>
         </label>
         {problem("agreed")}
+        <a href={termsHref} target="_blank" rel="noopener" className="inline-flex min-h-6 w-fit items-center text-sm underline underline-offset-4">Baca Syarat Afiliasi<span className="sr-only"> (tab baru)</span></a>
       </div>
       <SubmitButton className="h-11 w-full" pendingText="Mendaftar…">Daftar akun afiliasi</SubmitButton>
       <p className="text-sm text-muted-foreground">

@@ -1,6 +1,6 @@
 import "./mail.ts"; // registers the durable delivery handler used by each rendered notification
 import { createHmac, timingSafeEqual } from "node:crypto";
-import { and, asc, eq } from "drizzle-orm";
+import { and, asc, eq, inArray } from "drizzle-orm";
 import { z } from "zod";
 import { dbMailer, type Mail, type Mailer } from "../../platform/accounts.ts";
 import { primaryStoreLinks } from "../../platform/custom-host.ts";
@@ -397,12 +397,13 @@ export function setNotifyMailer(factory: (exec: Executor) => Mailer): void {
 }
 
 /** Owners of the store receive seller mail (seller notification preferences are out of scope, T-36). */
-export async function ownerEmails(exec: Executor, storeId: number): Promise<string[]> {
+export const ownerEmails = (exec: Executor, storeId: number): Promise<string[]> => memberEmails(exec, storeId, ["owner"]);
+async function memberEmails(exec: Executor, storeId: number, roles: ("owner" | "staff")[]): Promise<string[]> {
   const rows = await exec
     .select({ email: user.email })
     .from(membership)
     .innerJoin(user, eq(user.id, membership.userId))
-    .where(and(eq(membership.storeId, storeId), eq(membership.role, "owner")))
+    .where(and(eq(membership.storeId, storeId), inArray(membership.role, roles)))
     .orderBy(asc(user.email));
   return rows.map((r) => r.email.toLowerCase());
 }
@@ -427,7 +428,7 @@ registerHandler(ORDER_NOTIFY, async ({ db }, j) => {
     if (event === "proof_rejected" && o.status !== "awaiting_payment") return;
     const [proof] = proofId === undefined ? [] : await tx.select({ reason: paymentProof.rejectReason }).from(paymentProof).where(and(eq(paymentProof.storeId, j.storeId), eq(paymentProof.orderId, orderId), eq(paymentProof.id, proofId)));
     if (proofId !== undefined && !proof?.reason) return;
-    const addresses = recipient === "buyer" ? (o.buyerEmail ? [o.buyerEmail] : []) : await ownerEmails(tx, j.storeId);
+    const addresses = recipient === "buyer" ? (o.buyerEmail ? [o.buyerEmail] : []) : await memberEmails(tx, j.storeId, event === "created" ? ["owner", "staff"] : ["owner"]); // a helper handles new orders; everything else is the owner's
     const mailer = mailerFor(tx);
     for (const to of addresses) {
       const [fresh] = await tx

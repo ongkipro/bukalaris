@@ -39,7 +39,7 @@ import { affiliateSession, listPublicAffiliateStores, listPublicStoreContacts, l
 import { angka, rupiah, tanggal } from "@/lib/format";
 import { affiliateProgrammeLimits, currentAffiliateTerms, db, listOwnMemberships, ownAffiliateOverview, ownBankDetails, ownCommissionDays, ownCommissionLedger, sumCommissions, type StatementPayment, type CommissionStatus } from "@bukalaris/db";
 import { storefrontHome } from "@/lib/storefront";
-import { LandmarkIcon, LinkIcon, PlusIcon, StoreIcon, TicketIcon } from "lucide-react";
+import { LandmarkIcon, LinkIcon, PlusIcon, StoreIcon } from "lucide-react";
 import { cn } from "cn";
 import Link from "next/link";
 import { applyToStoreAction } from "../actions";
@@ -232,7 +232,6 @@ export default async function AffiliateOverviewPage({ searchParams }: PageProps<
         shortcuts={[
           ...(affiliate.status === "active" ? [
             { href: "/affiliate/links?panel=baru", label: "Buat tautan", icon: <LinkIcon /> },
-            { href: "/affiliate/links?panel=kode", label: "Buat kode", icon: <TicketIcon /> },
             { href: "/affiliate?panel=ajukan", label: "Ajukan ke toko", icon: <StoreIcon /> },
           ] : []),
           { href: bank && affiliate.twoFactorEnabled ? "/affiliate/profile?panel=rekening" : "/affiliate/profile#profile-bank-heading", label: bank ? "Ganti rekening" : "Isi rekening", icon: <LandmarkIcon /> },

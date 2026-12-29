@@ -100,7 +100,7 @@ export async function confirmBankTransferAction(orderId: number, f: FormData) {
   await requirePortalCsrf(f, `/seller/orders/${orderId}`);
   const scope = await sellerScope();
   const back = await orderPage(orderId);
-  await run(back, () => savedAt(back, "bank-transfer", "bank_confirmed"), () => confirmBankTransfer(scope, { orderId, reason: String(f.get("reason") ?? ""), proofId: String(f.get("proofId") ?? "") }));
+  await run(back, () => savedAt(back, "actions", "bank_confirmed"), () => confirmBankTransfer(scope, { orderId, reason: String(f.get("reason") ?? ""), proofId: String(f.get("proofId") ?? "") }));
 }
 
 /** T-204 (S-08): more time for an unpaid transfer. The form carries the deadline it showed, so a second press adds nothing. */

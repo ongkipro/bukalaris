@@ -232,10 +232,10 @@ export default async function SellerIncomePage({ searchParams }: PageProps<"/sel
             <caption className="sr-only">Penghasilan per pesanan</caption>
             <TableHeader>
               <TableRow>
-                <TableHead>Pesanan</TableHead>
+                <TableHead className="min-w-40">Pesanan</TableHead>
                 <TableHead>Status uang</TableHead>
-                <TableHead numeric>Barang</TableHead>
-                <TableHead numeric>Ongkir & biaya</TableHead>
+                <TableHead numeric className="sm:max-xl:hidden">Barang</TableHead>
+                <TableHead numeric className="sm:max-xl:hidden">Ongkir & biaya</TableHead>
                 <TableHead numeric>Tagihan</TableHead>
                 <TableHead numeric>Bersih toko</TableHead>
               </TableRow>
@@ -265,7 +265,7 @@ export default async function SellerIncomePage({ searchParams }: PageProps<"/sel
                       {METHOD_SHORT[r.method]} · {r.paidAt ? `${r.method === "cod" ? "Diterima pembeli" : "Dibayar"} ${tanggalSaja(r.paidAt)}` : "Belum dibayar"}
                     </span>
                   </TableCell>
-                  <TableCell numeric>
+                  <TableCell numeric className="sm:max-xl:hidden">
                     <span>{rupiah(r.goodsIdr)}</span>
                     {r.discountIdr > 0 && (
                       <span className="mt-0.5 block text-xs text-muted-foreground">
@@ -273,7 +273,7 @@ export default async function SellerIncomePage({ searchParams }: PageProps<"/sel
                       </span>
                     )}
                   </TableCell>
-                  <TableCell numeric>
+                  <TableCell numeric className="sm:max-xl:hidden">
                     <span>{rupiah(r.shippingIdr)}</span>
                     {r.storeFeeIdr > 0 && (
                       <span className="mt-0.5 block text-xs text-muted-foreground">
@@ -308,8 +308,8 @@ export default async function SellerIncomePage({ searchParams }: PageProps<"/sel
             <TableFooter className="max-sm:block" data-testid="income-foot">
               <TableRow className="max-sm:grid max-sm:grid-cols-2 max-sm:gap-y-2 max-sm:py-3 max-sm:*:px-3 max-sm:*:py-0 max-sm:*:whitespace-normal">
                 <TableCell colSpan={2} className="whitespace-normal max-sm:col-span-2">Total {angka(totals.orders)} pesanan<span className="block text-xs font-normal text-muted-foreground">{basisText}</span></TableCell>
-                <TableCell numeric className="max-sm:text-left"><FootLabel>Barang</FootLabel>{rupiah(totals.goodsIdr)}{totals.discountIdr > 0 && <Less>Diskon −{rupiah(totals.discountIdr)}</Less>}</TableCell>
-                <TableCell numeric className="max-sm:text-left"><FootLabel>Ongkir & biaya</FootLabel>{rupiah(totals.shippingIdr)}{totals.storeFeeIdr > 0 && <Less>Biaya toko −{rupiah(totals.storeFeeIdr)}</Less>}</TableCell>
+                <TableCell numeric className="max-sm:text-left sm:max-xl:hidden"><FootLabel>Barang</FootLabel>{rupiah(totals.goodsIdr)}{totals.discountIdr > 0 && <Less>Diskon −{rupiah(totals.discountIdr)}</Less>}</TableCell>
+                <TableCell numeric className="max-sm:text-left sm:max-xl:hidden"><FootLabel>Ongkir & biaya</FootLabel>{rupiah(totals.shippingIdr)}{totals.storeFeeIdr > 0 && <Less>Biaya toko −{rupiah(totals.storeFeeIdr)}</Less>}</TableCell>
                 <TableCell numeric className="max-sm:text-left"><FootLabel>Tagihan</FootLabel><span data-testid="income-foot-bill">{rupiah(totals.buyerPaysIdr)}</span>{totals.refundedIdr > 0 && <Less>Refund −{rupiah(totals.refundedIdr)}</Less>}</TableCell>
                 <TableCell numeric className="max-sm:text-left"><FootLabel>Bersih toko</FootLabel><span data-testid="income-foot-net">{rupiah(totals.netIdr)}</span>{totals.expectedNetIdr > 0 && <Less>{rupiah(totals.expectedNetIdr)} belum dibayar</Less>}</TableCell>
               </TableRow>

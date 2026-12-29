@@ -1,24 +1,26 @@
-import type { OrderStatus } from "@bukalaris/db";
+import type { OrderStatus, parcelTrouble } from "@bukalaris/db";
 import { cn } from "cn";
 import { CheckIcon } from "lucide-react";
 
 type Step = { label: string; at: readonly OrderStatus[] };
 
 /** What happens next. None while a payment is awaited: the payment section right below knows whether to pay, renew the bill or wait for the seller. */
-function statusNote(status: OrderStatus, hasPhysical: boolean): string | null {
+function statusNote(status: OrderStatus, hasPhysical: boolean, tracked: boolean, trouble: ReturnType<typeof parcelTrouble>): string | null {
   if (status === "awaiting_confirmation" || status === "on_hold")
     return "Penjual sedang meninjau pesanan dan akan menghubungi nomor HP kamu sebelum dikirim.";
   if (status === "placed" || status === "processing")
     return hasPhysical
       ? "Pesanan sedang disiapkan penjual untuk diserahkan ke kurir."
       : "Pesananmu sedang diproses.";
-  if (status === "shipped") return "Paket sudah diserahkan ke kurir. Pantau perjalanan paket di bawah.";
+  if (trouble === "undelivered") return "Kurir belum berhasil mengantar. Pastikan ada yang menerima, atau kabari penjual kapan kamu bisa menerima paket.";
+  if (trouble === "returning") return "Paket sedang dibawa kembali ke toko. Hubungi penjual kalau kamu masih mau menerimanya.";
+  if (status === "shipped") return `Paket sudah diserahkan ke kurir. ${tracked ? "Pantau perjalanan paket di bawah." : "Salin nomor resi di bawah, lalu cek di situs atau aplikasi kurirnya."}`;
   if (status === "completed") return "Pesanan sudah selesai. Terima kasih sudah berbelanja.";
   return null;
 }
 
-/** The buyer's view of where the order stands, from its status and payment method alone. An order that ended early gets a sentence instead. */
-export function OrderProgress({ status, paymentMethod, hasPhysical, refundShown, paymentExpired, paidAfterClose }: { status: OrderStatus; paymentMethod: string; hasPhysical: boolean; refundShown: boolean; paymentExpired: boolean; paidAfterClose: boolean }) {
+/** The buyer's view of where the order stands, from its status, its payment method and what the courier reports. An order that ended early gets a sentence instead. */
+export function OrderProgress({ status, paymentMethod, hasPhysical, refundShown, paymentExpired, paidAfterClose, tracked, trouble }: { status: OrderStatus; paymentMethod: string; hasPhysical: boolean; refundShown: boolean; paymentExpired: boolean; paidAfterClose: boolean; /** The journey of the parcel stands on the page. */ tracked: boolean; trouble: ReturnType<typeof parcelTrouble> }) {
   const cod = paymentMethod === "cod";
   if (status === "cancelled")
     return (
@@ -35,10 +37,10 @@ export function OrderProgress({ status, paymentMethod, hasPhysical, refundShown,
     { label: "Selesai", at: ["completed"] },
   ];
   const here = steps.findIndex((s) => s.at.includes(status));
-  const note = statusNote(status, hasPhysical);
+  const note = statusNote(status, hasPhysical, tracked, trouble);
   return (
     <div className="grid gap-4">
-      {note && <p className="text-sm leading-relaxed text-muted-foreground">{note}</p>}
+      {note && <p className={cn("text-sm leading-relaxed", trouble ? "font-medium" : "text-muted-foreground")} data-testid="status-note">{note}</p>}
       <ol aria-label="Progres pesanan" className="grid sm:flex sm:gap-2" data-testid="order-progress">
         {steps.map((s, i) => {
           const done = i < here || status === "completed";
