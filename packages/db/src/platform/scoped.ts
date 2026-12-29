@@ -71,7 +71,8 @@ const capabilities = {
   "marketing.manage": ["owner"],
   // M2 privacy track (T-43): buyer data export and irreversible redaction → owner only.
   "privacy.manage": ["owner"],
-  // T-37 (UX-14): the ledger statement and balances, the payout destination and the payout request are the store OWNER's (staff never see money or request payouts).
+  // T-37 (UX-14): the ledger statement and balances, the payout destination and the payout request are the store OWNER's. Staff open no finance page, payout or refund, but do see
+  // sales figures (home, analytics) through `orders.read`.
   "finance.read": ["owner"],
   "finance.payout": ["owner"],
   // T-106 (ADR-0013 decision 24, C-P5): confirming a payment of the store's own AutoLaris account by hand, with reason and evidence (owner only).

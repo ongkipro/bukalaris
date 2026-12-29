@@ -7,8 +7,9 @@ import { auditLog } from "../../schema.ts";
 import { registerPlatformHandler } from "./jobs.ts";
 import { registerSchedule } from "./scheduler.ts";
 
-// Retention framework (JOB-28 to JOB-32, T-74). Every purge is OFF until the owner records a period: no period
-// is hard-coded or defaulted here or in SQL; no `retention_policy` row means the purge function deletes nothing.
+// Retention framework (JOB-28 to JOB-32, T-74). Every purge below is OFF until the owner records a period: no
+// `retention_policy` row means the purge function deletes nothing. Two other classes got 90 days by migration (`payment_proof` in 0023,
+// `transfer_claim_sender` in 0061) and are deleted by `cleanup.ts`.
 // The deleting code is a SQL function per data class (migration `0011_chain_a_foundation.sql`, T-74 section): SECURITY DEFINER as the table
 // owner with a fixed search_path, refusing a spoofed catalog, skipping rows still referenced by a foreign key,
 // callable by the platform role only. Sweeps are periodic platform jobs (`UNIQUE(kind, key)` per day), so they
