@@ -31,6 +31,6 @@ test("the console search finds a first-month question and opens its answer, whic
   expect(await fits(page)).toBe(true);
   await evidence(page, info, "t205-help");
   await page.locator("#tanya-kunci-mengantar summary").click();
-  await page.getByRole("link", { name: "Buka Kurir dan COD" }).click();
+  await page.getByRole("link", { name: "Buka Akun Mengantar" }).click();
   await expect(page.locator("details#mengantar")).toHaveJSProperty("open", true);
 });

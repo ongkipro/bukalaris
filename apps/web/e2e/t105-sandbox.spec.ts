@@ -53,7 +53,7 @@ test("sandbox: connect a seller test key, register a Jakarta pickup, quote, orde
   await dedicated.getByRole("checkbox").check();
   await dedicated.getByRole("button", { name: "Konfirmasi akun khusus" }).click();
   await page.goto("/seller/shipping");
-  await expect(page.getByTestId("shipping-ready")).toHaveText("Siap kirim");
+  await expect(page.getByTestId("shipping-ready")).toHaveText("Belum ada kurir"); // a new store starts with every courier off
   const couriers = page.getByRole("form", { name: "Kurir dan COD" });
   await couriers.getByLabel("Aktifkan JNE Express").check();
   await couriers.getByRole("button", { name: "Simpan" }).click();
