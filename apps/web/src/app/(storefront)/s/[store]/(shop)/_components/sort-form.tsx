@@ -35,7 +35,7 @@ export function SortTabs({ sort, defaultLabel, href }: { sort: ProductSort; defa
     <LinkTabs
       label="Urutkan"
       items={sortLabels(defaultLabel).map(([s, label]) => ({ href: href(s), label, current: s === sort }))}
-      className="sticky top-[calc(var(--sf-head)-1px)] z-10 @2xl:static"
+      className="sf-sort-tabs sticky top-[calc(var(--sf-head)-1px)] z-10 @2xl:static"
     />
   );
 }

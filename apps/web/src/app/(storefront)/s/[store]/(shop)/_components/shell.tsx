@@ -66,7 +66,7 @@ export function ShellHeader({ storeName, base, view, menus: { header }, logo, ca
           <span className="sr-only">Buka menu</span>
         </button>
       )}
-      <Link href={home} className="sf-brand inline-flex min-h-9 min-w-0 items-center truncate rounded-md py-1 text-lg font-semibold tracking-tight outline-none focus-visible:ring-3 focus-visible:ring-ring/50">
+      <Link href={home} className="sf-brand inline-flex min-h-11 min-w-0 items-center truncate rounded-md py-1 text-lg font-semibold tracking-tight outline-none focus-visible:ring-3 focus-visible:ring-ring/50">
         {logo ? <StoreLogo logo={logo} storeName={storeName} testId="store-logo" priority /> : <span className="truncate">{storeName}</span>}
       </Link>
       <div className="sf-header-search flex flex-1 justify-end">
@@ -158,7 +158,7 @@ export function ShellTabs({ base, menus: { header }, categories, promo }: Pick<S
   );
 }
 
-const CONTACT_LINK = "inline-flex min-h-7 items-center rounded-sm py-1 underline-offset-4 outline-none wrap-anywhere hover:text-foreground hover:underline focus-visible:ring-3 focus-visible:ring-ring/50";
+const CONTACT_LINK = "inline-flex min-h-11 items-center rounded-sm py-1 underline-offset-4 outline-none wrap-anywhere hover:text-foreground hover:underline focus-visible:ring-3 focus-visible:ring-ring/50 @3xl:min-h-7";
 
 /** Footer of the storefront shell; shared like {@link ShellHeader}. */
 export function ShellFooter({ storeName, base, description, whatsapp, contact, menus: { footer } }: ShellData) {
@@ -190,7 +190,7 @@ export function ShellFooter({ storeName, base, description, whatsapp, contact, m
         <address data-testid="store-contact" className="grid gap-1 not-italic">
           {place && <p className="max-w-prose text-pretty wrap-anywhere">{place}</p>}
           {links.length > 0 && (
-            <ul className="flex flex-wrap gap-x-4 gap-y-1">
+            <ul className="flex flex-wrap gap-x-4 gap-y-0 @3xl:gap-y-1">
               {links.map((l) => (
                 <li key={l.href} className="min-w-0"><a href={l.href} {...("external" in l && { target: "_blank", rel: "noopener noreferrer" })} className={CONTACT_LINK}>{l.label}</a></li>
               ))}
@@ -199,10 +199,10 @@ export function ShellFooter({ storeName, base, description, whatsapp, contact, m
         </address>
       )}
       {footer.length > 0 && (
-        <ul className="flex flex-wrap gap-x-4 gap-y-1">
+        <ul className="flex flex-wrap gap-x-4 gap-y-0 @3xl:gap-y-1">
           {footer.map((item, i) => (
             <li key={i}>
-              <MenuLink base={base} href={item.href} className="inline-flex min-h-7 items-center rounded-sm py-1 underline-offset-4 outline-none hover:text-foreground hover:underline focus-visible:ring-3 focus-visible:ring-ring/50">{item.label}</MenuLink>
+              <MenuLink base={base} href={item.href} className="inline-flex min-h-11 items-center rounded-sm py-1 underline-offset-4 outline-none hover:text-foreground hover:underline focus-visible:ring-3 focus-visible:ring-ring/50 @3xl:min-h-7">{item.label}</MenuLink>
             </li>
           ))}
         </ul>

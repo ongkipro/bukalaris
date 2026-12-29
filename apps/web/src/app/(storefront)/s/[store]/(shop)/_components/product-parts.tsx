@@ -94,7 +94,7 @@ const BAR_BUTTON = "h-12 min-w-fit flex-[1_1_0] px-3 text-sm font-semibold @3xl:
 export function BuyBar({ paused }: Pick<ProductParts, "paused">) {
   if (paused) return null;
   return (
-    <div className="sf-buy-bar sticky bottom-0 z-10 order-last -mx-(--sf-gutter) flex gap-2 border-t bg-background px-(--sf-gutter) pt-2.5 pb-[max(0.625rem,env(safe-area-inset-bottom))] @2xl:mx-0 @2xl:px-0 @3xl:static @3xl:order-none @3xl:grid @3xl:grid-cols-1 @3xl:gap-2.5 @3xl:border-0 @3xl:p-0" data-testid="buy-bar" data-bottom-bar>
+    <div className="sf-buy-bar sticky bottom-0 z-10 order-last -mx-(--sf-gutter) flex gap-2 border-t bg-background px-(--sf-gutter) pt-2.5 pb-[max(0.625rem,env(safe-area-inset-bottom))] @max-3xl:-mb-(--sf-section) @2xl:mx-0 @2xl:px-0 @3xl:static @3xl:order-none @3xl:grid @3xl:grid-cols-1 @3xl:gap-2.5 @3xl:border-0 @3xl:p-0" data-testid="buy-bar" data-bottom-bar>
       <SubmitButton name="intent" value="cart" variant="outline" pendingText="Tunggu…" size="lg" className={BAR_BUTTON}><span><span className="sr-only @xs:not-sr-only">Tambah ke </span><span className="inline-block first-letter:uppercase @xs:first-letter:normal-case">keranjang</span></span></SubmitButton>
       <SubmitButton name="intent" value="buy" pendingText="Tunggu…" size="lg" className={BAR_BUTTON}>Beli sekarang</SubmitButton>
     </div>

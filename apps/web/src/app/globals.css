@@ -886,7 +886,12 @@ main:has(.awning) {
 .sf[data-phone="1"] .sf-grid {
   --cols: 1;
 }
-@container (width >= 42rem) {
+@container (width >= 36rem) {
+  .sf[data-wide] .sf-grid {
+    --cols: 3;
+  }
+}
+@container (width >= 48rem) {
   .sf[data-wide] .sf-grid {
     --cols: 4;
   }
@@ -934,6 +939,9 @@ div.sf-card-img {
   background: var(--band);
   box-shadow: 0 0 0 100vmax var(--band);
   clip-path: inset(0 -100vmax);
+}
+.sf:not([data-template="minimalis"]) [data-home] > h1 + .sf-band {
+  margin-top: calc(var(--sf-main-pt) * -1);
 }
 .sf .sf-main {
   padding-top: var(--sf-main-pt);
@@ -1012,8 +1020,11 @@ div.sf-card-img {
     backdrop-filter: none;
   }
   /* The home page has the search field in the header, in a line of its own. */
+  .sf .sf-search-top input {
+    height: 2.75rem;
+  }
   .sf .sf-shell:has([data-home]) > * {
-    --sf-head: 6.5rem;
+    --sf-head: 6.8125rem;
   }
   .sf .sf-shell:has([data-home]) .sf-header-bar {
     flex-wrap: wrap;
@@ -1177,7 +1188,7 @@ div.sf-card-img {
     --sf-main-pt: 2.25rem;
   }
   .sf .sf-shell:has([data-menu="inline"]) > * {
-    --sf-head: 3.75rem;
+    --sf-head: 4.0625rem;
   }
   .sf [data-menu="inline"] > .sf-header-in {
     display: flex;

@@ -19,7 +19,7 @@ function cardSizes({ template, look }: ThemeView, n: number) {
   // Minimalis shows few products large (minimalis.css).
   const most = template === "minimalis" ? n : Infinity;
   const wide = Math.min(Number(look.wide), Math.max(2, most));
-  return `(min-width: ${PAGE[template] + 48}px) ${Math.round((PAGE[template] - (wide - 1) * 24) / wide)}px, (min-width: 704px) ${Math.round(100 / Math.min(4, wide))}vw, ${100 / Math.min(Number(look.phone), most)}vw`;
+  return `(min-width: ${PAGE[template] + 48}px) ${Math.round((PAGE[template] - (wide - 1) * 24) / wide)}px, (min-width: 704px) ${Math.round(100 / Math.min(template === "minimalis" ? 3 : 4, wide))}vw, ${100 / Math.min(Number(look.phone), most)}vw`;
 }
 
 /** A photo in its own shape, within 9:16 and 16:9: a very long one does not take the whole screen, a very flat one is no mere stripe. */
@@ -65,7 +65,7 @@ export async function ProductGrid({ base, products, covers, flash, ratings, view
             />
             {/* The card still opens the product page, which says what each variant has. */}
             {p.soldOut && <span className="absolute bottom-2 left-2 rounded-full bg-foreground px-2.5 py-1 text-xs font-medium text-background">Stok habis</span>}
-            {sale && onPhoto && <SalePercent {...sale} className="absolute bottom-2 left-2 rounded-md bg-(--sale) px-2 py-1 text-xs font-semibold text-white" />}
+            {sale && onPhoto && <SalePercent {...sale} className="sf-sale-badge absolute bottom-2 left-2 rounded-md bg-(--sale) px-2 py-1 text-xs font-semibold text-white" />}
           </div>
           <h3 className="sf-card-title mt-(--sf-card-gap) line-clamp-2 text-sm leading-snug font-medium break-words decoration-primary group-hover:underline">{p.title}</h3>
           {sale ? <SalePrice {...sale} percent={!onPhoto} /> : <p className="sf-card-price mt-1 text-[0.9375rem] font-semibold tabular-nums">{rupiah(p.minPrice)}</p>}

@@ -8,7 +8,7 @@ import Link from "next/link";
 /** Average and count beside the title, leading to the reviews (T-170). Drawn only when shown reviews exist. */
 export function RatingLink({ average, count }: ProductReviews) {
   return (
-    <a href="#ulasan" className="inline-flex min-h-8 w-fit items-center gap-1.5 rounded-sm text-sm underline-offset-4 hover:underline" data-testid="rating-link">
+    <a href="#ulasan" className="-my-1.5 inline-flex min-h-11 w-fit items-center gap-1.5 rounded-sm text-sm underline-offset-4 hover:underline @3xl:my-0 @3xl:min-h-8" data-testid="rating-link">
       <StarIcon className={`size-4 ${STAR}`} aria-hidden />
       <span className="font-semibold tabular-nums"><span className="sr-only">Nilai rata-rata </span>{nilai(average)}<span className="sr-only"> dari 5</span></span>
       <span className="text-muted-foreground">({angka(count)} ulasan)</span>
