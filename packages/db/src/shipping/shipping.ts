@@ -123,14 +123,30 @@ export async function getPickupArea(scope: SellerScope) {
   });
 }
 
+/**
+ * Provider outages surface as one retryable message; the typed error stays as `cause` for logs. `keyRefused`: what a seller reads when the provider
+ * refused the store's own key; a buyer cannot do anything about that and reads the general message.
+ */
+export async function providerGuard<T>(fn: () => Promise<T>, keyRefused?: string): Promise<T> {
+  try {
+    return await fn();
+  } catch (err) {
+    if (!(err instanceof MengantarError)) throw err;
+    const e = keyRefused && (err.status === 401 || err.status === 403) ? new DomainError("key_refused", keyRefused) : new DomainError("provider", "Layanan ongkir sedang gangguan. Coba lagi sebentar.");
+    e.cause = err;
+    throw e;
+  }
+}
+const PICKUP_KEY_REFUSED_MESSAGE = "Akun kurir menolak kunci toko ini, jadi area belum bisa dicari. Pastikan kuncinya aktif, punya izin Create order, dan alamat IP server Bukalaris diizinkan di akun itu, lalu cari lagi.";
+
 /** Server-side area search for the pickup form (owner only; no provider write). A store on its own account searches with its own key (T-105). */
 export async function searchPickupAreas(scope: SellerScope, keyword: string, adapter: ShippingAdapter = defaultShippingAdapter()) {
   requireCap(scope, "shipping.manage");
   const k = keyword.trim();
   if (k.length < 3) throw new DomainError("keyword", "Ketik minimal 3 huruf nama kelurahan, kecamatan atau kota.");
   const own = await inStore(scope, ({ exec }) => sellerAccount(exec, scope.storeId));
-  if (own?.status === "active") return searchSellerAreas(scope, k, own.environment, undefined, "pickup"); // the seller's own bucket, never the buyers' one
-  return adapter.searchArea(k);
+  if (own?.status === "active") return providerGuard(() => searchSellerAreas(scope, k, own.environment, undefined, "pickup"), PICKUP_KEY_REFUSED_MESSAGE); // the seller's own bucket, never the buyers' one
+  return providerGuard(() => adapter.searchArea(k));
 }
 
 /** Store the chosen provider AREA id + label locally (keeps the address text). Another area drops the registration with the store's own account (T-105). */

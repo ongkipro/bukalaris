@@ -6,7 +6,7 @@ import { checkoutShippingOptions, checkoutSummary, placeOrder } from "../src/sel
 import { setCartLine } from "../src/storefront/storefront.ts";
 import { MengantarClient, MengantarError, MengantarWriteDisabledError, redactUrl } from "../src/shipping/mengantar/client.ts";
 import { mengantarAdapter, toProviderQuote } from "../src/shipping/mengantar/adapter.ts";
-import { areaListSchema, pickupAddressListSchema, rateMapSchema } from "../src/shipping/mengantar/schemas.ts";
+import { deliveryTime, areaListSchema, pickupAddressListSchema, rateMapSchema } from "../src/shipping/mengantar/schemas.ts";
 import { fakeMengantar, fakeProviders, type ProviderQuote } from "../src/payments/providers.ts";
 import { auditLog, order, shippingMarginRule, variant } from "../src/schema.ts";
 import {
@@ -156,11 +156,46 @@ describe("Mengantar client", () => {
     expect(d.calls).toHaveLength(1);
   });
 
-  it("times out", async () => {
+  it("a read that timed out is not sent again", async () => {
+    let sent = 0;
     const f: typeof fetch = (_u, init) =>
-      new Promise((_, reject) => init!.signal!.addEventListener("abort", () => reject(init!.signal!.reason)));
+      new Promise((_, reject) => ++sent && init!.signal!.addEventListener("abort", () => reject(init!.signal!.reason)));
     const c = new MengantarClient({ apiKey: KEY, fetchImpl: f, timeoutMs: 20 });
     await expect(c.listOrigins()).rejects.toMatchObject({ code: "timeout" });
+    expect(sent).toBe(1);
+  });
+
+  it("one unreadable courier entry is left out and the others stay; only unreadable entries are an error, no entries are not", async () => {
+    const estimate = (data: unknown) => new MengantarClient({ apiKey: KEY, fetchImpl: fetchStub([{ body: { success: true, data } }]).f }).estimateAll({ originAreaId: "o", destinationAreaId: "d", weightKg: 1 });
+    const jne = { price: 12_000, estimate_delivery: null, estimatedDate: 3 };
+    expect(await estimate({ JNE: jne, SiCepat: { price: "9000" }, pos: null, spx: "maintenance" })).toEqual({ JNE: jne });
+    await expect(estimate({ SiCepat: { price: "9000" }, pos: null })).rejects.toMatchObject({ code: "invalid_shape" });
+    expect(await estimate({})).toEqual({});
+    await expect(estimate(["JNE"])).rejects.toMatchObject({ code: "invalid_shape" });
+  });
+
+  // Every form of the two fields in the provider's documentation and its recorded answers.
+  it.each([
+    [{ estimate_delivery: "1 - 2 days" }, "1–2 hari"],
+    [{ estimate_delivery: "1 - 2 Days" }, "1–2 hari"],
+    [{ estimate_delivery: "1 - 3 days", estimatedDate: "2-4 hari" }, "1–3 hari"],
+    [{ estimate_delivery: "2 HARI" }, "2 hari"],
+    [{ estimatedDate: "2-4 hari" }, "2–4 hari"],
+    [{ estimatedDate: "2-4 days" }, "2–4 hari"],
+    [{ estimatedDate: "2-4 Day" }, "2–4 hari"],
+    [{ estimatedDate: "3 - 4 days" }, "3–4 hari"],
+    [{ estimate_delivery: "-", estimatedDate: "2-4 hari" }, "2–4 hari"],
+    [{ estimate_delivery: "undefined", estimatedDate: "1 - 2 days" }, "1–2 hari"],
+    [{ estimate_delivery: "1 - 1 days" }, "1 hari"],
+    [{ estimate_delivery: "-" }, undefined],
+    [{ estimate_delivery: "undefined", estimatedDate: "-" }, undefined],
+    [{ estimate_delivery: "undefined - undefined days" }, undefined],
+    [{ estimate_delivery: "4 - 2 days" }, undefined],
+    [{ estimate_delivery: "0 days" }, undefined],
+    [{ estimate_delivery: "", estimatedDate: null }, undefined],
+    [{}, undefined],
+  ])("delivery time %o reads %s", (rate, text) => {
+    expect(deliveryTime(rate)).toBe(text);
   });
 });
 
@@ -185,7 +220,7 @@ describe("recorded fixtures (observed 2026-10-06, sanitized)", () => {
     expect(toProviderQuote("JNE", account.JNE!, 1)).toEqual({
       courier: "JNE",
       label: "JNE Express",
-      etd: "1 - 2 days",
+      etd: "1–2 hari",
       unsupported: false,
       unsupportedCod: false,
       providerCost: 10_500, // 15_494 − codFee 4_994
@@ -230,6 +265,9 @@ describe("margin rule and pickup origin (store-scoped)", () => {
     const found = await searchPickupAreas(a.owner, "braga", fakeMengantar);
     expect(found).toHaveLength(1);
     await expect(searchPickupAreas(a.owner, "br", fakeMengantar)).rejects.toMatchObject({ code: "keyword" });
+    // An outage is a refusal the page can show. A 403 on the platform's own key says nothing about a key of the seller.
+    for (const err of [new MengantarError("timeout", "timed out"), new MengantarError("http", "Not allowed", 403)])
+      await expect(searchPickupAreas(a.owner, "braga", { ...fakeMengantar, searchArea: () => Promise.reject(err) })).rejects.toMatchObject({ code: "provider", cause: err });
 
     await expect(setPickupAddress(a.owner, { addressText: "Jl. Braga No. 10, Bandung" })).rejects.toMatchObject({ code: "no_pickup_area" });
     await setPickupArea(a.owner, { areaId: found[0]!.id, areaLabel: found[0]!.label });

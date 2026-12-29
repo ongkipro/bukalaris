@@ -41,7 +41,7 @@ function choices(found: Area[], q: string, here: string): Choice[] {
  * code follows. Each choice loads the page again in place (`?q=…&kec=…&area=…`), so what is typed in the other fields stays. The server always
  * looks both up again by the same keyword. Without JavaScript the same links, list and form work.
  */
-export function AreaPicker({ store, here, q, kec, area, villages, results, error }: { store: string; here: string; q: string; kec: string | null; area: string | null; villages: Area[]; results: Area[]; error?: string }) {
+export function AreaPicker({ store, here, q, kec, area, villages, results, error, cap }: { store: string; here: string; q: string; kec: string | null; area: string | null; villages: Area[]; results: Area[]; error?: string; /** A search this long was cut off by the provider. */ cap: number }) {
   const router = useRouter();
   const [found, setFound] = useState<{ q: string; areas: Area[]; error?: string } | null>(q && !kec ? { q, areas: results, error } : null);
   const [searching, search] = useTransition();
@@ -141,6 +141,7 @@ export function AreaPicker({ store, here, q, kec, area, villages, results, error
           ) : found && list.length === 0 ? (
             <p className="text-sm text-muted-foreground">Tidak ditemukan. Coba nama kecamatan, kelurahan, atau kode pos.</p>
           ) : null}
+          {!opening && found && found.areas.length >= cap && <p className="text-sm text-muted-foreground">Hasilnya banyak. Tambahkan nama kota atau kelurahan agar lebih tepat.</p>}
           {!opening && list.length > 0 && (
             <ul aria-label="Hasil pencarian kecamatan" className="max-h-64 divide-y overflow-y-auto rounded-lg border">
               {list.map((c) => (

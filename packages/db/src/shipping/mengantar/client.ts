@@ -28,7 +28,7 @@ import {
 
 const DEFAULT_BASE = "https://api-public.mengantar.com";
 const DEFAULT_TIMEOUT_MS = 8_000;
-const READ_ATTEMPTS = 2; // one retry for idempotent reads on network error, timeout, 429 or 5xx
+const READ_ATTEMPTS = 2; // one retry for idempotent reads on network error, 429 or 5xx; not after a timeout: somebody has waited long enough, and a job has its own retries
 
 /** Replace the key segment of a keyed URL and every other occurrence of the key, raw or URL-encoded (ADR-0013 decision 9), with a placeholder. */
 export function redactUrl(url: string, apiKey?: string): string {
@@ -315,7 +315,7 @@ export class MengantarClient {
       } catch (err) {
         if (!(err instanceof MengantarError)) throw err;
         last = err;
-        const retryable = err.code === "network" || err.code === "timeout" || err.status === 429 || err.status >= 500;
+        const retryable = err.code === "network" || err.status === 429 || err.status >= 500;
         if (!retryable || attempt === opts.attempts) throw err;
         await new Promise((r) => setTimeout(r, 200 * attempt));
       }
