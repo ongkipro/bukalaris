@@ -47,7 +47,10 @@ const SECTIONS: Section[] = [
     { href: "/seller/marketing", label: "Pemasaran", cap: "marketing.manage" },
     { href: "/seller/channels", label: "Channel", cap: "integrations.manage" },
   ] },
-  { label: "Tema", icon: <MotionIcon name="theme" />, block: "Toko online", rows: [{ href: "/seller/theme", label: "Tema" }] },
+  { label: "Tema", icon: <MotionIcon name="theme" />, block: "Toko online", rows: [
+    { href: "/seller/theme", label: "Pilih tema" },
+    { href: "/seller/theme/atur", label: "Atur tema" }, // T-218 (SC-53)
+  ] },
   { label: "Halaman", icon: <MotionIcon name="pages" />, block: "Toko online", rows: [{ href: "/seller/pages", label: "Halaman" }] },
   { label: "Gambar", icon: <MotionIcon name="images" />, block: "Toko online", rows: [{ href: "/seller/media", label: "Gambar" }] }, // T-182
   { label: "Navigasi", icon: <MotionIcon name="navigation" />, block: "Toko online", rows: [{ href: "/seller/navigation", label: "Navigasi" }] }, // T-170
@@ -102,10 +105,13 @@ const SETTINGS: (PaletteSetting & { cap?: Capability; gateway?: true })[] = [
   { href: "/seller/settings#contact", label: "Kontak publik", note: "Pengaturan", words: "email alamat instagram tiktok" },
   { href: "/seller/settings#terms", label: "Syarat penjual", note: "Pengaturan" },
   { href: "/seller/settings/domains?panel=baru", label: "Pakai domain sendiri", note: "Domain", words: "alamat toko www dns cname utama", cap: "domains.manage" },
-  { href: "/seller/theme#template", label: "Pilih tema", note: "Tema", words: "template tampilan" },
-  { href: "/seller/theme#logo", label: "Logo toko", note: "Tema", words: "gambar" },
-  { href: "/seller/theme#accent", label: "Warna aksen", note: "Tema" },
-  { href: "/seller/theme#layout", label: "Tata letak", note: "Tema" },
+  { href: "/seller/theme/atur#beranda", label: "Susunan beranda", note: "Atur tema", words: "banner voucher flash sale urutan tampilan" },
+  { href: "/seller/theme/atur#gaya", label: "Huruf, sudut, dan warna latar", note: "Atur tema", words: "font gaya" },
+  { href: "/seller/theme/atur#kartu", label: "Kartu produk", note: "Atur tema", words: "foto kolom rating" },
+  { href: "/seller/theme/atur#accent", label: "Warna aksen", note: "Atur tema" },
+  { href: "/seller/theme/atur#logo", label: "Logo toko", note: "Atur tema", words: "gambar" },
+  { href: "/seller/theme/atur#layout", label: "Tata letak", note: "Atur tema", words: "responsif mobile" },
+  { href: "/seller/theme/atur#isi", label: "Pengumuman dan cerita toko", note: "Atur tema", words: "koleksi pilihan" },
   { href: "/seller/shipping#account", label: "Akun Mengantar", note: "Pengiriman", words: "kurir ekspedisi" },
   { href: "/seller/shipping#pickup", label: "Alamat jemput", note: "Pengiriman", words: "penjemputan gudang asal" },
   { href: "/seller/shipping#couriers", label: "Kurir yang dipakai", note: "Pengiriman", words: "jne jnt ekspedisi" },

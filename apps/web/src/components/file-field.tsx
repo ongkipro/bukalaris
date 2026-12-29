@@ -17,7 +17,8 @@ export function FileField({ name, label, button = "Pilih foto", accept = "image/
   const [files, setFiles] = useState<File[]>([]);
   useEffect(() => {
     const form = input.current?.form;
-    const empty = () => setFiles([]);
+    // After a refused save the form keeps its fields (`KeepForm`), the file too; whether it does is known once the event is over.
+    const empty = (e: Event) => void setTimeout(() => { if (!e.defaultPrevented) setFiles([]); });
     form?.addEventListener("reset", empty);
     return () => form?.removeEventListener("reset", empty);
   }, []);
