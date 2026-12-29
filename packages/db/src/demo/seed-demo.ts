@@ -59,7 +59,7 @@ import { answerReview, listReviews, setReviewStatus, submitReview } from "../sto
 import { setCartLine } from "../storefront/storefront.ts";
 import { DEMO_AFFILIATE, demoAffiliate, demoClick, joinDemoProgramme, settleDemoCommissions } from "./affiliate.ts";
 import { HISTORY_ORDERS, pickOrigin, planHistory, planTraffic, type Origin } from "./history.ts";
-import { DEMO_ADMIN, DEMO_BUYERS, DEMO_EMAIL_DOMAIN, DEMO_PASSWORD, DEMO_SLUG_PREFIX, DEMO_STORES, DEMO_VIDEO_ID, demoPages, INCOMPLETE_ADDRESS_BUYER, NO_COD_AREA_INDEX, type DemoStore } from "./data.ts";
+import { DEMO_ADMIN, DEMO_BUYERS, DEMO_EMAIL_DOMAIN, DEMO_PASSWORD, DEMO_SLUG_PREFIX, DEMO_STORES, DEMO_VIDEO_ID, demoPages, INCOMPLETE_ADDRESS_BUYER, NO_COD_AREA_INDEX, type DemoStore, type DemoProduct } from "./data.ts";
 import { initialsOf, placeholderPng } from "./png.ts";
 
 export type SeedDemoOptions = {
@@ -191,10 +191,17 @@ const REASONS: Record<string, string[]> = {
 // ── Demo image loader (reads committed WebP when present, falls back to png.ts) ────────
 const DEMO_IMAGES_DIR = fileURLToPath(new URL("./images/", import.meta.url));
 
-async function loadDemoImage(storeSlug: string, fileName: string, fallback: () => Uint8Array, forcePlaceholder: boolean): Promise<Uint8Array> {
+/** Another shape of a square demo photo (`DemoProduct.crop`), so Galeri's wall has something to show; PNG, because the upload renders it again. */
+async function cropped(bytes: Uint8Array, [left, top, width, height]: NonNullable<DemoProduct["crop"]>): Promise<Uint8Array> {
+  const { default: sharp } = await import("sharp");
+  return sharp(bytes).extract({ left, top, width, height }).png().toBuffer();
+}
+
+async function loadDemoImage(storeSlug: string, fileName: string, fallback: () => Uint8Array, forcePlaceholder: boolean, crop?: DemoProduct["crop"]): Promise<Uint8Array> {
   if (forcePlaceholder) return fallback();
   try {
-    return await readFile(join(DEMO_IMAGES_DIR, storeSlug, fileName));
+    const bytes = await readFile(join(DEMO_IMAGES_DIR, storeSlug, fileName));
+    return crop ? await cropped(bytes, crop) : bytes;
   } catch (err) {
     if ((err as NodeJS.ErrnoException).code === "ENOENT") return fallback();
     throw err;
@@ -411,7 +418,7 @@ export async function seedDemo(db: Db, opts: SeedDemoOptions = {}): Promise<Seed
           const angles = activeIndex < 3 ? 2 : 1;
           for (let k = 0; k < angles; k++) {
             const fileName = k === 0 ? `${p.slug}.webp` : `${p.slug}-2.webp`;
-            const bytes = await loadDemoImage(s.slug, fileName, () => placeholderPng({ hue: s.hue + i * 9, initials: initialsOf(p.title), size: placeholderSize, flip: k === 1 }), forcePlaceholder);
+            const bytes = await loadDemoImage(s.slug, fileName, () => placeholderPng({ hue: s.hue + i * 9, initials: initialsOf(p.title), size: placeholderSize, flip: k === 1 }), forcePlaceholder, k === 0 ? p.crop : undefined);
             const uploaded = await addProductMedia(owner, productId, bytes, k === 0 ? p.title : `${p.title} (tampak lain)`, persist);
             if (k === 0) coverMediaId = uploaded.id;
           }

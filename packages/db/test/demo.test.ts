@@ -159,16 +159,16 @@ describe("demo seed", () => {
       expect(profile.accent).toBe(s.accent);
       expect(profile.logo).toEqual({ version: 1, width: 512, height: 512 });
 
-      // Every active product has its own real 1000x1000 cover image; drafts have none.
+      // Every active product has its own real cover image, 1000x1000 or its crop; drafts have none.
       const storeProducts = await platform.select({ id: product.id, slug: product.slug, status: product.status }).from(product).where(eq(product.storeId, sf.storeId));
       const activeProducts = storeProducts.filter((p) => p.status === "active");
       const draftProducts = storeProducts.filter((p) => p.status === "draft");
       for (const p of activeProducts) {
         const imgs = await publishedProductImages(sf, p.id);
         expect(imgs.length, `${s.slug}/${p.slug}`).toBeGreaterThanOrEqual(1);
-        expect(imgs[0]!.width).toBe(1000);
-        expect(imgs[0]!.height).toBe(1000);
-        expect(imgs.every((x) => x.width === x.height), "the promo banner stays out of the product's gallery").toBe(true);
+        const [, , width, height] = s.products.find((x) => x.slug === p.slug)!.crop ?? [0, 0, 1000, 1000];
+        expect(imgs[0], `${s.slug}/${p.slug}`).toMatchObject({ width, height });
+        expect(imgs.slice(1).every((x) => x.width === x.height), "the promo banner stays out of the product's gallery").toBe(true);
       }
       for (const d of draftProducts) {
         const rows = await platform.select({ id: media.id }).from(media).where(and(eq(media.storeId, sf.storeId), eq(media.productId, d.id)));

@@ -1,7 +1,105 @@
 /* Theme "Galeri" (D-116): what it changes of the common shell in globals.css. Selectors carry `[data-template="galeri"]`. */
-[data-template="galeri"] .sf-shell {
+.sf[data-template="galeri"] .sf-shell {
   --sf-wrap: 88rem;
 }
-[data-template="galeri"] .sf-grid {
+/* The photos make the page: they stand closer than in the other themes, and the words under them are quiet. */
+.sf[data-template="galeri"] .sf-shell > * {
+  --sf-gap-x: 0.75rem;
+  --sf-gap-y: 1.25rem;
+}
+@container sf-head (width >= 48rem) {
+  .sf[data-template="galeri"] .sf-shell > * {
+    --sf-gap-x: 1rem;
+    --sf-gap-y: 1.5rem;
+  }
+}
+.sf[data-template="galeri"] .sf-card-title {
+  font-weight: 400;
+}
+.sf[data-template="galeri"] .sf-card-price {
+  font-size: 0.875rem;
+}
+.sf[data-template="galeri"] .sf-card a > :not(.sf-card-media) {
+  padding-inline: 0.25rem;
+}
+
+/* The wall. Safari has `grid-lanes` from 26.4 on; for the others `_components/wall.tsx` places the cards. */
+.sf-wall {
   align-items: start;
+}
+@supports (display: grid-lanes) {
+  .sf-wall {
+    display: grid-lanes;
+  }
+}
+/* No lanes and no script: one shape for all photos, in rows. */
+@supports not (display: grid-lanes) {
+  @media (scripting: none) {
+    .sf .sf-wall .sf-card-img {
+      aspect-ratio: 4 / 5;
+    }
+  }
+}
+
+/* The search field takes the row between the name and the cart. */
+.sf[data-template="galeri"] .sf-search-top input {
+  height: 2.75rem;
+  border-radius: 999px;
+}
+@container sf-head (width >= 48rem) {
+  .sf[data-template="galeri"] .sf-header-search {
+    flex: 1 1 0;
+  }
+  .sf[data-template="galeri"] .sf-brand {
+    max-width: 18rem;
+  }
+}
+
+/* Collections as chips. */
+.sf-chips {
+  min-width: 0; /* the row scrolls, not the page */
+  border: 0;
+}
+.sf-chips ul {
+  gap: 0.5rem;
+}
+.sf-chips a {
+  height: 2.75rem;
+  border: 0;
+  border-radius: 999px;
+  padding-inline: 1.125rem;
+  background: var(--muted);
+  color: var(--foreground);
+  font-weight: 500;
+}
+.sf-chips a:hover {
+  background: color-mix(in oklch, var(--foreground) 12%, var(--background));
+}
+.sf-chips a[aria-current] {
+  background: var(--foreground);
+  color: var(--background);
+}
+
+/* A product's photo is whole, in its own shape, and never higher than the screen leaves room for. */
+.sf[data-template="galeri"] #foto {
+  align-items: center;
+  border-radius: var(--radius);
+  background: var(--muted);
+}
+.sf[data-template="galeri"] #foto img {
+  aspect-ratio: auto;
+  max-height: min(70svh, 44rem);
+  object-fit: contain;
+}
+/* On a phone it stands a little off the edges, so its corners are seen. */
+@container sf-head (width < 42rem) {
+  .sf[data-template="galeri"] .sf-photo {
+    margin-top: calc(0.5rem - var(--sf-main-pt));
+  }
+  .sf[data-template="galeri"] .sf-photo > :not(.sf-back) {
+    margin-inline: -0.5rem;
+  }
+  .sf[data-template="galeri"] #foto img {
+    max-height: 58svh; /* the name and the price are on the first screen */
+  }
 }
