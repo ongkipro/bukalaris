@@ -138,12 +138,12 @@ describe("order e-mail notifications (T-36, PR-21)", () => {
     }
   });
 
-  it("covers the lifecycle: confirmed and shipped (with tracking) go to the buyer, cancel/reject to buyer and owners only, other actions send nothing", async () => {
+  it("covers the lifecycle: confirmed and shipped (with tracking) go to the buyer, cancel/reject to buyer and owners only, a new order also to staff, other actions send nothing", async () => {
     const a = await makeStore("toko-a");
     const b = await makeStore("toko-b");
     const ownerA = await ownerEmail(a.ownerId);
     const ownerB = await ownerEmail(b.ownerId);
-    // A second owner and a staff member in store A: owners get seller mail, staff do not.
+    // A second owner and a staff member in store A: owners get seller mail, staff only the one about a new order.
     const owner2 = await makeUser("owner2");
     const staff = await makeUser("staff");
     await platform.insert(membership).values([
@@ -151,10 +151,11 @@ describe("order e-mail notifications (T-36, PR-21)", () => {
       { storeId: a.storeId, userId: staff, role: "staff" },
     ]);
     const owner2Email = await ownerEmail(owner2);
+    const staffEmail = await ownerEmail(staff);
 
     const { orderId } = await orderWith(a);
     expect(await notifyOutcomes()).toHaveLength(2);
-    expect((await mails(orderId)).map((m) => m.to).sort()).toEqual([BUYER, ownerA, owner2Email].sort());
+    expect((await mails(orderId)).map((m) => m.to).sort()).toEqual([BUYER, ownerA, owner2Email, staffEmail].sort());
 
     await transitionOrder(a.owner, orderId, "confirm");
     await transitionOrder(a.owner, orderId, "process");
@@ -169,14 +170,14 @@ describe("order e-mail notifications (T-36, PR-21)", () => {
     expect(shipped.html).toContain("<strong>JNE-0012345</strong>");
     await deliver(a.storeId, orderId); // DELIVERED comes from the courier writer; it sends no e-mail
     expect(await notifyOutcomes()).toEqual([]);
-    expect(await mails(orderId)).toHaveLength(5);
+    expect(await mails(orderId)).toHaveLength(6);
 
     // Transfer order cancelled by staff: buyer + both owners (not the staff member, not store B's owner).
     const { orderId: t } = await orderWith(a, { paymentMethod: "manual_transfer" });
     await transitionOrder(await seller(staff, a.storeId), t, "cancel", { reason: "Pembeli berubah pikiran" });
     await runOnce(platform, { workerId: "W" });
     const cancelled = await mails(t);
-    expect(cancelled.map((m) => m.to).sort()).toEqual([BUYER, ownerA, owner2Email, BUYER, ownerA, owner2Email].sort());
+    expect(cancelled.map((m) => m.to).sort()).toEqual([BUYER, ownerA, owner2Email, staffEmail, BUYER, ownerA, owner2Email].sort());
     expect(cancelled.filter((m) => m.subject.includes("dibatalkan")).map((m) => m.to).sort()).toEqual([BUYER, ownerA, owner2Email].sort());
     expect(cancelled.some((m) => m.text.includes("Pembeli berubah pikiran"))).toBe(false); // the seller's reason stays internal
 
@@ -184,10 +185,11 @@ describe("order e-mail notifications (T-36, PR-21)", () => {
     const { orderId: r } = await orderWith(a, { buyerEmail: "" });
     await transitionOrder(a.owner, r, "reject", { reason: "Nomor tidak bisa dihubungi" });
     const { orderId: ob } = await orderWith(b);
-    await runOnce(platform, { workerId: "W" });
+    await runOnce(platform, { workerId: "W", batch: 50 });
     expect((await mails(r)).map((m) => `${m.subject} → ${m.to}`).sort()).toEqual(
       [
         `[Toko toko-a] Pesanan COD #${r} menunggu konfirmasi → ${ownerA}`,
+        `[Toko toko-a] Pesanan COD #${r} menunggu konfirmasi → ${staffEmail}`,
         `[Toko toko-a] Pesanan COD #${r} menunggu konfirmasi → ${owner2Email}`,
         `[Toko toko-a] Pesanan #${r} dibatalkan → ${ownerA}`,
         `[Toko toko-a] Pesanan #${r} dibatalkan → ${owner2Email}`,

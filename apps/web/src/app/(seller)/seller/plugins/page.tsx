@@ -68,7 +68,7 @@ const AVAILABLE: readonly AvailableFeature[] = [
     title: "Ekspor akuntansi",
     description: "Laporan pemasukan per periode dalam CSV untuk pembukuan.",
     href: "/seller/finance/income",
-    action: "Buka Laporan pemasukan",
+    action: "Buka Penghasilan",
     cap: "finance.read",
   },
 ];

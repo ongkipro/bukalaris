@@ -1,9 +1,19 @@
-import { expect } from "@playwright/test";
+import { expect, type Page } from "@playwright/test";
 import { execFileSync } from "node:child_process";
 import { resolve } from "node:path";
 import { evidence, inMenu, login, seedFixtureStore, test } from "./helpers";
 
 const DB_CWD = resolve(process.cwd(), "../../packages/db");
+
+function adminSql(text: string, ...params: string[]) {
+  const script = `
+    import { createDb } from "./src/client.ts";
+    const admin = createDb(process.env.E2E_DATABASE_URL);
+    await admin.$client.unsafe(${JSON.stringify(text)}, ${JSON.stringify(params)});
+    await admin.$client.end();
+  `;
+  execFileSync("node", ["--input-type=module", "-e", script], { cwd: DB_CWD, env: process.env, stdio: ["ignore", "inherit", "inherit"] });
+}
 
 /** Seeds one active product and one published collection in a fresh fixture store via the real services. */
 function seedCatalog(slug: string, email: string): { productSlug: string; collectionTitle: string } {
@@ -92,67 +102,162 @@ test("Etalase shows the promo banner on the home page, linked to the promo page,
   await expect(page.getByRole("heading", { level: 1, name: "Promo Pekan Ini" })).toBeVisible();
 });
 
-test("owner previews and applies Butik theme, buyer sees data-template=butik on home and product page, staff sees theme read-only", async ({ page }, info) => {
+const templateOf = async (page: Page, url: string) => /data-template="(\w+)"/.exec(await (await page.request.get(url)).text())?.[1];
+
+test("owner puts another theme in use with one click, from its card or its preview; a draft in the address never reaches the shop", async ({ page }, info) => {
   const { email, slug, name } = seedFixtureStore("theme");
   const { productSlug, collectionTitle } = seedCatalog(slug, email);
-
-  const templateOf = async (url: string) => {
-    const html = await (await page.request.get(url)).text();
-    return /data-template="(\w+)"/.exec(html)?.[1];
-  };
-  expect(await templateOf(`/s/${slug}`)).toBe("etalase");
+  expect(await templateOf(page, `/s/${slug}`)).toBe("etalase");
 
   await login(page, email);
   await page.goto("/seller/theme");
-  await expect(page.getByRole("heading", { name: "Tema", level: 2 })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name: "Pilih tema" })).toBeVisible();
   await expect(page.getByTestId("template-active-etalase")).toHaveText("Dipakai");
   await evidence(page, info, "theme-picker-etalase");
 
-  // Preview Butik without saving: preview frame uses Butik while public storefront stays on Etalase.
-  await page.getByTestId("settings-preview-template-butik").click();
-  await expect(page).toHaveURL(/\/seller\/settings\/preview\?template=butik$/);
+  await page.getByRole("link", { name: "Pratinjau Minimalis" }).click();
+  await expect(page).toHaveURL(/\/seller\/settings\/preview\?template=minimalis$/);
   const frame = page.getByTestId("theme-preview");
-  await expect(frame).toHaveAttribute("data-preview-template", "butik");
-  await expect(frame.locator('[data-template="butik"]')).toHaveCount(1);
+  await expect(frame).toHaveAttribute("data-preview-template", "minimalis");
   await expect(frame).toHaveJSProperty("inert", true);
-  expect(await templateOf(`/s/${slug}`)).toBe("etalase");
-  expect(await templateOf(`/s/${slug}?template=butik`)).toBe("etalase");
-  await evidence(page, info, "theme-preview-butik");
+  for (const q of ["", "?template=minimalis", "?tema=minimalis", "?draft=minimalis"]) expect(await templateOf(page, `/s/${slug}${q}`)).toBe("etalase");
 
-  // Use it from the preview itself.
-  await page.getByRole("button", { name: "Pakai", exact: true }).click();
-  await expect(page).toHaveURL(/\/seller\/theme\?saved=1$/);
-  await expect(page.getByRole("status")).toHaveText("Tersimpan.");
-  await expect(page.getByTestId("template-active-butik")).toHaveText("Dipakai");
-  await expect(page.getByRole("radio", { name: /Butik/ })).toBeChecked();
+  await page.getByRole("button", { name: "Pakai tema ini" }).click();
+  await expect(page.getByRole("status")).toContainText("Toko sekarang memakai tema Minimalis.");
+  await expect(page.getByTestId("template-active-minimalis")).toHaveText("Dipakai");
 
-  // Storefront home renders with data-template="butik".
   await page.goto(`/s/${slug}`);
-  await expect(page.locator(".sf")).toHaveAttribute("data-template", "butik");
+  await expect(page.locator(".sf")).toHaveAttribute("data-template", "minimalis");
   await expect(page.getByRole("heading", { level: 1, name })).toBeVisible();
-  await expect(page.getByRole("link", { name: collectionTitle }).first()).toBeVisible();
-  await expect(page.getByTestId("product-grid").getByRole("heading", { name: "Kemeja Linen Butik" })).toBeVisible();
-  await evidence(page, info, "theme-butik-home");
-
-  // Product page renders with data-template="butik" and keeps price and buy bar intact.
+  await expect(page.getByRole("link", { name: collectionTitle }).first()).toBeAttached();
   await page.goto(`/s/${slug}/products/${productSlug}`);
-  await expect(page.locator(".sf")).toHaveAttribute("data-template", "butik");
-  await expect(page.getByRole("heading", { level: 1, name: "Kemeja Linen Butik" })).toBeVisible();
+  await expect(page.locator(".sf")).toHaveAttribute("data-template", "minimalis");
   await expect(page.getByTestId("price")).toContainText(/Rp\s*245\.000/);
   await expect(page.getByTestId("buy-bar")).toBeVisible();
-  await expect(page.getByRole("button", { name: /keranjang/i })).toBeVisible();
-  await evidence(page, info, "theme-butik-product");
 
-  // Staff sees /seller/theme read-only: active badge visible, no preview or apply controls.
-  await page.context().clearCookies();
-  await login(page, "staff-a@bukalaris.local");
   await page.goto("/seller/theme");
-  await expect(page.getByRole("heading", { name: "Tema", level: 2 })).toBeVisible();
-  await expect(page.getByText("Dipakai", { exact: true })).toBeVisible();
-  await expect(page.getByRole("radio", { name: /Etalase/ })).toBeDisabled();
-  await expect(page.getByRole("button", { name: "Simpan", exact: true })).toHaveCount(0);
-  await expect(page.getByTestId("theme-preview")).toHaveCount(0);
-  await expect(page.getByRole("link", { name: /Pratinjau/ })).toHaveCount(0);
+  await page.getByRole("button", { name: "Pakai tema ini Galeri" }).click();
+  await expect(page.getByRole("status")).toContainText("Toko sekarang memakai tema Galeri.");
+  expect(await templateOf(page, `/s/${slug}`)).toBe("galeri");
+});
+
+test("owner sets a theme up beside a live preview; the shop changes only with the save", async ({ page }, info) => {
+  const { email, slug } = seedFixtureStore("atur");
+  const { collectionTitle } = seedCatalog(slug, email);
+  await login(page, email);
+  await page.goto("/seller/theme");
+  await page.getByRole("link", { name: "Atur Minimalis" }).click();
+  await expect(page.getByRole("heading", { level: 1, name: "Atur tema Minimalis" })).toBeVisible();
+
+  const rows = page.getByTestId("home-part");
+  const row = (label: string) => rows.filter({ hasText: label });
+  const names = () => rows.evaluateAll((all) => all.map((r) => r.querySelector<HTMLInputElement>("[name=look-parts]")!.value));
+  expect(await names()).toEqual(["banner", "pilihan", "koleksi", "cerita", "produk", "voucher", "flash", "ulasan"]);
+  await expect(row("Banner promo").getByRole("link")).toHaveAttribute("href", "/seller/promotions/hub");
+  await expect(row("Semua produk").getByRole("switch")).toHaveCount(0);
+
+  // The order, by keyboard: the button keeps the focus while its part moves.
+  const up = page.getByRole("button", { name: "Naikkan Cerita toko" });
+  await up.focus();
+  await page.keyboard.press("Enter");
+  await expect(up).toBeFocused();
+  await page.keyboard.press("Enter");
+  expect((await names()).slice(0, 4)).toEqual(["banner", "cerita", "pilihan", "koleksi"]);
+  await page.getByRole("switch", { name: "Semua koleksi" }).uncheck();
+  await page.getByRole("group", { name: "Sudut" }).getByText("Bulat").click();
+  await page.getByLabel("Pengumuman di atas toko").fill("Gratis ongkir minggu ini");
+  await page.getByLabel("Koleksi pilihan", { exact: true }).and(page.locator("select")).selectOption({ label: collectionTitle });
+  await page.getByLabel("Judul cerita").fill("Dijahit di Bandung");
+  await expect(row("Cerita toko").getByRole("link")).toBeHidden();
+
+  const frame = page.getByTestId("theme-preview");
+  await expect(frame.getByTestId("announcement")).toHaveText("Gratis ongkir minggu ini");
+  await expect(frame.locator(".sf")).toHaveAttribute("data-corner", "bulat");
+  await expect(frame.getByText("Dijahit di Bandung")).toBeAttached();
+  await expect(frame.getByTestId("home-picks")).toHaveCount(1);
+  await expect(frame).toHaveJSProperty("inert", true);
+  await page.getByRole("button", { name: "Komputer" }).click();
+  await expect.poll(() => frame.locator(".sf-shell").evaluate((el) => (el as HTMLElement).offsetWidth)).toBeGreaterThan(1200);
+  const narrow = await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth);
+  expect(narrow, "the scaled preview never widens the page").toBe(true);
+  await evidence(page, info, "theme-atur-draft");
+
+  const before = await (await page.request.get(`/s/${slug}`)).text();
+  expect(before).toContain('data-template="etalase"');
+  expect(before).not.toContain("Gratis ongkir minggu ini");
+
+  // The theme's own look comes back without a save; the content stays.
+  await page.getByRole("button", { name: "Kembali ke bawaan tema" }).click();
+  expect((await names()).slice(0, 4)).toEqual(["banner", "pilihan", "koleksi", "cerita"]);
+  await expect(frame.locator(".sf")).toHaveAttribute("data-corner", "siku");
+  await page.getByRole("group", { name: "Sudut" }).getByText("Bulat").click();
+  await page.getByRole("button", { name: "Turunkan Banner promo" }).click();
+
+  // A refused save keeps what was typed.
+  const announcement = page.getByLabel("Pengumuman di atas toko");
+  await announcement.evaluate((el) => el.removeAttribute("maxlength"));
+  await announcement.fill("a".repeat(101));
+  await page.getByRole("button", { name: "Simpan dan pakai tema ini" }).click();
+  await expect(page.getByRole("alert").filter({ hasText: "Pengumuman maksimal 100 karakter." })).toBeVisible();
+  await expect(announcement).toHaveValue("a".repeat(101));
+  expect((await names())[0]).toBe("pilihan");
+  await expect(page.getByRole("radio", { name: "Bulat" })).toBeChecked();
+  expect(await templateOf(page, `/s/${slug}`)).toBe("etalase");
+
+  await announcement.fill("Gratis ongkir minggu ini");
+  await page.getByRole("button", { name: "Simpan dan pakai tema ini" }).click();
+  await expect(page.getByRole("status")).toHaveText("Toko sekarang memakai tema Minimalis.");
+  await expect(page.getByRole("button", { name: "Simpan", exact: true })).toBeVisible();
+  expect((await names()).slice(0, 2)).toEqual(["pilihan", "banner"]);
+
+  await page.goto(`/s/${slug}`);
+  await expect(page.locator(".sf")).toHaveAttribute("data-template", "minimalis");
+  await expect(page.locator(".sf")).toHaveAttribute("data-corner", "bulat");
+  await expect(page.getByTestId("announcement")).toHaveText("Gratis ongkir minggu ini");
+  await expect(page.getByTestId("home-picks")).toBeVisible();
+  await expect(page.getByTestId("home-story")).toContainText("Dijahit di Bandung");
+  await evidence(page, info, "theme-atur-saved");
+});
+
+test("staff read the theme pages; a preview or a save posted by staff is refused", async ({ page, browser }) => {
+  const { email, slug } = seedFixtureStore("temastaf");
+  // The same person first owns the store, so the browser holds a real form, and is made staff before sending it.
+  await login(page, email);
+  await page.goto("/seller/theme/atur?tema=galeri", { waitUntil: "networkidle" }); // the request below is the script's
+  const asked = page.waitForRequest((r) => r.method() === "POST" && r.url().includes("/seller/theme/atur"));
+  await page.getByLabel("Pengumuman di atas toko").fill("Dari staf");
+  const preview = await asked;
+  await expect(page.getByTestId("theme-preview").getByTestId("announcement")).toHaveText("Dari staf");
+  // One change is one drawing: the answer renders the page again, which must not ask for the next one.
+  let more = 0;
+  page.on("request", (r) => { if (r.method() === "POST" && r.url().includes("/seller/theme/atur")) more++; });
+  await page.waitForTimeout(1000);
+  expect(more, "drawings after the first").toBeLessThanOrEqual(1);
+  const again = async () => (await page.request.post(preview.url(), { headers: await preview.allHeaders(), data: preview.postDataBuffer()! })).text();
+  expect(await again(), "the same request draws the draft for an owner").toContain("Dari staf");
+  adminSql(`update membership m set role = 'staff' from store s, "user" u where m.store_id = s.id and m.user_id = u.id and s.slug = $1 and u.email = $2`, slug, email);
+  const refused = await again();
+  expect(refused).not.toContain("Dari staf");
+  expect(refused).not.toContain("theme-preview");
+  await page.getByRole("button", { name: "Simpan dan pakai tema ini" }).click();
+  await expect(page.getByRole("alert").filter({ hasText: "Akses ditolak." })).toBeVisible();
+  const shop = await (await page.request.get(`/s/${slug}`)).text();
+  expect(shop).toContain('data-template="etalase"');
+  expect(shop).not.toContain("Dari staf");
+
+  const other = await browser.newContext();
+  const p2 = await other.newPage();
+  await login(p2, "staff-a@bukalaris.local");
+  await p2.goto("/seller/theme");
+  await expect(p2.getByText("Dipakai", { exact: true })).toBeVisible();
+  await expect(p2.getByRole("button", { name: /Pakai tema ini/ })).toHaveCount(0);
+  await expect(p2.getByRole("main").getByRole("link", { name: /Pratinjau|Atur/ })).toHaveCount(0);
+  await p2.goto("/seller/theme/atur");
+  await expect(p2.getByText("Hanya pemilik toko yang bisa mengubah tema.")).toBeVisible();
+  await expect(p2.getByLabel("Pengumuman di atas toko")).toBeDisabled();
+  await expect(p2.getByRole("button", { name: /Simpan|Naikkan|bawaan/ })).toHaveCount(0);
+  await expect(p2.getByTestId("theme-preview")).toHaveCount(0);
+  await other.close();
 });
 
 test("plugin page shows available store features and coming-soon plugins for owner and staff", async ({ page }, info) => {

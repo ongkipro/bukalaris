@@ -15,10 +15,13 @@ export const fieldDiffers = (el: Element) => {
     const first = el.multiple || options.some((o) => o.defaultSelected) ? undefined : options.find((o) => !o.disabled);
     return options.some((o) => o.selected !== (o.defaultSelected || o === first));
   }
-  if (!(el instanceof HTMLInputElement) || el.type === "hidden") return false;
+  if (!(el instanceof HTMLInputElement) || el.type === "hidden" || el.dataset.savesItself !== undefined) return false; // `CellEdit` saves on its own
   return el.type === "checkbox" || el.type === "radio" ? el.checked !== el.defaultChecked : el.value !== el.defaultValue;
 };
 export const differs = (form: HTMLFormElement) => [...form.elements].some(fieldDiffers);
+
+/** A link on this page to another starting text (`?mulai=`, new pages): it fills the fields anew. A panel of the page does not. */
+const refills = (a: HTMLAnchorElement) => new URLSearchParams(a.search).get("mulai") !== new URLSearchParams(location.search).get("mulai");
 
 /** Where the reader was going: a link of the console, or one step back. */
 export type Leaving = { href: string } | "back";
@@ -49,7 +52,7 @@ export function useLeaveGuard(unsaved: () => boolean, ask: (to: Leaving) => void
     const onClick = (e: MouseEvent) => {
       if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
       const a = e.target instanceof Element ? e.target.closest<HTMLAnchorElement>("a[href]") : null;
-      if (!a || (a.target && a.target !== "_self") || a.hasAttribute("download") || a.origin !== location.origin || a.pathname === location.pathname || !latest.current.unsaved()) return;
+      if (!a || (a.target && a.target !== "_self") || a.hasAttribute("download") || a.origin !== location.origin || (a.pathname === location.pathname && !refills(a)) || !latest.current.unsaved()) return;
       e.preventDefault();
       e.stopImmediatePropagation(); // nor does a second guard on the page ask again
       latest.current.ask({ href: a.pathname + a.search + a.hash });

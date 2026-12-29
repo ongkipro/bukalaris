@@ -137,8 +137,8 @@ export default async function OrderReturnsPage({ searchParams }: PageProps<"/sel
           <TableHeader>
             <TableRow>
               <TableHead className="w-1/2 min-w-40">Pesanan</TableHead>
-              <TableHead className="max-lg:hidden">Pembeli</TableHead>
-              <TableHead className="max-xl:hidden">Kurir</TableHead>
+              <TableHead className="max-xl:hidden">Pembeli</TableHead>
+              <TableHead className="max-[90rem]:hidden">Kurir</TableHead>
               <TableHead numeric>Tagihan</TableHead>
               <TableHead>Status</TableHead>
               <TableHead className="w-1/2 min-w-40">Alasan</TableHead>
@@ -157,20 +157,20 @@ export default async function OrderReturnsPage({ searchParams }: PageProps<"/sel
                       <div className="grid min-w-0 gap-0.5">
                         <Link href={orderHref(o.id, here)} title={item?.title} className="truncate font-medium underline-offset-4 hover:underline"><span className="font-normal text-muted-foreground tabular-nums">#{o.id}</span> {item?.title}</Link>
                         <span className="truncate text-xs text-muted-foreground">
-                          <span className="lg:hidden">{o.buyerName} · </span>
-                          {item && <span className="max-lg:hidden">{item.variant} × {item.quantity}{o.lineCount > 1 && ` +${o.lineCount - 1} lagi`} · </span>}
+                          <span className="xl:hidden">{o.buyerName} · </span>
+                          {item && <span className="max-xl:hidden">{item.variant} × {item.quantity}{o.lineCount > 1 && ` +${o.lineCount - 1} lagi`} · </span>}
                           <time dateTime={o.createdAt.toISOString()}>{tanggalSaja(o.createdAt)}</time>
-                          {o.courier && <span className="xl:hidden"> · {o.courier}</span>}
+                          {o.courier && <span className="min-[90rem]:hidden"> · {o.courier}</span>}
                           {o.testOrder && " · Pesanan uji"}
                         </span>
                       </div>
                     </div>
                   </TableCell>
-                  <TableCell className="max-lg:hidden">
+                  <TableCell className="max-xl:hidden">
                     <span className="block max-w-40 truncate" title={o.buyerName}>{o.buyerName}</span>
                     {o.destination && <span className="block max-w-40 truncate text-xs text-muted-foreground" title={o.destination}>{shortArea(o.destination)}</span>}
                   </TableCell>
-                  <TableCell className="max-xl:hidden" data-testid="return-courier">
+                  <TableCell className="max-[90rem]:hidden" data-testid="return-courier">
                     <span className="block max-w-36 truncate">{o.courier}</span>
                     {o.trackingNumber && <span className="block max-w-36 truncate font-mono text-xs text-muted-foreground" title={o.trackingNumber}>{o.trackingNumber}</span>}
                   </TableCell>
@@ -179,7 +179,7 @@ export default async function OrderReturnsPage({ searchParams }: PageProps<"/sel
                     <span className="block text-xs text-muted-foreground">{paymentShortLabel[o.paymentMethod]}</span>
                   </TableCell>
                   <TableCell place="state">
-                    <span className="grid justify-items-start gap-0.5">
+                    <span className="flex flex-col items-start gap-0.5">
                       <OrderStatusBadge status={o.status} />
                       {o.refundOwed && <span className="text-xs font-medium text-warning" data-testid="refund-owed">Perlu refund</span>}
                     </span>

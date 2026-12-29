@@ -24,7 +24,7 @@ import {
   shipQueue,
   type ShipQueueRow,
   type ShipQueueState } from "@bukalaris/db";
-import { FileTextIcon, MessageCircleIcon, PrinterIcon, TruckIcon } from "lucide-react";
+import { FileTextIcon, MessageCircleIcon, PrinterIcon, StickyNoteIcon, TruckIcon } from "lucide-react";
 import Link from "next/link";
 import { CourierBalance } from "../../_lib/courier-balance";
 import { jobsOf, LABEL_SIZES } from "../jobs";
@@ -212,7 +212,7 @@ function ShipRow({ row: r, now, here, chat, hasPicks, isLead }: { row: ShipQueue
       <TableCell place="name">
         <div className="grid min-w-0 gap-0.5 sm:w-0 sm:min-w-full">
           <Link href={orderHref(r.orderId, here)} className="truncate font-medium underline-offset-4 hover:underline"><span className="font-normal text-muted-foreground tabular-nums">#{r.orderId}</span> {r.buyerName}</Link>
-          <span className="truncate text-xs text-muted-foreground" title={r.area ?? undefined} data-testid="ship-area">{r.area ? shortArea(r.area) : "Area tujuan belum tercatat"}{r.testOrder && " · Pesanan uji"}<span className="sm:hidden"> · {[r.courier, r.weightKg !== null && `${angka(r.weightKg)} kg`].filter(Boolean).join(" · ")}</span></span>
+          <span className="truncate text-xs text-muted-foreground" title={r.area ?? undefined} data-testid="ship-area">{r.hasNote && <span title="Ada catatan toko" data-testid="ship-has-note"><StickyNoteIcon aria-hidden className="mr-1 inline size-3.5 align-text-bottom" /><span className="sr-only">Ada catatan toko · </span></span>}{r.area ? shortArea(r.area) : "Area tujuan belum tercatat"}{r.testOrder && " · Pesanan uji"}<span className="sm:hidden"> · {[r.courier, r.weightKg !== null && `${angka(r.weightKg)} kg`].filter(Boolean).join(" · ")}</span></span>
         </div>
       </TableCell>
       <TableCell>

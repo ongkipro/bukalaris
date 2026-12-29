@@ -5,14 +5,15 @@ import { sellerScope } from "@/lib/context";
 import { savedAt, userError, withError } from "@/lib/errors";
 import { stepUpWithCode } from "@/lib/step-up";
 import { confirmDedicatedAccount, DomainError, removeWebhookSecret, requestAccountScan, resolveForeignParcel, setWebhookSecret } from "@bukalaris/db";
+import type { KeepFormState } from "@/components/keep-form";
 import { redirect } from "next/navigation";
+import { keep, text } from "../../_run";
 
 // "Akun Mengantar" (SC-34, T-115). The store comes from the seller scope, never from the form. The Webhook Secret is sealed like the API key:
 // the owner's fresh 6-digit code becomes a single-use proof for the subject `mengantar_webhook`, consumed in the writing transaction. The secret
 // itself never comes back: errors are DomainError messages only.
 
 const PAGE = "/seller/shipping/account";
-const text = (f: FormData, k: string) => String(f.get(k) ?? "");
 async function run(section: string, op: () => Promise<string>) {
   let target: string;
   try {
@@ -32,13 +33,12 @@ export async function confirmDedicatedAction(f: FormData) {
   });
 }
 
-export async function setWebhookSecretAction(f: FormData) {
+export async function setWebhookSecretAction(_: KeepFormState, f: FormData): Promise<KeepFormState> {
   await requirePortalCsrf(f, PAGE);
   const scope = await sellerScope();
-  await run("webhook", async () => {
+  return keep(() => savedAt(PAGE, "webhook", "secret"), async () => {
     const proofId = await stepUpWithCode(scope, text(f, "code"), { action: "integrations.provider_key", subjectId: "mengantar_webhook" });
     await setWebhookSecret(scope, { secret: text(f, "secret"), proofId });
-    return "secret";
   });
 }
 

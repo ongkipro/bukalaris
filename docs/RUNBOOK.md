@@ -542,15 +542,19 @@ Two people with `billing.manage`. The rules are in `docs/11-BILLING-PAYMENTS.md`
 3. **Approve.** The second person opens the statement too, then approves.
 4. **Record.** The first person runs the approved request. The paid period starts counting
    once. An unused approval changes nothing.
-5. **Not on the statement:** answer "tidak ditemukan" with a reason. The seller reads it,
-   gets a mail and may send again.
+5. **Not on the statement, or the wrong amount:** answer "Belum bisa dicatat" with a
+   reason. The seller reads it, gets a mail and may send again. For a wrong amount write
+   what arrived and what is still missing ("Masuk Rp 125.000, kurang Rp 13.750"). When the
+   rest arrives, record the invoice with both bank references. The earlier answers stay on
+   the invoice page. While a transfer waits for the second person, the claim cannot be
+   answered; cancel or reject the request first.
 6. **Recorded on the wrong invoice:** use the correction on that invoice (two people). It is
    refused after a faktur or a later paid period; then it is a refund question for the
    accountant.
 7. **Faktur pajak:** made by hand in Coretax from `/admin/billing/faktur` (D-108).
 
-A wrong amount has no button. Agree with the seller on a second transfer or a refund
-outside Bukalaris, and note it on the store's page.
+Too much money, or money to give back: agree on it with the seller outside Bukalaris, and
+note it on the store's page.
 
 ## A seller who cannot sign in
 

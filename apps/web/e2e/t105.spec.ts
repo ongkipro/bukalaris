@@ -101,7 +101,7 @@ test("a store on its own courier account: pickup registered, couriers and COD fi
   await dedicated.getByRole("checkbox").check();
   await saveAndReload(page, dedicated, "Konfirmasi akun khusus", "/seller/shipping/account");
   await page.goto("/seller/shipping");
-  await expect(page.getByTestId("shipping-ready")).toHaveText("Siap kirim");
+  await expect(page.getByTestId("shipping-ready")).toHaveText("Belum ada kurir"); // a new store starts with every courier off
 
   // 3. Couriers: JNE with COD, SiCepat without; every other courier stays closed. COD blocked to DKI Jakarta.
   const couriers = page.getByRole("form", { name: "Kurir dan COD" });
@@ -114,6 +114,7 @@ test("a store on its own courier account: pickup registered, couriers and COD fi
   await couriers.getByLabel(/^DKI Jakarta/).check();
   await couriers.getByLabel("Biaya COD ditanggung").selectOption("seller");
   await saveAndReload(page, couriers, "Simpan", "/seller/shipping"); // one save writes all of it
+  await expect(page.getByTestId("shipping-ready")).toHaveText("Siap kirim");
   await expect(couriers.getByText("2 kurir nyala, COD di 1")).toBeVisible();
   await expect(couriers.getByLabel("COD JNE Express")).toBeChecked();
   await expect(couriers.getByLabel(/^DKI Jakarta/)).toBeChecked();

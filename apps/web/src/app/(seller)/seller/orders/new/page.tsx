@@ -228,7 +228,7 @@ async function Rest({ recipient, cartSession, scope, store, draft, q, areaId, ke
           Belum ada cara bayar untuk pesanan ini. Tambahkan rekening bank toko di {can(scope, "integrations.manage") ? <Link href="/seller/payments#rekening" className={inlineLinkClass}>Akun &amp; rekening</Link> : "Akun & rekening"}.
         </p>
       )}
-      {order && <ChatOrderForm {...order} idempotencyKey={randomUUID()} items={lines.map(({ variantId, quantity }) => ({ variantId, quantity }))} area={area && { id: area.id, label: area.label }} emailRequired={hasDigital} cartSession={cartSession} recipient={recipient ? { ...recipient, buyerEmail: recipient.buyerEmail ?? "", shippingAddress: recipient.shippingAddress ?? "" } : undefined} />}
+      {order && <ChatOrderForm {...order} idempotencyKey={randomUUID()} items={lines.map((l) => ({ variantId: l.variantId, quantity: l.quantity, title: `${l.productTitle} · ${l.variantTitle}` }))} area={area && { id: area.id, label: area.label }} emailRequired={hasDigital} cartSession={cartSession} recipient={recipient ? { ...recipient, buyerEmail: recipient.buyerEmail ?? "", shippingAddress: recipient.shippingAddress ?? "" } : undefined} />}
     </>
   );
 }

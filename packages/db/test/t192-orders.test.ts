@@ -89,3 +89,19 @@ it("a pasted phone number loses only separators and invisible marks", async () =
   expect(cleanPhone("(0812) 3456.7890")).toBe("081234567890");
   expect(cleanPhone("0812x")).toBe("0812x");
 });
+
+it("a pasted chat message fills name, phone and address (FEAT-5)", async () => {
+  const { pastedBuyer } = await web("new/items.ts");
+  const rina = { buyerName: "Rina Wulandari", buyerPhone: "081234567890" };
+  const cases: [string, object][] = [
+    ["Nama: Rina Wulandari\nNo. HP/WA : 0812-3456-7890\nAlamat lengkap: Jl. Mawar No. 5\nRT 02/RW 03\nKecamatan: Menteng\nPesanan: kaos M 2", { ...rina, shippingAddress: "Jl. Mawar No. 5, RT 02/RW 03, Kecamatan: Menteng" }],
+    ["*Rina Wulandari*\n+62 812 3456 7890\nJl. Mawar No. 5, Menteng 10310", { buyerName: "Rina Wulandari", buyerPhone: "+6281234567890", shippingAddress: "Jl. Mawar No. 5, Menteng 10310" }],
+    ["Rina Wulandari, 081234567890, Jl. Mawar No. 5, Menteng", { ...rina, shippingAddress: "Jl. Mawar No. 5, Menteng" }],
+    ["Jl. Mawar No. 5\nWA 081234567890", { buyerPhone: "081234567890", shippingAddress: "Jl. Mawar No. 5" }],
+    ["Rina Wulandari\n0812 3456 7890 10310", { ...rina, shippingAddress: "10310" }],
+    ["Alamat: Jl. Melati 8\nNama: Rina Wulandari", { buyerName: "Rina Wulandari", shippingAddress: "Jl. Melati 8" }],
+    ["", {}],
+    ["no resi 123456789012345", { shippingAddress: "no resi 123456789012345" }],
+  ];
+  for (const [text, found] of cases) expect(pastedBuyer(text), text).toEqual(found);
+});

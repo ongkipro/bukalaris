@@ -72,8 +72,8 @@ export default async function VouchersPage({ searchParams }: PageProps<"/seller/
               <TableHead>Voucher</TableHead>
               <TableHead>Status</TableHead>
               <TableHead numeric>Dipakai</TableHead>
-              <TableHead numeric>Penjualan</TableHead>
-              <TableHead numeric>Total diskon</TableHead>
+              <TableHead numeric className="sm:max-xl:hidden">Penjualan</TableHead>
+              <TableHead numeric className="sm:max-xl:hidden">Total diskon</TableHead>
               <TableHead>Jadwal</TableHead>
               <TableHead><span className="sr-only">Tindakan</span></TableHead>
             </TableRow>
@@ -89,7 +89,7 @@ export default async function VouchersPage({ searchParams }: PageProps<"/seller/
               );
               return (
                 <TableRow key={v.id} {...(writable && { href: edit })} current={v.id === editing?.id} data-testid="voucher-row">
-                  <TableCell place="name" className="w-full max-w-0 sm:min-w-56">
+                  <TableCell place="name" className="w-full max-w-0 sm:min-w-40 xl:min-w-56">
                     {writable ? <Link href={edit} scroll={false} aria-label={`Ubah ${v.code}`} className="block truncate font-semibold underline-offset-4 hover:underline">{v.code}</Link> : <strong className="block truncate font-semibold">{v.code}</strong>}
                     <span className="block truncate text-xs text-muted-foreground">
                       <span>{v.kind === "percent" ? `Diskon ${bpsPercent(v.value)}` : v.kind === "fixed" ? `Potongan ${rupiah(v.value)}` : "Gratis ongkir kurir"}</span>
@@ -98,8 +98,8 @@ export default async function VouchersPage({ searchParams }: PageProps<"/seller/
                   </TableCell>
                   <TableCell place="state"><RunBadge rule={v} /></TableCell>
                   <TableCell numeric>{uses}</TableCell>
-                  <TableCell place="amount" numeric data-testid="voucher-sales"><span className="text-xs text-muted-foreground sm:hidden">Penjualan </span>{rupiah(v.salesIdr)}</TableCell>
-                  <TableCell numeric className="text-muted-foreground" data-testid="voucher-given">{rupiah(v.discountGivenIdr)}</TableCell>
+                  <TableCell place="amount" numeric className="sm:max-xl:hidden" data-testid="voucher-sales"><span className="text-xs text-muted-foreground sm:hidden">Penjualan </span>{rupiah(v.salesIdr)}</TableCell>
+                  <TableCell numeric className="text-muted-foreground sm:max-xl:hidden" data-testid="voucher-given">{rupiah(v.discountGivenIdr)}</TableCell>
                   <TableCell className="text-xs"><Window from={v.startsAt} to={v.endsAt} /></TableCell>
                   <TableCell place="step" className="text-xs whitespace-normal text-muted-foreground tabular-nums sm:hidden">Dipakai {uses} · diskon {rupiah(v.discountGivenIdr)} · sampai {tanggal(v.endsAt)}</TableCell>
                   <TableCell place="menu" className="text-right">

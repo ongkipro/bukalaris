@@ -135,7 +135,7 @@ test("a store's own Mengantar account: a used account is refused, the dedicated 
   expect(await page.content()).not.toContain(SECRET);
   await evidence(page, info, "t115-mengantar-confirmed");
   await page.goto("/seller/shipping");
-  await expect(page.getByTestId("shipping-ready")).toHaveText("Siap kirim");
+  await expect(page.getByTestId("shipping-ready")).toHaveText("Belum ada kurir"); // a new store starts with every courier off
 
   // 4. A confirmed COD order on the store's own Mengantar account, booked by the owner; the worker issues the resi.
   const orderId = q<number>(`

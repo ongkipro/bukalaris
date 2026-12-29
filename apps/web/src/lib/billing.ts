@@ -9,6 +9,9 @@ export const billingStateTone: Record<BillingState, Tone> = { trial: "secondary"
 /** The same states beside the operator status of a store, where "Aktif" and "Ditangguhkan" already mean something else (PR-18). */
 export const storeBillingLabel: Record<BillingState, string> = { trial: "Masa coba", active: "Berlangganan", past_due: "Telat bayar", suspended: "Langganan habis", vip: "VIP" };
 
+/** Beside the moment the Seller Admin of an unpaid store becomes, or became, read-only. */
+export const lockedLabel = (state: BillingState): string => (state === "past_due" ? "Terkunci mulai" : "Terkunci sejak");
+
 export type InvoiceStatus = "pending" | "paid" | "void";
 export const invoiceStatusLabel: Record<InvoiceStatus, string> = { pending: "Menunggu pembayaran", paid: "Lunas", void: "Dibatalkan" };
 export const invoiceStatusTone: Record<InvoiceStatus, Tone> = { pending: "warning", paid: "success", void: "outline" };

@@ -6,7 +6,7 @@ import { SortMenu } from "@/components/sort-menu";
 import { StatusBadge } from "@/components/status-badge";
 import { buttonVariants } from "@/components/ui/button";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { billingStateTone, storeBillingLabel } from "@/lib/billing";
+import { billingStateTone, lockedLabel, storeBillingLabel } from "@/lib/billing";
 import { tanggal } from "@/lib/format";
 import { parsePage } from "@/lib/paging";
 import { BILLING_STORE_SORTS, billingStores, STORE_BILLING_STATES, type OperatorScope } from "@bukalaris/db";
@@ -55,7 +55,7 @@ export async function StoresTab({ op, params }: { op: OperatorScope; params: Rec
                   <span className="block text-xs text-muted-foreground tabular-nums [overflow-wrap:anywhere]">/{r.slug} · #{r.storeId}</span>
                 </TableCell>
                 <TableCell place="state"><StatusBadge label={storeBillingLabel[r.state]} tone={billingStateTone[r.state]} /></TableCell>
-                <TableCell place={r.suspendedAt ? undefined : "fact"}><span className="text-muted-foreground sm:hidden">Aktif sampai </span>{r.coveredUntil ? <time dateTime={r.coveredUntil.toISOString()}>{tanggal(r.coveredUntil)}</time> : "tanpa batas"}</TableCell>
+                <TableCell place={r.suspendedAt ? undefined : "fact"}>{r.lockedAt ? <>{lockedLabel(r.state)} <time dateTime={r.lockedAt.toISOString()}>{tanggal(r.lockedAt)}</time></> : <><span className="text-muted-foreground sm:hidden">Aktif sampai </span>{r.coveredUntil ? <time dateTime={r.coveredUntil.toISOString()}>{tanggal(r.coveredUntil)}</time> : "tanpa batas"}</>}</TableCell>
                 <TableCell place={r.suspendedAt ? "fact" : undefined}>{r.suspendedAt ? <><span className="text-muted-foreground sm:hidden">Ditangguhkan </span>{tanggal(r.suspendedAt)}</> : "–"}</TableCell>
               </TableRow>
             ))}

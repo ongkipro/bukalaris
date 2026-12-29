@@ -3,11 +3,12 @@
 import { requirePortalCsrf } from "@/lib/auth-csrf";
 import { sellerScope } from "@/lib/context";
 import { savedAt, userError, withError } from "@/lib/errors";
-import { saveShippingRules, SELLER_COURIERS, setPickupAddress, setPickupArea } from "@bukalaris/db";
+import { saveShippingRules, SELLER_COURIERS, setPickupAddress } from "@bukalaris/db";
+import type { KeepFormState } from "@/components/keep-form";
 import { redirect } from "next/navigation";
+import { keep, text } from "../_run";
 
 const PAGE = "/seller/shipping";
-const text = (f: FormData, k: string) => String(f.get(k) ?? "");
 
 async function run(section: string, op: () => Promise<unknown>) {
   let error: string | undefined;
@@ -19,18 +20,13 @@ async function run(section: string, op: () => Promise<unknown>) {
   redirect(error ? withError(PAGE, error) : savedAt(PAGE, section));
 }
 
-export async function setPickupAreaAction(f: FormData) {
-  await requirePortalCsrf(f, PAGE);
-  const scope = await sellerScope();
-  await run("pickup", () => setPickupArea(scope, { areaId: text(f, "areaId"), areaLabel: text(f, "areaLabel") }));
-}
-
-export async function setPickupAddressAction(f: FormData) {
+export async function setPickupAddressAction(_: KeepFormState, f: FormData): Promise<KeepFormState> {
   await requirePortalCsrf(f, PAGE);
   const scope = await sellerScope();
   // T-105: a store on its own courier account also sends the pickup contact (registered with that account).
   const contact = f.has("contactName") ? { contactName: text(f, "contactName"), contactPhone: text(f, "contactPhone") } : {};
-  await run("pickup", () => setPickupAddress(scope, { addressText: text(f, "addressText"), ...contact }));
+  const area = f.has("areaId") ? { area: { areaId: text(f, "areaId"), areaLabel: text(f, "areaLabel") } } : {};
+  return keep(() => savedAt(PAGE, "pickup"), () => setPickupAddress(scope, { addressText: text(f, "addressText"), ...contact, ...area }));
 }
 
 /** The couriers, their COD and the COD settings in one save; every known courier is sent, an unchecked box is off. */

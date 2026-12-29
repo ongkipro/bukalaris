@@ -137,7 +137,7 @@ export async function ensureSubscriptionInvoice(exec: Executor, input: EnsureInv
           storeId: input.storeId, number: newReference(now), periodIndex: index, termMonths: term, periodStart: start, periodEnd: end, kind: "subscription", status: "pending", planId: plan.id,
           dppIdr, ppnEnabled: vat !== null, ppnRateBps: vat?.rateBps ?? null, taxPolicyVersionId: vat?.taxPolicyVersionId ?? null,
           taxTypeCode: vat ? "vat_output" : null, taxCategoryCode: vat ? "subscription" : null, ppnIdr: vat?.ppnIdr ?? 0, totalIdr: dppIdr + (vat?.ppnIdr ?? 0),
-          dueAt: jakartaMidnight(start), source: input.source, createdBy: input.actor,
+          dueAt: new Date(Math.max(jakartaMidnight(start).getTime(), now.getTime())), source: input.source, createdBy: input.actor,
         })
         .onConflictDoNothing()
         .returning();

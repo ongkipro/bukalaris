@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { withStore } from "../src/platform/tenant.ts";
 import { savePromoHub } from "../src/promotions/manage.ts";
 import { storefrontBanner, storefrontPromotions } from "../src/promotions/storefront.ts";
-import { media, product } from "../src/schema.ts";
+import { auditLog, media, product } from "../src/schema.ts";
 import {
   addProductMedia,
   addStoreImage,
@@ -76,6 +76,23 @@ describe("C55: public contact and social accounts", () => {
     }
     await updateStoreProfile(a.owner, { ...typed, publicAddress: "", publicCity: " ", publicEmail: "", instagram: "", tiktok: "" });
     expect(await getStorefrontStore(a.sf)).toMatchObject(empty);
+  });
+
+  it("SET-4: a tab left open writes only what was changed in it; the audit names the fields, never a value", async () => {
+    const s = await makeStore("toko-a");
+    const shown = { name: "Toko A", description: "Baris 1\nBaris 2", whatsapp: "6281234567890", publicAddress: "", publicCity: "Bandung", publicEmail: "lama@toko-a.example", instagram: "", tiktok: "" };
+    await updateStoreProfile(s.owner, shown);
+    await updateStoreProfile(s.owner, { ...shown, whatsapp: "081299998888", publicEmail: "baru@toko-a.example" }, shown);
+    const reasons = async () => (await platform.select({ reason: auditLog.reason }).from(auditLog).where(eq(auditLog.action, "store.settings")).orderBy(auditLog.id)).map((r) => r.reason);
+    expect((await reasons()).at(-1)).toBe("fields=whatsapp,publicEmail");
+    await updateStoreProfile(s.owner, { ...shown, description: "Baris 1\r\nBaris 2", publicCity: "Cimahi" }, shown); // the old tab; a form sends \r\n
+    expect(await getStorefrontStore(s.sf)).toMatchObject({ whatsapp: "6281299998888", publicEmail: "baru@toko-a.example", publicCity: "Cimahi" });
+    expect((await reasons()).at(-1)).toBe("fields=publicCity");
+    const rows = (await reasons()).length;
+    await updateStoreProfile(s.owner, { ...shown, whatsapp: "0812-3456-7890" }, shown); // the same number, written otherwise
+    expect(await reasons()).toHaveLength(rows);
+    await updateStoreProfile(s.owner, { ...shown, publicCity: "" }, shown); // emptied is a change
+    expect((await getStorefrontStore(s.sf))!.publicCity).toBeNull();
   });
 });
 

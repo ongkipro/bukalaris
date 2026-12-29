@@ -193,7 +193,7 @@ describe("T-195: a subscription invoice paid by bank transfer extends coverage b
     // The owner is told, once, although the reminders are switched off.
     const told = async () => (await platform.execute(sql`select text_body from mail_outbox where subject like 'Pembayaran langganan%'`)) as unknown as { text_body: string }[];
     expect(await told()).toHaveLength(1);
-    expect((await told())[0]!.text_body).toContain(`Transfer Rp125.000 untuk tagihan ${invoice!.number} sudah dicatat.`);
+    expect((await told())[0]!.text_body).toMatch(new RegExp(`^Transfer Rp125\\.000 tanggal \\d+ \\w+ \\d{4} untuk tagihan ${invoice!.number} sudah dicatat\\.`));
     expect((await told())[0]!.text_body).toContain(`aktif sampai ${new Intl.DateTimeFormat("id-ID", { timeZone: "Asia/Jakarta", day: "numeric", month: "long", year: "numeric" }).format(paidUntil(invoice!))}.`);
     expect(await code(markInvoicePaidByTransfer(requester, { ...input, approvalId: req.id }))).toBe("not_found"); // paid: nothing to run again
     expect(await told()).toHaveLength(1);

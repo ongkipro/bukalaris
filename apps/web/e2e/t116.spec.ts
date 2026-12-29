@@ -44,6 +44,7 @@ test("seller terms gate provider keys and bank accounts, privacy shows provider-
 
   await openStep(page, "rekening");
   const bankForm = page.getByRole("form", { name: "Tambah rekening" });
+  await bankForm.getByLabel("Bank", { exact: true }).selectOption("BCA");
   await bankForm.getByLabel("Nomor rekening").fill("1234567890");
   await bankForm.getByLabel("Nama pemilik rekening").fill("Pemilik Toko");
   await bankForm.getByLabel(/Kode verifikasi/).fill(await nextCode());
@@ -62,6 +63,7 @@ test("seller terms gate provider keys and bank accounts, privacy shows provider-
   await evidence(page, info, "t116-seller-terms-accepted");
   await openStep(page, "rekening");
 
+  await bankForm.getByLabel("Bank", { exact: true }).selectOption("BCA");
   await bankForm.getByLabel("Nomor rekening").fill("1234567890");
   await bankForm.getByLabel("Nama pemilik rekening").fill("Pemilik Toko");
   await bankForm.getByLabel(/Kode verifikasi/).fill(await nextCode());

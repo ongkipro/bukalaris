@@ -1,10 +1,11 @@
 import { ConfirmSubmit } from "@/components/confirm-submit";
 import { ConsoleSection, Facts } from "@/components/console-section";
 import { EmptyState } from "@/components/empty-state";
+import { KeepForm } from "@/components/keep-form";
 import { Notice } from "@/components/notice";
 import { PageHeader } from "@/components/page-header";
 import { PlainActions } from "@/components/plain-actions";
-import { PanelBody, PanelFooter, panelFormClass } from "@/components/panel-form";
+import { PanelBody, PanelFooter, keepPanelClass } from "@/components/panel-form";
 import { RowMenu } from "@/components/row-menu";
 import { SidePanel } from "@/components/side-panel";
 import { StatusBadge } from "@/components/status-badge";
@@ -217,8 +218,7 @@ function DestinationPanel({ provider, current }: { provider: SignalProvider; cur
   return (
     <SidePanel name={provider} title={c.title}>
       {current?.hasToken && <PlainActions items={[{ label: "Hapus token server", action: clearTokenAction.bind(null, provider) }]} />}
-      <form action={saveDestinationAction.bind(null, provider)} className={panelFormClass} aria-label={c.title}>
-        <CsrfField />
+      <KeepForm action={saveDestinationAction.bind(null, provider)} className={keepPanelClass} aria-label={c.title}>
         <PanelBody>
           <div className="grid gap-2">
             <Label htmlFor={`${provider}-pixelId`}>{c.idLabel}</Label>
@@ -261,7 +261,7 @@ function DestinationPanel({ provider, current }: { provider: SignalProvider; cur
         <PanelFooter>
           <SubmitButton>Simpan {brandOf(provider)}</SubmitButton>
         </PanelFooter>
-      </form>
+      </KeepForm>
     </SidePanel>
   );
 }

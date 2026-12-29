@@ -41,6 +41,20 @@ async function makeSession(userId: string) {
 }
 
 describe("invitations (SC-19/SC-20, IAM-9)", () => {
+  it("ROLE-3: an accepted owner invitation tells the owners the store had; a staff invitation tells nobody", async () => {
+    const s = await makeStore("toko-a");
+    const sent = async () => (await platform.select().from(mailOutbox)).filter((m) => m.subject.startsWith("Pemilik toko"));
+    const staff = await invite(s.owner, "staf@example.com", "staff");
+    await acceptInvitation(db, staff.token, { kind: "new", name: "Staf", passwordHash });
+    expect(await sent()).toEqual([]);
+    const { token } = await invite(s.owner, "pemilik2@example.com", "owner");
+    await acceptInvitation(db, token, { kind: "new", name: "Kedua", passwordHash });
+    const mails = await sent();
+    expect(mails).toHaveLength(1);
+    expect(mails[0]!.toEmail).not.toBe("pemilik2@example.com");
+    expect(mails[0]!.textBody).toContain("pemilik2@example.com bergabung sebagai pemilik toko");
+  });
+
   it("owner invites by e-mail; a new user accepts once with a password and lands in the store with the invited role", async () => {
     const s = await makeStore("toko-a");
     const { id, token } = await invite(s.owner, "  Baru@Example.com ", "staff");

@@ -14,6 +14,7 @@ import { taxPolicyVersion } from "../src/tax/schema-tax.ts";
 import { FakeAutoLaris } from "../src/payments/fake.ts";
 import { decideApproval } from "../src/ops/capabilities-approvals.ts";
 import { subscriptionFigures } from "../src/ops/console-figures.ts";
+import { listStores } from "../src/platform/platform.ts";
 import { admin, db, platform } from "./helpers.ts";
 import { approved, billingStore, billingTestSetup, confirmedVat, eventsOf, invoicesOf, operatorWith, providersOf, setSubscription, subscriptionOf } from "./t50-fixtures.ts";
 
@@ -303,6 +304,22 @@ describe("money figures", () => {
     }
     const f = await subscriptionFigures(t.op);
     expect(f).toMatchObject({ paying: 2, recurringIdr: Math.round(1_250_000 / 12) + 125_000, received: { count: 2, dppIdr: 1_375_000 } });
+  });
+
+  it("a store that paid ahead in its trial is a paying store, and one with two paid periods counts one month of the running one (T-218)", async () => {
+    const t = { ...(await team()), op: await operatorWith("billing.read", "billing.manage", "tenants.read") };
+    const [ahead, twice] = [await billingStore("toko-a"), await billingStore("toko-b")];
+    await setSubscription(ahead.storeId, { trialEndsAt: new Date(Date.now() + 10 * DAY_MS) });
+    await pay(t, ahead.storeId, (await chooseTerm(await ahead.sellerAt(), { termMonths: 12 })).id);
+    expect(await subscriptionFigures(t.op)).toMatchObject({ paying: 1, recurringIdr: Math.round(planPrice(prices, 12) / 12) });
+    await setSubscription(twice.storeId, { trialEndsAt: new Date(Date.now() - 60_000) });
+    await pay(t, twice.storeId, (await chooseTerm(await twice.sellerAt(), { termMonths: 1 })).id);
+    const end = (await subscriptionOf(twice.storeId)).currentPeriodEnd!;
+    const next = await ensureSubscriptionInvoice(platform, { storeId: twice.storeId, source: "cron", actor: "system:billing", termMonths: 3, now: new Date(end.getTime() - DAY_MS) });
+    if (next.kind !== "invoice") throw new Error(next.kind);
+    await pay(t, twice.storeId, next.invoice.id);
+    expect(await subscriptionFigures(t.op)).toMatchObject({ paying: 2, recurringIdr: Math.round(planPrice(prices, 12) / 12) + planPrice(prices, 1) });
+    expect((await listStores(t.op, { group: "paying" })).stores.map((s) => s.id).sort()).toEqual([ahead.storeId, twice.storeId].sort());
   });
 });
 

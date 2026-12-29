@@ -1,8 +1,8 @@
 import { FilterTabs } from "@/components/filter-tabs";
+import { KeepForm } from "@/components/keep-form";
 import { Notice } from "@/components/notice";
 import { PageHeader } from "@/components/page-header";
 import { SaveBar } from "@/components/save-bar";
-import { CsrfField } from "@/lib/auth-csrf-form";
 import { sellerScope } from "@/lib/context";
 import { can, freeSlug, getStoreSettings, isPageStarter, listPages, PAGE_STARTERS } from "@bukalaris/db";
 import { createPageAction } from "../actions";
@@ -35,12 +35,11 @@ export default async function NewPagePage({ searchParams }: PageProps<"/seller/p
       )}
       <div className={filled && "grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_24rem]"}>
         {/* Keyed on the choice, so another starter replaces the fields. */}
-        <form key={key} action={createPageAction} className="flex min-w-0 flex-col gap-6">
-          <CsrfField />
+        <KeepForm key={key} action={createPageAction} className="flex min-w-0 flex-col gap-6">
           {key && <input type="hidden" name="mulai" value={key} />}
           <PageFields d={filled} isNew withStatus={!starter} bodyNote={starter && "Ganti setiap [ISI: …] sebelum menerbitkan."} disabled={!write} />
           {write && <SaveBar>{starter ? "Simpan draf" : "Simpan halaman"}</SaveBar>}
-        </form>
+        </KeepForm>
         {filled && <PagePreview title={filled.title} body={filled.body} template={template} />}
       </div>
     </section>

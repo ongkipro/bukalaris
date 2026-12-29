@@ -692,6 +692,28 @@ export async function setVariantHidden(scope: SellerScope, variantId: number, hi
   });
 }
 
+/**
+ * Adding the first colours or sizes takes the variant "Default" a new product starts with out of sale; otherwise it stays the buyer's first choice and the
+ * seller cannot tell what to pack. `add` answers whether it made such a variant. Hiding is a step of its own, not in the transaction of the insert, because
+ * its locks and those of a flash sale being saved would close a cycle; in a running flash sale the variant stays. A renamed one is the seller's own.
+ */
+export async function replacingDefault(scope: SellerScope, productId: number, add: () => Promise<boolean>): Promise<"hidden" | "in_flash_sale" | null> {
+  requireCap(scope, "catalog.write");
+  const [only, more] = await inStore(scope, ({ exec }) => exec
+    .select({ id: variant.id, title: variant.title, color: variant.color, size: variant.size })
+    .from(variant)
+    .where(and(eq(variant.storeId, scope.storeId), eq(variant.productId, productId), eq(variant.hidden, false)))
+    .limit(2));
+  if (!(await add()) || !only || more || only.title !== "Default" || only.color || only.size) return null;
+  try {
+    await setVariantHidden(scope, only.id, true);
+    return "hidden";
+  } catch (err) {
+    if (err instanceof DomainError && err.code === "variant_in_flash_sale") return "in_flash_sale";
+    throw err;
+  }
+}
+
 const priceInput = z
   .array(z.strictObject({ variantId: z.coerce.number().int().positive().safe(), /** The price the seller was looking at. */ seen: idr, price: idr.min(1, "Harga minimal Rp 1.") }))
   .min(1)

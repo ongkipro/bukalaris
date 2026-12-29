@@ -1,5 +1,6 @@
 "use client";
 
+import { CopyButton } from "@/components/copy-button";
 import { FormGuard } from "@/components/form-guard";
 import { ConsoleSection } from "@/components/console-section";
 import { NoticeMessage } from "@/components/notice-message";
@@ -10,10 +11,10 @@ import { Textarea } from "@/components/ui/textarea";
 import { CsrfField } from "@/lib/auth-csrf-form";
 import { rupiah } from "@/lib/format";
 import { cn } from "cn";
-import { startTransition, useActionState, useState } from "react";
+import { startTransition, useActionState, useRef, useState } from "react";
 import { createChatOrderAction, type ChatOrderState } from "./actions";
 import type { CheckoutTotal } from "@bukalaris/db";
-import { choiceKey, cleanPhone } from "./items";
+import { choiceKey, cleanPhone, pastedBuyer } from "./items";
 
 export type CourierChoice = { courier: string; label: string; etd: string | null; cod: CheckoutTotal | null; transfer: CheckoutTotal | null };
 
@@ -24,6 +25,34 @@ const Sum = ({ label, value }: { label: string; value: number }) => (
   <p className="flex items-baseline justify-between gap-3 text-muted-foreground">{label} <span className="tabular-nums">{value < 0 && "−"}{rupiah(Math.abs(value))}</span></p>
 );
 
+const FILLED = { buyerName: "nama", buyerPhone: "nomor HP", shippingAddress: "alamat" } as const;
+/** The buyer's message fills the fields below it, which the seller checks. It has no name, so it is never sent, and nothing of it is kept. */
+function FromChat() {
+  const box = useRef<HTMLTextAreaElement>(null);
+  const [said, say] = useState("");
+  const fill = () => {
+    const form = box.current!.form!;
+    const found = pastedBuyer(box.current!.value);
+    const filled = (Object.keys(FILLED) as (keyof typeof FILLED)[]).filter((name) => {
+      const field = form.elements.namedItem(name);
+      if (!found[name] || !(field instanceof HTMLInputElement || field instanceof HTMLTextAreaElement)) return false;
+      field.value = found[name];
+      return true;
+    }).map((name) => FILLED[name]);
+    say(filled.length ? `Terisi: ${filled.join(", ")}. Cek dulu sebelum mencatat.` : "Tidak ada yang bisa diisi. Ketik di bawah.");
+  };
+  return (
+    <div className="grid gap-2 noscript:hidden">
+      <Label htmlFor="tempel">Tempel dari chat (opsional)</Label>
+      <Textarea ref={box} id="tempel" rows={3} maxLength={1000} autoComplete="off" placeholder="Pesan pembeli berisi nama, nomor HP, dan alamat" />
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+        <Button type="button" variant="outline" onClick={fill} className="max-sm:h-11">Isi otomatis</Button>
+        <p role="status" className="text-sm text-muted-foreground" data-testid="chat-paste-result">{said}</p>
+      </div>
+    </div>
+  );
+}
+
 /**
  * The buyer, the courier and the payment of a chat order. What is typed stays while the items and the area change beside it (those are steps of the
  * address) and after a refusal. Every amount shown comes from the server; the total in view goes back only so that
@@ -31,7 +60,7 @@ const Sum = ({ label, value }: { label: string; value: number }) => (
  */
 export function ChatOrderForm({ idempotencyKey, items, area, couriers, shippingQuote, digitalTotal, cod, bankTransfer, uniqueCode, emailRequired, recipient, cartSession }: {
   idempotencyKey: string;
-  items: { variantId: number; quantity: number }[];
+  items: { variantId: number; quantity: number; title: string }[];
   /** Null for an order without a parcel. */
   area: { id: string; label: string } | null;
   couriers: CourierChoice[];
@@ -61,6 +90,18 @@ export function ChatOrderForm({ idempotencyKey, items, area, couriers, shippingQ
   const total = quote ?? before;
   /** The voucher is not in `total` yet. */
   const open = !!voucher && !quote;
+  /** The sum below as a message for the buyer, before anything is saved. Nothing about the buyer is in it. */
+  const summary = total && [
+    ...items.map((i) => `${i.title} × ${i.quantity}`),
+    `Barang: ${rupiah(total.subtotal)}`,
+    total.goodsDiscount > 0 && `Diskon barang: −${rupiah(total.goodsDiscount)}`,
+    area && chosen && `Ongkir ${chosen.label}: ${rupiah(total.shipping + total.shippingDiscount)}`,
+    total.shippingDiscount > 0 && `Diskon ongkir: −${rupiah(total.shippingDiscount)}`,
+    total.codFee > 0 && `Biaya COD: ${rupiah(total.codFee)}`,
+    `${method === "cod" ? "Total COD" : "Total transfer"}: ${rupiah(total.total)}`,
+    method === "bank_transfer" && uniqueCode && "Jumlah transfer nanti ditambah kode unik Rp 1 sampai Rp 999.",
+    "Harga dan stok dicek lagi saat dipesan.",
+  ].filter(Boolean).join("\n").replace(/\u00a0/g, " ");
   return (
     <form
       action={action}
@@ -90,6 +131,7 @@ export function ChatOrderForm({ idempotencyKey, items, area, couriers, shippingQ
         </>
       )}
       <ConsoleSection id="pembeli" title="Pembeli">
+        <FromChat />
         <div className="grid gap-5 sm:grid-cols-2">
           <div className="grid content-start gap-2">
             <Label htmlFor="buyerName">Nama</Label>
@@ -169,6 +211,7 @@ export function ChatOrderForm({ idempotencyKey, items, area, couriers, shippingQ
           <p className="flex items-baseline justify-between gap-3 border-t pt-2">{method === "cod" ? "Total COD" : "Total transfer"}{open && " sebelum voucher"} <strong className="text-base font-semibold tabular-nums" data-testid="chat-order-total">{rupiah(total.total)}</strong></p>
         </div>
       )}
+      {summary && !open && <div className="-mt-3 flex items-center justify-between gap-3 text-sm noscript:hidden" data-testid="chat-order-copy"><span className="text-muted-foreground">Rincian ini untuk chat pembeli</span><CopyButton key={summary} daily value={summary} label="rincian" /></div>}
       <div className="flex flex-wrap gap-3">
         <Button type="submit" disabled={pending} aria-busy={pending || undefined} className="max-sm:h-11 max-sm:w-full">{pending ? "Sebentar…" : "Catat pesanan"}</Button>
         {/* After the save button: Enter in a field presses the first one. */}

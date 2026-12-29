@@ -1,8 +1,10 @@
-import { ArrowRightIcon, CheckIcon } from "@/components/site/icons";
+import { ArrowRightIcon, ChatIcon, CheckIcon } from "@/components/site/icons";
 import { InviteCta } from "@/components/site/invite-cta";
 import { formatIdr, PLAN_TRIAL_DAYS, STARTING_TERM, VAT_NOTE } from "@/components/site/plan";
 import sceneOpenShop from "@/components/site/scene-open-shop.webp";
 import { SITE, siteMetadata } from "@/components/site/site-config";
+import { buttonVariants } from "@/components/ui/button";
+import { cn } from "cn";
 import type { Metadata } from "next";
 import Link from "next/link";
 
@@ -42,7 +44,7 @@ const CHECKLIST = [
   "Nama toko yang ingin dipakai pada alamat " + SITE.storeDomainPattern + ".",
   "Foto, harga, dan stok awal produk fisik atau tautan akses untuk produk digital.",
   "Nomor rekening bank milik toko untuk pembayaran transfer bank dari pembeli.",
-  "Akun Mengantar milikmu sendiri apabila kamu menjual produk fisik dan ingin mengaktifkan COD.",
+  "Akun Mengantar milikmu sendiri bila kamu menjual barang fisik (wajib untuk ongkir dan pengiriman, dengan atau tanpa COD).",
 ] as const;
 
 export default function CaraMulaiPage() {
@@ -57,6 +59,15 @@ export default function CaraMulaiPage() {
             Pada tahap awal, pembukaan toko baru dilakukan lewat undangan. Begitu tokomu dibuat, masa coba{" "}
             {PLAN_TRIAL_DAYS} hari langsung berjalan dengan semua fitur terbuka.
           </p>
+          <a
+            href={SITE.contact.whatsappHref}
+            target="_blank"
+            rel="noopener noreferrer"
+            className={cn(buttonVariants({ size: "lg" }), "min-h-11 w-fit px-5 text-sm font-semibold")}
+          >
+            <ChatIcon className="size-4" />
+            Chat WhatsApp
+          </a>
         </div>
 
         <div className="overflow-hidden rounded-xl shadow-xs">

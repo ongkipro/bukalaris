@@ -282,7 +282,7 @@ export async function uploadPaymentProof(exec: Executor, ref: BuyerOrderRef, fil
       written.push(stored[i]!.key); // before the write: a file cut short by a failing write is removed too
       await write(stored[i]!.key, checked[i]!.bytes);
     }
-    await notifyOwners(tx, ref.storeId, `Bukti transfer untuk pesanan #${ref.orderId}`, `Pembeli mengirim bukti transfer untuk pesanan #${ref.orderId}. Cocokkan dengan mutasi rekeningmu, lalu konfirmasi atau tolak di Seller Admin. Bukti saja tidak mengubah status pesanan.`);
+    await notifyOwners(tx, ref.storeId, `Bukti transfer untuk pesanan #${ref.orderId}`, `Pembeli mengirim bukti transfer untuk pesanan #${ref.orderId}. Cocokkan dengan mutasi rekeningmu, lalu konfirmasi atau tolak di Seller Admin. Bukti saja tidak mengubah status pesanan.\n\nBuka pesanannya: ${surfaceOriginsFromEnv(process.env).appOrigin}/seller/orders/${ref.orderId}`);
     return { id: row!.id };
   });
   } catch (err) {
@@ -319,6 +319,8 @@ export type SellerBankTransfer = {
   /** The extensions so far, oldest first, and the choices of days left; no choice for a member who may not extend, a paid or closed order and a deadline that passed. */
   extensions: { days: number; expiresAt: Date; createdAt: Date }[]; extendDays: number[];
   confirmation: { reason: string; proofId: string | null; createdAt: Date } | null; proofs: ProofView[] | null;
+  /** The buyer sent a proof nobody decided on yet; for every reader, unlike the proof itself. */
+  proofWaiting: boolean;
 };
 /** The order page: destinations, expiry and the confirmation for everyone who sees the order; the proofs only for the finance role (decision 39). */
 export async function sellerBankTransferOrder(scope: SellerScope, orderId: number): Promise<SellerBankTransfer | null> {
@@ -327,13 +329,14 @@ export async function sellerBankTransferOrder(scope: SellerScope, orderId: numbe
   return withStore(scope.exec, scope.storeId, async (tx) => {
     const t = await orderTransfer(tx, scope.storeId, orderId);
     if (!t) return null;
-    const [[c], proofs, extensions] = await Promise.all([
+    const [[c], proofs, extensions, waiting] = await Promise.all([
       tx.select({ reason: bankTransferConfirmation.reason, proofId: bankTransferConfirmation.proofId, createdAt: bankTransferConfirmation.createdAt }).from(bankTransferConfirmation).where(and(eq(bankTransferConfirmation.storeId, scope.storeId), eq(bankTransferConfirmation.orderId, orderId))),
       finance ? tx.select().from(paymentProof).where(and(eq(paymentProof.storeId, scope.storeId), eq(paymentProof.orderId, orderId))).orderBy(desc(paymentProof.createdAt)) : Promise.resolve(null),
       extensionsOf(tx, scope.storeId, orderId),
+      tx.select({ id: paymentProof.id }).from(paymentProof).where(and(eq(paymentProof.storeId, scope.storeId), eq(paymentProof.orderId, orderId), eq(paymentProof.status, "sent"))).limit(1),
     ]);
     const left = finance && !c && t.status === "awaiting_payment" && t.total > 0 && t.expiresAt.getTime() > Date.now() ? daysLeft(extensions) : 0;
-    return { accounts: t.accounts, expiresAt: t.expiresAt, transferIdr: t.total + t.uniqueCode, uniqueCode: t.uniqueCode, extensions, extendDays: EXTEND_DAYS.filter((d) => d <= left), confirmation: c ?? null, proofs: proofs?.map(proofView) ?? null };
+    return { accounts: t.accounts, expiresAt: t.expiresAt, transferIdr: t.total + t.uniqueCode, uniqueCode: t.uniqueCode, extensions, extendDays: EXTEND_DAYS.filter((d) => d <= left), confirmation: c ?? null, proofs: proofs?.map(proofView) ?? null, proofWaiting: t.status === "awaiting_payment" && waiting.length > 0 };
   });
 }
 /** A proof file for the store's finance role. */

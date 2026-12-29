@@ -40,7 +40,7 @@ import {
 } from "../src/storefront/content.ts";
 import { NO_CONTENT, THEMES } from "../src/storefront/theme.ts";
 import { mediaFileKeys } from "../src/storefront/media-variants.ts";
-import { collectionProduct, media, membership, page, product, user } from "../src/schema.ts";
+import { collection, collectionProduct, media, membership, page, product, user } from "../src/schema.ts";
 import { admin, makeStore, makeUser, platform, seller } from "./helpers.ts";
 import { image } from "./images.ts";
 
@@ -136,6 +136,19 @@ describe("content: collections (SC-05/06, SF-02)", () => {
     expect(shown.products[0]?.minPrice).toBe(100_000);
     await updateProduct(a.owner, a.productId, { title: "Kaos toko-a", status: "draft" });
     expect((await listPublishedProductPage(a.sf, { collection: "pilihan" }, "default")).products).toEqual([]);
+  });
+});
+
+describe("content: an address from the title (SELLUI-10)", () => {
+  it("is made when left empty, avoids a taken and a reserved one, and a typed one is kept as typed", async () => {
+    const a = await makeStore("toko-a");
+    const slugs = async (id: number, of: typeof page | typeof collection) => (await platform.select({ slug: of.slug }).from(of).where(eq(of.id, id)))[0]!.slug;
+    const coll = async (title: string, slug = "") => slugs(await createCollection(a.owner, { title, slug }), collection);
+    const pg = async (title: string, slug = "") => slugs(await createPage(a.owner, { title, slug, body: "x" }), page);
+    expect([await coll("Kaos Pria"), await coll("Kaos Pria"), await coll("Lain", "pilihan"), await coll("👕")]).toEqual(["kaos-pria", "kaos-pria-2", "pilihan", "koleksi"]);
+    expect([await pg("Cara Pesan"), await pg("Cara Pesan"), await pg("👕")]).toEqual(["cara-pesan", "cara-pesan-2", "halaman"]);
+    expect(await pg("Cart")).toBe("cart-2");
+    await expect(createCollection(a.owner, { title: "", slug: "" })).rejects.toThrow(ZodError);
   });
 });
 

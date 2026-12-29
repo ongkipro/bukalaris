@@ -35,8 +35,8 @@ function png(w: number, h: number, rgb: [number, number, number]): Buffer {
 const shellWidth = (page: Page) => page.locator(".sf-shell").evaluate((el) => el.getBoundingClientRect().width);
 
 async function setTheme(page: Page, theme: "responsive" | "mobile") {
-  await page.goto("/seller/theme");
-  await page.getByRole("radio", { name: theme === "mobile" ? /Mobile/ : /Responsif/ }).check();
+  await page.goto("/seller/theme/atur");
+  await page.getByRole("group", { name: "Tata letak toko" }).getByText(theme === "mobile" ? /Mobile/ : /Responsif/).click();
   await page.getByRole("button", { name: "Simpan", exact: true }).click();
   await expect(page.getByRole("status")).toHaveText("Tersimpan.");
 }

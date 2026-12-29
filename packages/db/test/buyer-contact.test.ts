@@ -2,7 +2,7 @@ import { and, eq, sql } from "drizzle-orm";
 import { describe, expect, it } from "vitest";
 import { getOrderForLink, isStoreIssuedLink } from "../src/ops/jobs/notify.ts";
 import { auditLog, order, orderFinancials } from "../src/schema.ts";
-import { buyerChats, buyerStatusLink, waUrl } from "../src/seller/commerce/buyer-contact.ts";
+import { buyerChats, buyerStatusLink, parcelTrouble, waUrl } from "../src/seller/commerce/buyer-contact.ts";
 import { addVariant } from "../src/seller/commerce/catalog.ts";
 import { placeOrder } from "../src/seller/commerce/checkout.ts";
 import { customerIdOfOrder, getCustomer } from "../src/seller/commerce/customers.ts";
@@ -32,20 +32,29 @@ describe("WhatsApp to the buyer (S1-01)", () => {
 
   it("names the store, the order, its items and the COD bill; asks for a confirmation only while the order waits for one, and the bill only until it is settled", async () => {
     const s = await makeStore("toko-a", { stock: 50 });
-    const id = await orderFor(s, { buyerName: "Rina Wulandari", buyerPhone: "081234567001" });
+    const id = await orderFor(s, { buyerName: "Rina Wulandari", buyerPhone: "081234567001", shippingAddress: "Jl. Mawar No. 5\n RT 02" });
     const bill = `Total COD Rp ${await billOf(id)}, dibayar ke kurir`;
     const waiting = (await buyerChats(s.owner, [id])).get(id)!;
     expect(waiting.startsWith("https://wa.me/6281234567001?text=")).toBe(true);
     expect(textOf(waiting)).toContain(`Halo Rina, kami dari Toko toko-a, mau konfirmasi pesanan #${id}: Kaos toko-a · M × 2.`);
     expect(textOf(waiting)).toContain(bill);
-    expect(textOf(waiting)).toContain("Apakah pesanan ini jadi dikirim?");
+    const [{ area }] = (await platform.select({ area: order.destinationAreaLabel }).from(order).where(eq(order.id, id))) as [{ area: string }];
+    expect(textOf(waiting).endsWith(` Dikirim ke: Jl. Mawar No. 5 RT 02, ${area}. Apakah pesanan dan alamatnya sudah benar?`)).toBe(true);
+    await transitionOrder(s.owner, id, "hold", { reason: "tunggu balasan pembeli" });
+    expect(textOf((await buyerChats(s.owner, [id])).get(id)!)).toContain("Dikirim ke: Jl. Mawar");
     await transitionOrder(s.owner, id, "confirm");
     const placed = textOf((await buyerChats(s.owner, [id])).get(id)!);
     expect(placed).toContain(`soal pesanan #${id}`);
     expect(placed).toContain(bill);
     expect(placed).not.toContain("Apakah");
+    expect(placed).not.toMatch(/Dikirim ke|Mawar/); // the address goes out for the check only
     await transitionOrder(s.owner, id, "cancel", { reason: "stok habis di gudang" });
     expect(textOf((await buyerChats(s.owner, [id])).get(id)!)).not.toContain("COD");
+  });
+
+  it("the buyer's page and the message name the same trouble with a parcel", () => {
+    const at = (shipmentStatus: string, providerStatus: string | null, status = "shipped") => parcelTrouble({ status, shipmentStatus, providerStatus });
+    expect([at("problem", "UNDELIVERED"), at("in_transit", "RETURN IN PROGRESS"), at("in_transit", "ON DELIVERY"), at("in_transit", null), at("problem", "UNDELIVERED", "returned")]).toEqual(["undelivered", "returning", null, null, null]);
   });
 
   it("counts the lines past the fifth, so the address stays short", async () => {

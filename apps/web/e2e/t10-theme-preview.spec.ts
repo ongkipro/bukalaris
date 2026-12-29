@@ -7,7 +7,7 @@ import { evidence, login, seedFixtureStore, test } from "./helpers";
 
 const shellWidth = (page: import("@playwright/test").Page) => page.locator("[data-testid=theme-preview] .sf-shell").evaluate((el) => el.getBoundingClientRect().width);
 
-test("owner previews both themes with the store's own catalog; nothing in the frame can be used", async ({ page }, info) => {
+test("owner previews both layouts with the store's own catalog; nothing in the frame can be used", async ({ page }, info) => {
   await login(page, "owner-a@bukalaris.local");
   const publicTitles = await (async () => {
     const r = await page.request.get("/s/toko-a");
@@ -15,9 +15,8 @@ test("owner previews both themes with the store's own catalog; nothing in the fr
   })();
   expect(publicTitles.length).toBeGreaterThan(0);
 
-  await page.goto("/seller/theme");
-  await page.getByTestId("settings-preview-mobile").click();
-  await expect(page).toHaveURL(/\/seller\/settings\/preview\?theme=mobile$/);
+  await page.goto("/seller/theme/atur");
+  await page.getByRole("group", { name: "Tata letak toko" }).getByText(/Mobile/).click();
   const frame = page.getByTestId("theme-preview");
   await expect(frame).toHaveAttribute("data-preview-theme", "mobile");
   await expect(frame.locator("[data-theme=mobile]")).toHaveCount(1);
@@ -36,7 +35,7 @@ test("owner previews both themes with the store's own catalog; nothing in the fr
   expect(tokens.frame, "the preview frame uses the storefront tokens").toBe(tokens.store);
   await evidence(page, info, "t10-preview-mobile");
 
-  await page.getByTestId("preview-theme-responsive").click();
+  await page.goto("/seller/settings/preview?theme=mobile"); // the layout is tried out in the form, never taken from an address
   await expect(frame).toHaveAttribute("data-preview-theme", "responsive");
   await expect(frame.locator("[data-theme=responsive]")).toHaveCount(1);
   await expect(frame.getByRole("heading", { level: 3 }).first()).toHaveText(publicTitles[0]!);
@@ -47,8 +46,8 @@ test("owner previews both themes with the store's own catalog; nothing in the fr
   await evidence(page, info, "t10-preview-responsive");
 
   // An unknown value never reaches the page: the saved theme is drawn.
-  await page.goto("/seller/settings/preview?theme=%3Cscript%3E");
-  await expect(page.getByTestId("theme-preview")).toHaveAttribute("data-preview-theme", /^(responsive|mobile)$/);
+  await page.goto("/seller/settings/preview?template=%3Cscript%3E");
+  await expect(page.getByTestId("theme-preview")).toHaveAttribute("data-preview-template", "etalase");
 });
 
 test("preview is for the owner of the store only", async ({ page, browser }) => {
@@ -90,12 +89,11 @@ test("the public storefront ignores every preview input; saving still changes th
   await page.goto(`/s/${fx.slug}?theme=mobile`);
   await expect(page.locator(".sf")).toHaveAttribute("data-theme", "responsive");
   // Previewing does not save anything.
-  await page.goto("/seller/settings/preview?theme=mobile");
+  await page.goto("/seller/theme/atur");
+  await page.getByRole("group", { name: "Tata letak toko" }).getByText(/Mobile/).click();
   await expect(page.getByTestId("theme-preview")).toHaveAttribute("data-preview-theme", "mobile");
   expect(await themeOf(`/s/${fx.slug}`)).toBe("responsive");
   // Saving as before.
-  await page.goto("/seller/theme");
-  await page.getByRole("radio", { name: /Mobile/ }).check();
   await page.getByRole("button", { name: "Simpan", exact: true }).click();
   await expect(page.getByRole("status")).toHaveText("Tersimpan.");
   expect(await themeOf(`/s/${fx.slug}`)).toBe("mobile");

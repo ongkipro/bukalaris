@@ -102,6 +102,8 @@ export default async function OrderPage({ params, searchParams }: PageProps<"/se
   const money = o.money?.mode === "seller_owned" ? o.money : null;
   const refundLeft = money ? money.refundableIdr : 0;
   const canRefund = can(scope, "finance.confirm_payment") && (!!o.paidAt || o.paidAfterClose);
+  /** The rule of `REFUND_OWED`, which marks the row in the lists. */
+  const refundOwed = (o.status === "cancelled" || o.status === "returned") && (!!o.paidAt || o.paidAfterClose) && refundLeft > 0;
   const cod = o.paymentMethod === "cod";
   const buyerPaysFee = (cod ? money?.codFeeBearer : money?.paymentFeeBearer) === "buyer";
   const fee = money && o.paymentMethod !== "bank_transfer" && {
@@ -198,9 +200,12 @@ export default async function OrderPage({ params, searchParams }: PageProps<"/se
   const bookingVariant = step ? "outline" : "default";
   const bankOpen = !!bank && !bank.confirmation && o.status === "awaiting_payment";
   /** An unpaid transfer with something to pay: the message to the buyer stands beside the accounts. */
-  const askPay = bankOpen && bank.transferIdr > 0;
+  const askPay = bankOpen && bank.transferIdr > 0 && !bank.proofWaiting;
+  /** The buyer says the transfer is made and this member may not look at the proof: the next step is the owner's. */
+  const ownerChecks = !!bank?.proofWaiting && !finance;
   const contact = step ? buttonVariants({ variant: "outline", size: "icon", className: "size-11" }) : buttonVariants({ variant: "outline", className: "h-11 min-w-0 flex-1" });
   const closing = (word: string) => [
+    bank?.proofWaiting && "Pembeli sudah kirim bukti transfer.",
     o.lines.some((l) => l.trackStock) && "Stok barangnya kembali.",
     o.buyerEmail ? "Pembeli dapat email." : "Pembeli tidak dikabari otomatis.",
     o.paidAt && (!money && o.payment?.status === "paid" ? "Refund dibuka untuk pembeli." : "Uangnya kamu kembalikan sendiri."),
@@ -257,6 +262,8 @@ export default async function OrderPage({ params, searchParams }: PageProps<"/se
           )}
           {bank.confirmation ? (
             <p data-testid="bank-transfer-confirmation">Dikonfirmasi {tanggal(bank.confirmation.createdAt)}: {bank.confirmation.reason}{bank.confirmation.proofId ? " (dengan bukti dari pembeli)" : o.total > 0 && " (tanpa bukti)"}</p>
+          ) : ownerChecks ? (
+            <p data-testid="proof-owner-checks">Pembeli sudah kirim bukti transfer. Pemilik toko yang mengeceknya.</p>
           ) : bank.proofs === null ? (
             <p className="text-muted-foreground">Bukti transfer dan konfirmasi hanya untuk pemilik toko.</p>
           ) : null}
@@ -328,7 +335,7 @@ export default async function OrderPage({ params, searchParams }: PageProps<"/se
           fulfil && !o.redacted && { label: "Pesan lagi", icon: <RepeatIcon />, href: `/seller/orders/new?from=${o.id}` },
           fulfil && o.actions.includes("hold") && { label: orderActionLabel.hold, icon: <PauseIcon />, action: orderAction.bind(null, o.id, "hold"), confirm: { title: `Tahan pesanan #${o.id}?`, message: "Pesanan tidak dikirim dulu dan stoknya tetap disimpan. Bisa dikonfirmasi atau ditolak nanti.", label: orderActionLabel.hold, ask: { name: "reason", label: "Alasan penahanan", placeholder: "mis. Nomor HP belum bisa dihubungi" } } },
           fulfil && o.actions.includes("reject") && { label: orderActionLabel.reject, icon: <BanIcon />, danger: true, action: orderAction.bind(null, o.id, "reject"), confirm: { title: `Tolak pesanan COD #${o.id}?`, message: closing("ditolak"), label: orderActionLabel.reject, ask: { name: "reason", label: "Alasan penolakan", placeholder: "Tercatat di riwayat pesanan", choices: REJECT_REASONS } } },
-          fulfil && o.actions.includes("cancel") && { label: orderActionLabel.cancel, icon: <BanIcon />, danger: true, action: orderAction.bind(null, o.id, "cancel"), confirm: { title: `Batalkan pesanan #${o.id}?`, message: closing("dibatalkan"), label: orderActionLabel.cancel, ask: { name: "reason", label: "Alasan pembatalan", placeholder: "Tercatat di riwayat pesanan", choices: CANCEL_REASONS } } },
+          fulfil && !ownerChecks && o.actions.includes("cancel") && { label: orderActionLabel.cancel, icon: <BanIcon />, danger: true, action: orderAction.bind(null, o.id, "cancel"), confirm: { title: `Batalkan pesanan #${o.id}?`, message: closing("dibatalkan"), label: orderActionLabel.cancel, ask: { name: "reason", label: "Alasan pembatalan", placeholder: "Tercatat di riwayat pesanan", choices: CANCEL_REASONS } } },
         ]}
         badge={
           <span className="flex flex-wrap items-center gap-2">
@@ -349,6 +356,9 @@ export default async function OrderPage({ params, searchParams }: PageProps<"/se
       {o.paymentExpired && (
         <p role="note" className="text-sm text-muted-foreground" data-testid="payment-expired-note">
           Dibatalkan otomatis karena lewat batas waktu bayar. Stok sudah kembali.
+          {bank && fulfil && !o.redacted && (
+            <> Kalau uangnya ternyata sudah masuk, pilih <Link href={`/seller/orders/new?from=${o.id}`} className="font-medium text-foreground underline underline-offset-4">Pesan lagi</Link> lalu {finance ? "konfirmasi pembayaran" : "minta pemilik toko mengonfirmasi pembayaran"} di pesanan baru. Kalau barangnya habis, kembalikan uangnya ke pembeli.</>
+          )}
         </p>
       )}
       {o.paidAfterClose && (
@@ -667,6 +677,7 @@ export default async function OrderPage({ params, searchParams }: PageProps<"/se
         )}
         <ConsoleSection id="payment" title="Pembayaran" className="gap-1.5 text-sm">
           <p className="font-medium">{payWord}</p>
+          {refundOwed && !finance && <p className="text-muted-foreground" data-testid="refund-owner-pays">Perlu refund. Pemilik toko yang mengembalikan uangnya dan mencatatnya.</p>}
           <p className="text-muted-foreground">{paymentLabel[o.paymentMethod]}{o.payment?.sellerAccount ? " · akun AutoLaris toko" : ""}</p>
           {o.payment && (
             <p className="text-muted-foreground" data-testid="payment-attempt">

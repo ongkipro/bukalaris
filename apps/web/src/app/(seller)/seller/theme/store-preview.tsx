@@ -11,12 +11,13 @@ const sellerImageBase = (productId: number | null) => (productId === null ? "/se
  * The store's home as the storefront draws it, in the page and never in a frame (D-56). `inert` makes it a picture: no link, search or cart inside it can be
  * used. `slug` comes from the seller scope; the caller has checked `settings.manage`. `view` and `accent` may be a draft that is not saved (D-116).
  */
-export async function StorePreview({ slug, theme, accent, view }: { slug: string; theme: "responsive" | "mobile"; accent: string; view: ThemeView }) {
+export async function StorePreview({ slug, theme, accent, view, logo = true }: { slug: string; theme: "responsive" | "mobile"; accent: string; view: ThemeView; /** Off: the seller is about to remove it. */ logo?: boolean }) {
   const { scope, base, profile, collections, promo, menus } = await storeShell(slug);
   const page = await homeGrid(slug, undefined);
-  const shell = { storeName: scope.storeName, base, view, description: profile.description, whatsapp: profile.whatsapp, contact: profile, menus, logo: profile.logo && logoImage("/seller/settings", profile.logo) };
+  const shell = { storeName: scope.storeName, base, view, description: profile.description, whatsapp: profile.whatsapp, contact: profile, menus, logo: logo && profile.logo ? logoImage("/seller/settings", profile.logo) : null };
   return (
-    <div inert data-testid="theme-preview" data-preview-theme={theme} data-preview-template={view.template} className="storefront-tokens overflow-hidden rounded-xl border bg-background text-foreground">
+    // Clipped, not hidden: the header and the bottom bar then stick to whatever scrolls around it.
+    <div inert data-testid="theme-preview" data-preview-theme={theme} data-preview-template={view.template} className="storefront-tokens overflow-clip rounded-xl border bg-background text-foreground">
       <div {...themeAttrs({ ...view, theme, accent })} className="sf">
         <div className="sf-shell flex w-full flex-col bg-background">
           <Announcement text={view.content.announcement} />

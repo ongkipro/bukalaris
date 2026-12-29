@@ -11,7 +11,7 @@ export const generateMetadata = () => siteMetadata({
 const TOC: readonly LegalTocItem[] = [
   { id: "ruang-lingkup", label: "Ruang lingkup dan pihak terkait" },
   { id: "pendaftaran", label: "Akun afiliasi dan keanggotaan toko" },
-  { id: "atribusi", label: "Tautan, kode, dan aturan atribusi" },
+  { id: "atribusi", label: "Tautan referal dan aturan atribusi" },
   { id: "komisi", label: "Perhitungan dan status komisi" },
   { id: "pembayaran", label: "Pembayaran komisi oleh penjual" },
   { id: "tunggakan", label: "Tunggakan dan pembekuan program" },

@@ -66,7 +66,7 @@ docs/*
 | `apps/*` | 1 |
 | `apps/web/*` | 12 |
 | `apps/web/src/*` | 6 |
-| `apps/web/src/lib/*` | 39 |
+| `apps/web/src/lib/*` | 40 |
 | `apps/web/src/components/*` | 85 |
 | `apps/web/src/app/(seller)/seller/*` | 40 |
 | `apps/web/src/app/(operator)/admin/*` | 29 |
@@ -504,6 +504,7 @@ docs/*
 - [apps/web/src/lib/boot-proof.ts](apps/web/src/lib/boot-proof.ts): Node-only boot wrapper proving web database pool role identities once at server start and exiting on mismatch.
 - [apps/web/src/lib/media.ts](apps/web/src/lib/media.ts): local-disk `MEDIA_DIR` file storage, responsive `srcSet` URL builders, logo component, and sandboxing-CSP `imageResponse`.
 - [apps/web/src/lib/media-thumb.ts](apps/web/src/lib/media-thumb.ts): address of the smallest copy of a product cover through the seller's own media route.
+- [apps/web/src/lib/shrink-photo.ts](apps/web/src/lib/shrink-photo.ts): makes a large phone JPEG smaller in the browser before upload; other formats over 5 MB are refused there (`photoToSend`, `PHOTO_HINT`).
 - [apps/web/src/lib/signals.ts](apps/web/src/lib/signals.ts): server helpers extracting enabled public pixel IDs (never tokens), request signal context, and SHA-256 hashed advanced-matching payloads.
 - [apps/web/src/lib/referral.ts](apps/web/src/lib/referral.ts): reads well-formed affiliate click IDs from `__Host-bl_click` continuity cookie to hand to `placeOrder` as non-authoritative selectors.
 - [apps/web/src/lib/errors.ts](apps/web/src/lib/errors.ts): maps expected `DomainError` failures to user-safe Indonesian messages, builds every redirect after an action (`withError`, `savedAt`, `withSaved`, `withUndo`, each through `innerPath`), and rethrows unexpected faults.
