@@ -60,7 +60,7 @@ require(log_event.get('additionalProperties') is False, 'Log projection permits 
 require({'source_status', 'last_observed_at'} <= set(spec['components']['schemas']['LogEventList']['required']),
         'Log list cannot distinguish source completeness and freshness')
 for file in [*root.glob('*.md'), *root.glob('adr/*.md')]:
-    for target in re.findall(r'\]\(([^)]+)\)', file.read_text()):
+    for target in re.findall(r'\]\(([^)]+)\)', re.sub(r'```.*?```', '', file.read_text(), flags=re.S)):
         if '://' not in target and not target.startswith('#'):
             require((file.parent / target.split('#')[0]).exists(), f'Broken file link: {file.relative_to(root)}: {target}')
 if errors:

@@ -416,11 +416,11 @@ under the matrix above.
 |---|---|---|
 | Owner console links, operator recovery links | Owner console origin | `OWNER_ORIGIN` |
 | Seller Admin links, member invitations (`/invite/…`), seller recovery links, catalog feed URLs (`/feeds/…`) | Seller Admin origin | `APP_ORIGIN` |
-| Buyer order-status links (`/o/…`) in e-mails and notifications, abandoned-checkout recovery links (`/checkout/r/…`) | The store's primary origin from `storeLinks` (T-103) | derived per store |
+| Buyer order-status links (`/o/…`) in e-mails and notifications, abandoned-checkout recovery links (`/checkout/r/…`) | The store's primary origin from `primaryStoreLinks` (`platform/custom-host.ts`) | derived per store |
 | Checkout handoff (`/checkout/h/…`) for an independent storefront (PR-16) | Checkout origin (absolute URL, never relative) | `CHECKOUT_ORIGIN` |
 | `/checkout?store=` from a storefront cart or landing page | Relative: the store's own host (T-103) | — |
-| Storefront pages, canonical, sitemap, feed item links, referral redirects, product URL preview in Seller Admin | The store's primary origin from `storeLinks` / `storeBaseUrl` (DOM-3), never a request host or `BETTER_AUTH_URL` | derived per store |
-| Store affiliate links (`/r/<token>`, C-D1) | The store's primary origin (`storeLinks`) | derived per store |
+| Storefront pages, canonical, sitemap, feed item links, referral redirects, product URL preview in Seller Admin | The store's primary origin from `primaryStoreLinks` (`platform/custom-host.ts`), in web pages `storefrontHome` / `storefrontUrl` (`lib/storefront.ts`) (DOM-3), never `storeLinks` alone, a request host or `BETTER_AUTH_URL` | derived per store |
+| Store affiliate links (`/r/<token>`, C-D1) | The store's primary origin (`primaryStoreLinks`) | derived per store |
 | Provider callbacks (HTTP-17, HTTP-26), public report intake; cross-store referral links (deferred) | Platform origin (apex) | `PLATFORM_ORIGIN` |
 | Affiliate portal links and affiliate recovery | Affiliate portal origin | `AFFILIATE_ORIGIN` |
 | Affiliate storefront | `https://<handle>.<AFFILIATE_ROOT_DOMAIN>` | `AFFILIATE_ROOT_DOMAIN` |
