@@ -7,6 +7,7 @@ import { FilterForm } from "../../_components/filter-form";
 import { EmptyState, GridNotice, GridPager, ProductGrid } from "../../_components/product-grid";
 import { SortTabs } from "../../_components/sort-form";
 import { GRID_PAGE, collectionGrid, gridCursor, gridHref, gridMore, gridRobots, gridShown, offersFilter, shareMeta, storeShell } from "../../_lib";
+import { GalleryChips } from "../../_themes/galeri";
 import { cardRatings } from "../../_themes/parts";
 
 type Props = PageProps<"/s/[store]/collections/[slug]">;
@@ -16,8 +17,8 @@ async function load({ params, searchParams }: Props) {
   const [{ store, slug }, query] = await Promise.all([params, searchParams]);
   const sort = toProductSort(query.sort);
   const filter = toProductFilter(query);
-  const [{ scope, base, profile }, page] = await Promise.all([storeShell(store), collectionGrid(store, slug, sort, gridCursor(query.cursor), gridShown(query.tampil), filter.min, filter.max, filter.available)]);
-  return { store, scope, base, profile, sort, filter, page, c: page.collection };
+  const [{ scope, base, profile, collections }, page] = await Promise.all([storeShell(store), collectionGrid(store, slug, sort, gridCursor(query.cursor), gridShown(query.tampil), filter.min, filter.max, filter.available)]);
+  return { store, scope, base, profile, collections, sort, filter, page, c: page.collection };
 }
 
 export async function generateMetadata(props: Props): Promise<Metadata> {
@@ -36,19 +37,23 @@ export async function generateMetadata(props: Props): Promise<Metadata> {
 }
 
 export default async function CollectionPage(props: Props) {
-  const { scope, base, profile, sort, filter, page, c } = await load(props);
+  const { scope, base, profile, collections, sort, filter, page, c } = await load(props);
   const ids = page.products.map((p) => p.id);
   const [covers, flash, ratings] = await Promise.all([coverImages(scope, ids), cardFlashPrices(scope, ids), cardRatings(scope, profile, ids)]);
   const path = `${base}/collections/${c.slug}`;
   const several = page.products.length > 1 || page.cursor !== undefined || page.nextCursor !== null;
   return (
     <section className="grid gap-5 @3xl:gap-6">
-      <nav aria-label="Jalur halaman" className="text-sm text-muted-foreground">
-        <Link href={base || "/"} className="inline-flex min-h-8 items-center gap-1 rounded-sm py-1 transition-colors hover:text-foreground">
-          <ChevronLeftIcon className="size-4" aria-hidden />
-          Beranda
-        </Link>
-      </nav>
+      {profile.template === "galeri" ? (
+        <GalleryChips base={base} collections={collections} current={c.slug} />
+      ) : (
+        <nav aria-label="Jalur halaman" className="text-sm text-muted-foreground">
+          <Link href={base || "/"} className="inline-flex min-h-8 items-center gap-1 rounded-sm py-1 transition-colors hover:text-foreground">
+            <ChevronLeftIcon className="size-4" aria-hidden />
+            Beranda
+          </Link>
+        </nav>
+      )}
       {/* A flex column, so the sort row can stick along all of it. */}
       <div className="flex min-w-0 flex-col gap-5 @3xl:gap-6">
         <header className="grid gap-2">

@@ -21,6 +21,8 @@ export type DemoProduct = {
   /** Collection keys this product belongs to. */
   tags: string[];
   draft?: boolean;
+  /** Left, top, width and height cut from the square cover, for a wall of photos in different shapes (theme Galeri). */
+  crop?: [number, number, number, number];
 };
 export type DemoCollection = { key: string; title: string; slug: string; description: string; status?: "draft" | "published" };
 export type DemoFlashItem = { productSlug: string; variantIndex: number; salePriceIdr: number; stockCap: number };
@@ -400,7 +402,7 @@ export const DEMO_STORES: DemoStore[] = [
     description: "Aksesori gawai pilihan untuk harian dan meja kerja: kabel, charger, power bank, audio, hingga dudukan laptop. Garansi tukar 7 hari untuk barang cacat fungsi.",
     whatsapp: "0812-0000-0404",
     theme: "responsive",
-    template: "etalase",
+    template: "galeri",
     accent: "indigo",
     hue: 215,
     pickup: { ...area(3), addressText: "Jl. Contoh Flamboyan No. 112, Gubeng, Surabaya 60281" },
@@ -477,19 +479,19 @@ export const DEMO_STORES: DemoStore[] = [
       { rating: 5, body: "Stand laptop aluminiumnya kokoh, tidak goyang saat dipakai mengetik. Lipatannya juga rapi.", waiting: true },
     ],
     products: [
-      { title: "Kabel Data USB-C Fast Charging", slug: "kabel-usb-c-fast-charging", tags: ["daya"], description: "Kabel USB-C ke USB-C berdaya hingga 60 W dengan balutan nilon anyam yang tidak mudah kusut. Mendukung transfer data hingga 480 Mbps.", variants: [{ title: "1 m", price: 35_000, stock: 65, sku: "CB-C-1M" }, { title: "2 m", price: 49_000, stock: 45, sku: "CB-C-2M", bulkMinQuantity: 5, bulkPrice: 42_000 }] },
-      { title: "Charger Adaptor 20 W USB-C", slug: "charger-adaptor-20w", tags: ["daya"], description: "Adaptor dinding 20 W Power Delivery berdimensi ringkas dengan proteksi arus berlebih dan colokan standar Indonesia.", variants: [{ title: "Putih", price: 89_000, stock: 30 }, { title: "Hitam", price: 89_000, stock: 25 }] },
-      { title: "Power Bank 10.000 mAh Slim", slug: "power-bank-10000-slim", tags: ["daya"], description: "Power bank tipis berkapasitas 10.000 mAh dengan port USB-C dan USB-A serta lampu indikator LED. Berat hanya 190 g, praktis dibawa bepergian.", variants: [{ title: "Hitam", price: 169_000, stock: 20 }, { title: "Biru", price: 169_000, stock: 12 }, { title: "Putih", price: 169_000, stock: 14 }] },
-      { title: "Earphone TWS Bluetooth 5.3", slug: "earphone-tws-bluetooth-53", tags: ["audio"], description: "Earphone nirkabel dengan kotak pengisi daya ringkas, total pemakaian hingga 24 jam, dan kontrol sentuh responsif.", variants: [{ title: "Hitam", price: 199_000, stock: 22 }, { title: "Putih", price: 199_000, stock: 16 }] },
-      { title: "Casing Silikon Bening", slug: "casing-silikon-bening", tags: ["meja"], description: "Casing TPU bening dengan bumper pelindung di keempat sudut. Pilih sesuai ukuran layar ponsel Anda.", variants: [{ title: "6,1 inci", price: 29_000, stock: 50 }, { title: "6,7 inci", price: 29_000, stock: 45 }] },
+      { title: "Kabel Data USB-C Fast Charging", slug: "kabel-usb-c-fast-charging", crop: [60, 140, 880, 740], tags: ["daya"], description: "Kabel USB-C ke USB-C berdaya hingga 60 W dengan balutan nilon anyam yang tidak mudah kusut. Mendukung transfer data hingga 480 Mbps.", variants: [{ title: "1 m", price: 35_000, stock: 65, sku: "CB-C-1M" }, { title: "2 m", price: 49_000, stock: 45, sku: "CB-C-2M", bulkMinQuantity: 5, bulkPrice: 42_000 }] },
+      { title: "Charger Adaptor 20 W USB-C", slug: "charger-adaptor-20w", crop: [80, 180, 840, 700], tags: ["daya"], description: "Adaptor dinding 20 W Power Delivery berdimensi ringkas dengan proteksi arus berlebih dan colokan standar Indonesia.", variants: [{ title: "Putih", price: 89_000, stock: 30 }, { title: "Hitam", price: 89_000, stock: 25 }] },
+      { title: "Power Bank 10.000 mAh Slim", slug: "power-bank-10000-slim", crop: [40, 220, 920, 613], tags: ["daya"], description: "Power bank tipis berkapasitas 10.000 mAh dengan port USB-C dan USB-A serta lampu indikator LED. Berat hanya 190 g, praktis dibawa bepergian.", variants: [{ title: "Hitam", price: 169_000, stock: 20 }, { title: "Biru", price: 169_000, stock: 12 }, { title: "Putih", price: 169_000, stock: 14 }] },
+      { title: "Earphone TWS Bluetooth 5.3", slug: "earphone-tws-bluetooth-53", crop: [120, 60, 760, 920], tags: ["audio"], description: "Earphone nirkabel dengan kotak pengisi daya ringkas, total pemakaian hingga 24 jam, dan kontrol sentuh responsif.", variants: [{ title: "Hitam", price: 199_000, stock: 22 }, { title: "Putih", price: 199_000, stock: 16 }] },
+      { title: "Casing Silikon Bening", slug: "casing-silikon-bening", crop: [230, 20, 540, 960], tags: ["meja"], description: "Casing TPU bening dengan bumper pelindung di keempat sudut. Pilih sesuai ukuran layar ponsel Anda.", variants: [{ title: "6,1 inci", price: 29_000, stock: 50 }, { title: "6,7 inci", price: 29_000, stock: 45 }] },
       { title: "Tempered Glass Full Cover", slug: "tempered-glass-full-cover", tags: ["meja"], description: "Pelindung layar kaca 9H bertepi hitam tipis dengan lapisan anti sidik jari. Sudah termasuk kain pembersih.", variants: [{ title: "6,1 inci", price: 25_000, stock: 70 }, { title: "6,7 inci", price: 25_000, stock: 55 }] },
-      { title: "Holder HP Mobil Magnetik", slug: "holder-hp-mobil-magnetik", tags: ["meja"], description: "Dudukan ponsel magnet kuat untuk kisi AC mobil dengan sambungan putar 360 derajat agar sudut layar mudah diatur.", variants: [{ title: "Hitam", price: 55_000, stock: 30 }] },
-      { title: "Tripod Mini Fleksibel", slug: "tripod-mini-fleksibel", tags: ["meja"], description: "Tripod berkaki lentur yang mudah ditekuk di berbagai permukaan, lengkap dengan penjepit ponsel dan tombol rana Bluetooth.", variants: [{ title: "Hitam", price: 45_000, stock: 24 }] },
-      { title: "Mouse Wireless Silent Click", slug: "mouse-wireless-silent-click", tags: ["meja"], description: "Mouse nirkabel 2,4 GHz dengan tombol klik senyap dan pilihan kecepatan kursor DPI 800/1200/1600.", variants: [{ title: "Hitam", price: 79_000, stock: 22 }, { title: "Abu-abu", price: 79_000, stock: 16 }] },
-      { title: "Keyboard Bluetooth Mini", slug: "keyboard-bluetooth-mini", tags: ["meja"], description: "Keyboard Bluetooth ringkas ukuran 65% dengan baterai isi ulang yang dapat terhubung bergantian hingga ke 3 perangkat.", variants: [{ title: "Putih", price: 189_000, stock: 12 }] },
-      { title: "Stand Laptop Aluminium Lipat", slug: "stand-laptop-aluminium-lipat", tags: ["meja"], description: "Penyangga laptop berbahan aluminium kokoh dengan 6 tingkat kemiringan, pas untuk laptop 11–17 inci.", variants: [{ title: "Silver", price: 149_000, stock: 15 }] },
-      { title: "Ring Light 10 Inci", slug: "ring-light-10-inci", tags: ["meja"], description: "Lampu ring LED 10 inci dengan 3 mode warna cahaya, 10 tingkat kecerahan, tripod meja, dan penjepit ponsel.", variants: [{ title: "Hitam", price: 125_000, stock: 12 }] },
-      { title: "Strap Smartwatch Silikon 22 mm", slug: "strap-smartwatch-silikon-22", tags: ["meja"], description: "Tali jam pintar silikon lembut lebar 22 mm dengan pin lepas-pasang cepat (quick release).", variants: [{ title: "Hitam", price: 39_000, stock: 30 }, { title: "Navy", price: 39_000, stock: 25 }, { title: "Merah", price: 39_000, stock: 18 }] },
+      { title: "Holder HP Mobil Magnetik", slug: "holder-hp-mobil-magnetik", crop: [110, 170, 820, 660], tags: ["meja"], description: "Dudukan ponsel magnet kuat untuk kisi AC mobil dengan sambungan putar 360 derajat agar sudut layar mudah diatur.", variants: [{ title: "Hitam", price: 55_000, stock: 30 }] },
+      { title: "Tripod Mini Fleksibel", slug: "tripod-mini-fleksibel", crop: [235, 60, 580, 900], tags: ["meja"], description: "Tripod berkaki lentur yang mudah ditekuk di berbagai permukaan, lengkap dengan penjepit ponsel dan tombol rana Bluetooth.", variants: [{ title: "Hitam", price: 45_000, stock: 24 }] },
+      { title: "Mouse Wireless Silent Click", slug: "mouse-wireless-silent-click", crop: [80, 200, 860, 650], tags: ["meja"], description: "Mouse nirkabel 2,4 GHz dengan tombol klik senyap dan pilihan kecepatan kursor DPI 800/1200/1600.", variants: [{ title: "Hitam", price: 79_000, stock: 22 }, { title: "Abu-abu", price: 79_000, stock: 16 }] },
+      { title: "Keyboard Bluetooth Mini", slug: "keyboard-bluetooth-mini", crop: [20, 250, 960, 540], tags: ["meja"], description: "Keyboard Bluetooth ringkas ukuran 65% dengan baterai isi ulang yang dapat terhubung bergantian hingga ke 3 perangkat.", variants: [{ title: "Putih", price: 189_000, stock: 12 }] },
+      { title: "Stand Laptop Aluminium Lipat", slug: "stand-laptop-aluminium-lipat", crop: [40, 180, 920, 700], tags: ["meja"], description: "Penyangga laptop berbahan aluminium kokoh dengan 6 tingkat kemiringan, pas untuk laptop 11–17 inci.", variants: [{ title: "Silver", price: 149_000, stock: 15 }] },
+      { title: "Ring Light 10 Inci", slug: "ring-light-10-inci", crop: [180, 20, 660, 960], tags: ["meja"], description: "Lampu ring LED 10 inci dengan 3 mode warna cahaya, 10 tingkat kecerahan, tripod meja, dan penjepit ponsel.", variants: [{ title: "Hitam", price: 125_000, stock: 12 }] },
+      { title: "Strap Smartwatch Silikon 22 mm", slug: "strap-smartwatch-silikon-22", crop: [170, 10, 660, 980], tags: ["meja"], description: "Tali jam pintar silikon lembut lebar 22 mm dengan pin lepas-pasang cepat (quick release).", variants: [{ title: "Hitam", price: 39_000, stock: 30 }, { title: "Navy", price: 39_000, stock: 25 }, { title: "Merah", price: 39_000, stock: 18 }] },
       { title: "Speaker Bluetooth Mini", slug: "speaker-bluetooth-mini", tags: ["audio"], draft: true, description: "Speaker portabel 5 W yang tahan cipratan air. Menunggu stok masuk.", variants: [{ title: "Hitam", price: 149_000, stock: 0 }] },
     ],
   },

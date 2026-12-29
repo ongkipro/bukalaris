@@ -1,12 +1,15 @@
 import { STAR } from "@/components/review";
 import { buttonVariants } from "@/components/ui/button";
 import { angka, nilai, rupiah } from "@/lib/format";
+import { NONCE_HEADER } from "@/lib/security-headers";
 import { canonicalSlug, type Cover, type FlashPrice } from "@bukalaris/db";
 import { InfoIcon, StarIcon } from "lucide-react";
+import { headers } from "next/headers";
 import Link from "next/link";
 import type { ThemeView } from "../_lib";
 import { StoreImage } from "./store-image";
 import { LoadMore } from "./load-more";
+import { Wall } from "./wall";
 
 export type CardProduct = { id: number; catalogId: string; title: string; slug: string | null; minPrice: number | null; soldOut?: boolean };
 
@@ -17,11 +20,15 @@ function cardSizes({ template, look }: ThemeView) {
   return `(min-width: ${PAGE[template] + 48}px) ${Math.round((PAGE[template] - (wide - 1) * 24) / wide)}px, (min-width: 704px) ${Math.round(100 / Math.min(4, wide))}vw, ${100 / Number(look.phone)}vw`;
 }
 
+/** A photo in its own shape, within 9:16 and 16:9: a very long one does not take the whole screen, a very flat one is no mere stripe. */
+const shape = ({ width, height }: Cover) => (height * 9 > width * 16 ? "aspect-[9/16]" : width * 9 > height * 16 ? "aspect-video" : "");
+
 /**
- * Product cards: photos on the page itself, without a box. Columns and the photo's shape are the seller's (`.sf-grid`, `.sf-card-img` in globals.css).
+ * Product cards: photos on the page itself, without a box. Columns and the photo's shape are the seller's (`.sf-grid`, `.sf-card-img` in globals.css);
+ * photos in their own shape make a {@link Wall}.
  * `imageBase`: where a product's images are served, when not under `base` (the seller theme preview: Seller Admin's own image route, T-143).
  */
-export function ProductGrid({ base, products, covers, flash, ratings, view, priorityCount = 4, imageBase }: {
+export async function ProductGrid({ base, products, covers, flash, ratings, view, priorityCount = 4, imageBase }: {
   base: string;
   products: CardProduct[];
   covers: Map<number, Cover>;
@@ -36,43 +43,43 @@ export function ProductGrid({ base, products, covers, flash, ratings, view, prio
   const sizes = cardSizes(view);
   // Etalase says the percent beside the price, the quieter cards on the photo.
   const onPhoto = view.template !== "etalase";
-  return (
-    <ul className="sf-grid grid gap-x-(--sf-gap-x) gap-y-(--sf-gap-y)" data-testid="product-grid">
-      {products.map((p, i) => {
-        const running = p.soldOut ? undefined : flash?.get(p.id);
-        // A cheaper variant without a sale keeps the card on its normal lowest price.
-        const sale = running && running.salePrice <= (p.minPrice ?? Infinity) ? running : undefined;
-        const rating = ratings?.get(p.id);
-        return (
-          <li key={p.id} className="sf-card">
-            <Link href={`${base}/products/${canonicalSlug(p)}`} className="group block rounded-lg outline-none focus-visible:ring-3 focus-visible:ring-ring/50">
-              <div className="sf-card-media relative overflow-hidden rounded-lg bg-muted">
-                <StoreImage
-                  base={imageBase?.(p.id) ?? base}
-                  image={covers.get(p.id)}
-                  sizes={sizes}
-                  priority={i < priorityCount}
-                  className={`sf-card-img w-full motion-safe:transition-transform motion-safe:duration-300 motion-safe:group-hover:scale-[1.03] ${p.soldOut ? "opacity-60" : ""}`}
-                />
-                {/* The card still opens the product page, which says what each variant has. */}
-                {p.soldOut && <span className="absolute bottom-2 left-2 rounded-full bg-foreground px-2.5 py-1 text-xs font-medium text-background">Stok habis</span>}
-                {sale && onPhoto && <SalePercent {...sale} className="absolute bottom-2 left-2 rounded-md bg-(--sale) px-2 py-1 text-xs font-semibold text-white" />}
-              </div>
-              <h3 className="sf-card-title mt-(--sf-card-gap) line-clamp-2 text-sm leading-snug font-medium break-words decoration-primary group-hover:underline">{p.title}</h3>
-              {sale ? <SalePrice {...sale} percent={!onPhoto} /> : <p className="sf-card-price mt-1 text-[0.9375rem] font-semibold tabular-nums">{rupiah(p.minPrice)}</p>}
-              {rating && (
-                <div className="mt-1 flex items-center gap-1 text-xs tabular-nums text-muted-foreground">
-                  <StarIcon className={`size-3.5 ${STAR}`} aria-hidden />
-                  <span aria-hidden>{nilai(rating.average)} ({angka(rating.count)})</span>
-                  <span className="sr-only">Nilai {nilai(rating.average)} dari 5, {angka(rating.count)} ulasan</span>
-                </div>
-              )}
-            </Link>
-          </li>
-        );
-      })}
-    </ul>
-  );
+  const wall = view.look.photo === "asli";
+  const cards = products.map((p, i) => {
+    const running = p.soldOut ? undefined : flash?.get(p.id);
+    // A cheaper variant without a sale keeps the card on its normal lowest price.
+    const sale = running && running.salePrice <= (p.minPrice ?? Infinity) ? running : undefined;
+    const rating = ratings?.get(p.id);
+    const cover = covers.get(p.id);
+    return (
+      <li key={p.id} className="sf-card" suppressHydrationWarning={wall}>
+        <Link href={`${base}/products/${canonicalSlug(p)}`} className="group block rounded-lg outline-none focus-visible:ring-3 focus-visible:ring-ring/50">
+          <div className="sf-card-media relative overflow-hidden rounded-lg bg-muted">
+            <StoreImage
+              base={imageBase?.(p.id) ?? base}
+              image={cover}
+              sizes={sizes}
+              priority={i < priorityCount}
+              className={`sf-card-img w-full ${wall && cover ? shape(cover) : ""} motion-safe:transition-transform motion-safe:duration-300 motion-safe:group-hover:scale-[1.03] ${p.soldOut ? "opacity-60" : ""}`}
+            />
+            {/* The card still opens the product page, which says what each variant has. */}
+            {p.soldOut && <span className="absolute bottom-2 left-2 rounded-full bg-foreground px-2.5 py-1 text-xs font-medium text-background">Stok habis</span>}
+            {sale && onPhoto && <SalePercent {...sale} className="absolute bottom-2 left-2 rounded-md bg-(--sale) px-2 py-1 text-xs font-semibold text-white" />}
+          </div>
+          <h3 className="sf-card-title mt-(--sf-card-gap) line-clamp-2 text-sm leading-snug font-medium break-words decoration-primary group-hover:underline">{p.title}</h3>
+          {sale ? <SalePrice {...sale} percent={!onPhoto} /> : <p className="sf-card-price mt-1 text-[0.9375rem] font-semibold tabular-nums">{rupiah(p.minPrice)}</p>}
+          {rating && (
+            <div className="mt-1 flex items-center gap-1 text-xs tabular-nums text-muted-foreground">
+              <StarIcon className={`size-3.5 ${STAR}`} aria-hidden />
+              <span aria-hidden>{nilai(rating.average)} ({angka(rating.count)})</span>
+              <span className="sr-only">Nilai {nilai(rating.average)} dari 5, {angka(rating.count)} ulasan</span>
+            </div>
+          )}
+        </Link>
+      </li>
+    );
+  });
+  if (wall) return <Wall nonce={(await headers()).get(NONCE_HEADER) ?? undefined}>{cards}</Wall>;
+  return <ul className="sf-grid grid gap-x-(--sf-gap-x) gap-y-(--sf-gap-y)" data-testid="product-grid">{cards}</ul>;
 }
 
 type Sale = { basePrice: number; salePrice: number };

@@ -72,7 +72,7 @@ Sign-in is rate limited (3 per 10 s per IP) on a production build.
 | Mode Harian (`demo-mode-harian`) | `responsive` / `rose` | 12 (11 + 1) | 18 + 1 | 10% (min Rp 150.000, max Rp 30.000) | ≥ Rp 250.000 | Meta, TikTok, Google |
 | Dapur Bunda Frozen (`demo-dapur-bunda`) | `mobile` / `emerald` | 12 (11 + 1) | 18 + 1 | Rp 10.000 (min Rp 75.000) | ≥ Rp 120.000 | — |
 | Glow Skin Lokal (`demo-glow-skin`) | `responsive` / `rose` | 13 (12 + 1) | 19 + 1 | 15% (min Rp 120.000, max Rp 25.000) | ≥ Rp 200.000 | — |
-| Gadget Hub Aksesoris (`demo-gadget-hub`) | `mobile` / `indigo` | 14 (13 + 1) | 20 + 1 | Rp 15.000 (min Rp 100.000) | ≥ Rp 200.000 | Meta |
+| Gadget Hub Aksesoris (`demo-gadget-hub`) | `responsive`, theme Galeri / `indigo` | 14 (13 + 1) | 20 + 1 | Rp 15.000 (min Rp 100.000) | ≥ Rp 200.000 | Meta |
 
 Totals across all 4 stores: **51 products** (47 active, 4 drafts), **86 variants**,
 **79 committed WebP files** (`2.3 MB` total in `packages/db/src/demo/images/`,
@@ -89,7 +89,9 @@ tokens**, and **8 Log System events**.
   `1500 × 500` (3:1) promo hub banner, and a `512 × 512` store logo. Draft
   products have no photos. All uploads pass through `addProductMedia` and
   `setStoreLogo`. When an asset file is missing or `imageSize` is passed (for
-  fast tests), the seed falls back to `png.ts`.
+  fast tests), the seed falls back to `png.ts`. The covers of Gadget Hub are
+  cut into different shapes while seeding (`crop` in `data.ts`), so its theme Galeri
+  shows a wall.
 - **Seller-owned launch setup (no gateway required):** Each store has accepted
   current seller terms, configured a local fake Mengantar account, pickup area
   (Bandung, Jakarta Pusat, Surabaya), pickup address, courier rules (`JNE` with

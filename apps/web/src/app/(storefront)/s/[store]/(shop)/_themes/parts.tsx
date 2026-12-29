@@ -93,7 +93,10 @@ export function ProductsHead({ page, title = "Produk", quiet = false }: { page: 
 /** The list of all products with its notices and pager, without a heading. */
 export function ProductList({ base, page, data: { covers, flash, ratings, flashes, below }, view, imageBase }: HomeProps) {
   const whole = page.nextCursor !== null || page.shown > GRID_PAGE || view.look.photo === "asli";
-  const products = flashes.length > 0 ? afterFlash(page.products, flashes.slice(0, 6), fullRow(view.look), whole) : page.products;
+  // A wall is ordered page by page, so "Muat lagi" leaves the cards already shown where they are.
+  const step = view.look.photo === "asli" ? GRID_PAGE : page.products.length || 1;
+  const pages = Array.from({ length: Math.ceil(page.products.length / step) }, (_, i) => page.products.slice(i * step, (i + 1) * step));
+  const products = flashes.length > 0 ? pages.flatMap((list) => afterFlash(list, flashes.slice(0, 6), fullRow(view.look), whole)) : page.products;
   return (
     <>
       <GridNotice text={page.notice} />
