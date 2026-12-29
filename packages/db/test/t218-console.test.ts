@@ -27,6 +27,8 @@ import { billingStore, billingTestSetup, operatorWith } from "./t50-fixtures.ts"
 // T-218, console lane: what the team reads about mail, approvals, stores without an owner and the audit trail. Every name, address and number is a synthetic test value.
 billingTestSetup();
 beforeEach(() => { setMailTransport(null); });
+/** Production serves the console on its own host; a link on the seller's host answers "not found" there. */
+const separateHosts = () => { vi.stubEnv("APP_ORIGIN", "https://app.example.test"); vi.stubEnv("OWNER_ORIGIN", "https://owner.example.test"); };
 
 const code = (p: Promise<unknown>) => p.then(() => "ok", (e: { code?: string }) => e.code ?? String(e));
 const emailOf = async (id: string) => (await platform.select({ email: user.email }).from(user).where(eq(user.id, id)))[0]!.email;
@@ -125,11 +127,12 @@ describe("an approval request reaches the second person", () => {
       await tx.update(operatorGrant).set({ expiresAt: new Date(Date.now() - 1000) }).where(eq(operatorGrant.userId, lapsed.userId));
     });
     void reader;
+    separateHosts();
     const { id } = await ask(asker);
     const mails = await platform.select().from(mailOutbox);
     expect(mails.map((m) => m.toEmail)).toEqual([await emailOf(second.userId)]);
     expect(mails[0]!.subject).toContain(`#${id}`);
-    expect(mails[0]!.textBody).toContain("/admin/approvals");
+    expect(mails[0]!.textBody).toContain("Buka: https://owner.example.test/admin/approvals");
     expect(mails[0]!.subject + mails[0]!.textBody).not.toMatch(/25.?123|Siti|koreksi|store/i);
   });
 
@@ -162,12 +165,14 @@ describe("a seller's 'Saya sudah transfer'", () => {
     const { invoice, say } = await claimed();
     await say().catch(() => undefined); // said again: still one claim
     expect(await claims()).toHaveLength(1);
+    separateHosts();
     await runOnce(platform, { workerId: "t218", batch: 50 });
     const mails = (await platform.select().from(mailOutbox)).filter((m) => m.subject.includes("perlu dicek"));
     expect(mails.map((m) => m.toEmail)).toEqual([await emailOf(manager.userId)]);
     expect(await sentTo()).not.toContain(await emailOf(reader.userId));
     const text = mails[0]!.subject + mails[0]!.textBody;
     expect(text).toContain(invoice.number);
+    expect(text).toContain(`Buka: https://owner.example.test/admin/billing/invoices/${invoice.id}`);
     expect(text).not.toMatch(/Siti|toko-a|125\.?000/);
   });
 

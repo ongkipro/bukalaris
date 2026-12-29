@@ -191,6 +191,17 @@ describe("G-03: the seller says a transfer was sent", () => {
     expect(await answer()).toBe("allowed");
   });
 
+  it("an invoice that is asked to be recorded as paid cannot be cancelled, also without a seller's claim (T-218)", async () => {
+    const { s, invoice } = await pending("t218-void");
+    const op = await manager();
+    const cancel = () => code(voidInvoiceAsOperator(op, { invoiceId: invoice.id, storeId: s.storeId, reason: "Diganti tagihan baru" }));
+    const r = await requestMarkPaidApproval(op, { invoiceId: invoice.id, storeId: s.storeId, evidence: "mutasi t218", transferDate: today(), reason: "ada di mutasi bank" });
+    expect(await cancel()).toBe("approval_open");
+    expect((await invoiceNow(invoice.id)).status).toBe("pending");
+    await decideApproval(await manager(), r.id, "reject");
+    expect(await cancel()).toBe("allowed");
+  });
+
   it("the mails say what the team knows: a wrong amount is not 'not found', a recorded one has its bank date, a cancelled invoice its reason (T-218)", async () => {
     const { s, invoice } = await pending("t218-mail");
     const op = await manager();

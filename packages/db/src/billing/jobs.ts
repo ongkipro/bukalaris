@@ -40,7 +40,7 @@ registerHandler(TRANSFER_CLAIM_NOTIFY, async ({ db }, j) => {
       await mailer.send({
         to,
         subject: `Transfer untuk tagihan ${claim.number} perlu dicek`,
-        text: [`Penjual bilang sudah transfer untuk tagihan ${claim.number}. Cocokkan dengan mutasi rekening, lalu catat atau jawab.`, "", `Buka: ${surfaceOriginsFromEnv(process.env).appOrigin}/admin/billing/invoices/${claim.invoiceId}`].join("\n"),
+        text: [`Penjual bilang sudah transfer untuk tagihan ${claim.number}. Cocokkan dengan mutasi rekening, lalu catat atau jawab.`, "", `Buka: ${surfaceOriginsFromEnv(process.env).ownerOrigin}/admin/billing/invoices/${claim.invoiceId}`].join("\n"),
       });
     }
   });

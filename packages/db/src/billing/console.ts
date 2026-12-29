@@ -379,6 +379,7 @@ export async function voidInvoiceAsOperator(op: OperatorScope, raw: unknown) {
     withStore(tx, i.storeId, async (stx) => {
       await lockSubscription(stx, i.storeId);
       await refuseLiveAttempt(stx, [i.invoiceId]);
+      await refuseOpenTransfer(stx, [i.invoiceId]);
       await refuseOpenClaim(stx, [i.invoiceId]);
       const [row] = await stx
         .update(subscriptionInvoice)

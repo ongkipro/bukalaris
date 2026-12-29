@@ -60,7 +60,7 @@ export async function requestApproval(actor: OperatorScope, raw: unknown): Promi
         await mailer.send({
           to,
           subject: `Permintaan persetujuan #${row!.id} menunggu kamu`,
-          text: [`Tindakan: ${APPROVAL_ACTION_LABEL[input.actionKey] ?? input.actionKey}.`, `Berlaku sampai ${wib.format(row!.expiresAt)} WIB. Lewat dari itu harus diminta lagi.`, "", `Buka: ${surfaceOriginsFromEnv(process.env).appOrigin}/admin/approvals`].join("\n"),
+          text: [`Tindakan: ${APPROVAL_ACTION_LABEL[input.actionKey] ?? input.actionKey}.`, `Berlaku sampai ${wib.format(row!.expiresAt)} WIB. Lewat dari itu harus diminta lagi.`, "", `Buka: ${surfaceOriginsFromEnv(process.env).ownerOrigin}/admin/approvals`].join("\n"),
         });
       }
       return { id: row!.id, payloadSha256, expiresAt: row!.expiresAt };
