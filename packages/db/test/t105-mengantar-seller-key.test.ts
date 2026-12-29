@@ -303,6 +303,34 @@ describe("T-105 prices on the seller's key: public rate, no provider COD fee, st
 });
 
 describe("T-105 pickup registration and the readiness columns", () => {
+  it("SET-1: another area is saved with its address in one step: shipping stays ready, and a refusal leaves the old area, address and registration", async () => {
+    const s = await ownStore("t105-move");
+    const pickup = async () => (await platform.execute(sql`select p.area_id, p.address_text, a.pickup_address_id from store_pickup_area p join store_shipping_account a on a.store_id = p.store_id and a.kind = 'seller_owned' where p.store_id = ${s.storeId}`))[0]!;
+    const contact = { contactName: "Budi", contactPhone: "081234567890" };
+    const area = { areaId: "a2a2a2a2a2a2a2a2a2a2a2a2", areaLabel: "Cihapit, Bandung Wetan, Bandung, Jawa Barat 40114" };
+    const before = await pickup();
+    fakeSellerMengantar.failRegistration = true;
+    expect(await code(setPickupAddress(s.me, { addressText: "Jl. Cihapit No. 3, Bandung", ...contact, area }))).toBe("pickup_registration_failed");
+    expect(await pickup()).toEqual(before);
+    fakeSellerMengantar.failRegistration = false;
+    const register = vi.spyOn(SellerMengantar.prototype, "registerPickup");
+    await setPickupAddress(s.me, { addressText: "Jl. Cihapit No. 3, Bandung", ...contact, area });
+    expect(register.mock.lastCall![0]).toMatchObject({ areaId: area.areaId, existingId: null }); // a new address: one changed in place keeps the old map pin
+    expect(await pickup()).toMatchObject({ area_id: area.areaId, address_text: "Jl. Cihapit No. 3, Bandung" });
+    expect(await shippingReadiness(s.me)).toEqual({ ready: true, missing: [] });
+    expect(await code(quote(s))).toBe("ok");
+    await setPickupAddress(s.me, { addressText: "Jl. Cihapit No. 4, Bandung", ...contact });
+    expect(register.mock.lastCall![0]).toMatchObject({ areaId: area.areaId, existingId: expect.any(String) });
+    register.mockRestore();
+  });
+
+  it("SET-1: the first pickup point is saved in one step too, and an address without any area is refused", async () => {
+    const s = await makeStore("t105-first", { pickupArea: false });
+    expect(await code(setPickupAddress(s.owner, { addressText: "Jl. Braga No. 10, Bandung" }))).toBe("no_pickup_area");
+    await setPickupAddress(s.owner, { addressText: "Jl. Braga No. 10, Bandung", area: PICKUP_AREA });
+    expect(await platform.execute(sql`select area_id, address_text from store_pickup_area where store_id = ${s.storeId}`)).toEqual([{ area_id: PICKUP_AREA.areaId, address_text: "Jl. Braga No. 10, Bandung" }]);
+  });
+
   it("the pickup address is registered with the store's account first; a refusal changes nothing; another area or key drops it; the database bounds the readiness columns", async () => {
     const s = await ownStore("t105-pickup");
     expect(await shippingReadiness(s.me)).toEqual({ ready: true, missing: [] });

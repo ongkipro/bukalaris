@@ -106,6 +106,8 @@ export const pickupAddressInput = z.strictObject({
   // T-105: the person the courier asks for at pickup, required by the provider when the address is registered with the store's own account.
   contactName: z.string().trim().max(120).optional(),
   contactPhone: z.string().trim().max(20).optional(),
+  /** Another area, or the first one; without it the stored area stays. */
+  area: pickupAreaInput.optional(),
 });
 const pickupContact = z.strictObject({
   contactName: z.string().trim().min(2, "Isi nama penanggung jawab.").max(120),
@@ -149,7 +151,7 @@ export async function searchPickupAreas(scope: SellerScope, keyword: string, ada
   return providerGuard(() => adapter.searchArea(k));
 }
 
-/** Store the chosen provider AREA id + label locally (keeps the address text). Another area drops the registration with the store's own account (T-105). */
+/** Only the area, without its address: seeds and tests. It drops the registration with the store's own account (T-105); a seller changes both in one save (`setPickupAddress`), so the checkout stays open. */
 export async function setPickupArea(scope: SellerScope, raw: unknown): Promise<void> {
   requireCap(scope, "shipping.manage");
   return inStore(scope, async (scope) => {
@@ -166,7 +168,7 @@ export async function setPickupArea(scope: SellerScope, raw: unknown): Promise<v
 }
 
 /**
- * Saves the pickup address text. On a store with its own Mengantar account the address is first registered with that account (ADR-0013
+ * Saves the pickup address, with another area when one was chosen. On a store with its own Mengantar account the address is first registered with that account (ADR-0013
  * decision 12: if the provider refuses, nothing changes locally); the registration makes shipping ready.
  */
 export async function setPickupAddress(scope: SellerScope, raw: unknown): Promise<void> {
@@ -174,7 +176,8 @@ export async function setPickupAddress(scope: SellerScope, raw: unknown): Promis
   const input = pickupAddressInput.parse(raw);
   const { addressText } = input;
   const [own, [pickup]] = await inStore(scope, ({ exec }) => Promise.all([sellerAccount(exec, scope.storeId), exec.select({ areaId: storePickupArea.areaId }).from(storePickupArea).where(eq(storePickupArea.storeId, scope.storeId))]));
-  if (!pickup) throw new DomainError("no_pickup_area", "Pilih area jemput dulu.");
+  const area = input.area ?? pickup;
+  if (!area) throw new DomainError("no_pickup_area", "Pilih area jemput dulu.");
   let registered: { id: string; accountId: number; revision: number } | null = null;
   if (own?.status === "active") {
     const contact = pickupContact.parse({ contactName: input.contactName ?? "", contactPhone: input.contactPhone ?? "" });
@@ -183,7 +186,7 @@ export async function setPickupAddress(scope: SellerScope, raw: unknown): Promis
     const client = await sellerMengantar(scope.exec, await openProviderKey(scope, "mengantar"), own.environment);
     let id: string;
     try {
-      id = await client.registerPickup({ areaId: pickup.areaId, addressText, storeName: scope.storeName, ...contact, existingId: own.pickupAddressId });
+      id = await client.registerPickup({ areaId: area.areaId, addressText, storeName: scope.storeName, ...contact, existingId: area.areaId === pickup?.areaId ? own.pickupAddressId : null }); // a change in place keeps the map pin, which in another area is wrong
     } catch (err) {
       if (err instanceof DomainError) throw err;
       const p = err instanceof MengantarError ? err : null;
@@ -198,11 +201,14 @@ export async function setPickupAddress(scope: SellerScope, raw: unknown): Promis
     registered = { id, accountId: own.id, revision: own.revision };
   }
   await inStore(scope, async ({ exec }) => {
-    const updated = await exec
-      .update(storePickupArea)
-      .set({ addressText, updatedBy: scope.userId, updatedAt: new Date() })
-      .where(and(eq(storePickupArea.storeId, scope.storeId), eq(storePickupArea.areaId, pickup.areaId)))
-      .returning({ storeId: storePickupArea.storeId });
+    const set = { ...input.area, addressText, updatedBy: scope.userId };
+    const updated = pickup
+      ? await exec
+          .update(storePickupArea)
+          .set({ ...set, updatedAt: new Date() })
+          .where(and(eq(storePickupArea.storeId, scope.storeId), eq(storePickupArea.areaId, pickup.areaId)))
+          .returning({ storeId: storePickupArea.storeId })
+      : await exec.insert(storePickupArea).values({ ...set, ...input.area!, storeId: scope.storeId }).onConflictDoNothing().returning({ storeId: storePickupArea.storeId });
     if (updated.length === 0) throw new DomainError("conflict", "Area jemput baru saja diubah. Muat ulang halaman lalu simpan lagi.");
     if (!registered) return;
     // The account must still be the one the address was registered with (a key replaced meanwhile is another account).
@@ -212,7 +218,7 @@ export async function setPickupAddress(scope: SellerScope, raw: unknown): Promis
       .where(and(eq(storeShippingAccount.storeId, scope.storeId), eq(storeShippingAccount.id, registered.accountId), eq(storeShippingAccount.revision, registered.revision)))
       .returning({ id: storeShippingAccount.id });
     if (done.length === 0) throw new DomainError("conflict", "Akun kurir toko baru saja diubah. Muat ulang halaman lalu simpan alamat lagi.");
-    await exec.insert(auditLog).values({ storeId: scope.storeId, actorUserId: scope.userId, actorCapability: "shipping.manage", action: "shipping.pickup.register", subjectKind: "provider_account", subjectId: "mengantar", accessLevel: "write", outcome: "allowed", reason: `area=${pickup.areaId}` });
+    await exec.insert(auditLog).values({ storeId: scope.storeId, actorUserId: scope.userId, actorCapability: "shipping.manage", action: "shipping.pickup.register", subjectKind: "provider_account", subjectId: "mengantar", accessLevel: "write", outcome: "allowed", reason: `area=${area.areaId}` });
   });
 }
 
