@@ -24,7 +24,7 @@ are the active targets (implemented in the screens listed below and in ARCH-5):
   applicants, members, statement, record a payment with typed bank transaction
   data (no file upload, D-32 C-A2) (`SC-30`, T-110). The affiliate
   portal (`AF-01`, `AF-03`, `AF-06`, `AF-09`, `AF-11`, T-110) shows memberships,
-  store links/codes and one statement across stores, with the notice that
+  store links and one statement across stores, with the notice that
   the seller pays.
 - **Seller products (ADR-0016):** product kind (`physical`/`digital`, T-111), access links (seller-hosted,
   for example Google Drive), access note, optional stock counting (`SC-03`, T-112); extend and

@@ -503,11 +503,14 @@ people and steps 5 to 7 in a browser.
    third (D-85). The first run gives only `staff.manage` and `break_glass.approve`, so
    hand out before step 3:
    - **sensitive, each to two people** (the one who approves an action must hold its
-     permission too): `billing.manage`, `shipping.manage`, `providers.manage`,
-     `accounts.support`;
+     permission too): `billing.manage` and, not sensitive, `billing.read` for the same
+     two people (without it the billing pages stay closed), `shipping.manage`,
+     `providers.manage`, `accounts.support`;
    - **one person is enough:** `settings.manage`, `tenants.read`, `tenants.manage`,
      `cases.read`, `cases.write`, `accounts.read`, `ops.read`, `ops.jobs.manage`,
-     `logs.read`, `audit.read`, and `finance.read` for who follows the money.
+     `logs.read`, `audit.read`, `ops.issues.manage` (reports from sellers), `tax.manage`
+     for who exports the faktur list, and `finance.read` for who follows the money;
+   - **best for all three:** `dashboard.read`, the first page after sign-in.
    A change of permissions signs that person out.
 3. **Seller terms.** Version 1 names AutoLaris and cannot be edited. Publish
    version 2 without it on `/admin/settings` and record the adviser review there.
