@@ -526,7 +526,9 @@ people and steps 5 to 7 in a browser.
    one person asks for the subscription bank account on `/admin/settings` and a
    second approves it: until then a seller sees no account to transfer to. After the
    trial, record transfers as in "Recording a subscription transfer"; a free month
-   also needs a second person.
+   also needs a second person. Check that "Jadwalkan pengingat email" is on
+   (`/admin/billing?tab=paket`, "Atur penjadwal"): it starts off, and without it no
+   invoice, reminder or trial mail goes out.
 
 ## Recording a subscription transfer (D-79, T-195, T-204)
 
@@ -565,16 +567,19 @@ outside Bukalaris, and note it on the store's page.
 
 ## Mail does not arrive
 
-1. `/admin/ops` shows waiting and failed mail. Nothing waiting and nothing failed: the provider took
-   it. Ask the person to look in spam and to check the address.
+1. Find the person on `/admin/accounts`: "Email terakhir" shows their last five mails and where each
+   stands. "Diterima penyedia" means the provider took it: ask the person to look in spam. For a buyer, or
+   for all mail at once, use `/admin/ops`.
 2. Many jobs waiting and none running: the worker is down. Read its log and restart it.
-3. Look for `mail_provider_refused` in the worker log. `reason` holds the provider's answer.
+3. `/admin/ops` groups the failed mails by the provider's answer, with the kind and a masked address per
+   mail (`mail_provider_refused` in the worker log says the same).
    401 or 403: the token is wrong or lacks Email Sending. 429: too many messages. Addresses that are not verified
    are refused until the Cloudflare account is on Workers Paid.
 4. Fix the cause before any job runs again.
-5. A mail job marked "belum diketahui hasilnya" may have been sent. Look it up in Cloudflare's Email
-   Sending log, then settle it with what you found. Do not repeat it blindly: the provider has no
-   protection against a second copy.
+5. Mails under "Belum diketahui" wait for you; nothing sends them again by itself. A group refused with
+   401, 403 or 429 was surely not sent: press "Kirim ulang" on the group. Any other may have been sent. Look
+   it up in Cloudflare's Email Sending log, then settle it with what you found. Do not repeat it blindly: the
+   provider has no protection against a second copy.
 6. Password and invitation links expire. Ask for a new one instead of sending an old mail again.
 
 ## Closing a store on written request

@@ -75,7 +75,8 @@ The order matters: each step needs the one before it. Every step that changes so
 7. **Deploy.** `migrate` runs first; web, worker and cleanup start only when it succeeded. Read its log and compare the migration count again.
 8. **DNS.** Proxied records for the apex and `*` of both zones. Only now can anyone reach the site.
 9. **Look.** `scripts/bukalaris-probe.sh --mode host` from outside the server, the heartbeat on `/admin/ops`, and the log check in `docs/RUNBOOK.md` "One-time links and access logs".
-10. **People and one real mail.** "Quick path" step 5. The password mail to the first of the three proves delivery; look at SPF, DKIM and DMARC in its headers.
+10. **People and one real mail.** "Quick path" step 5. The password mail to the first of the three proves delivery; look at SPF, DKIM and DMARC in its headers. Once it arrived,
+    switch on "Jadwalkan pengingat email" on `/admin/billing?tab=paket` ("Atur penjadwal"): until then no invoice, reminder or trial mail goes out.
 11. Continue with `docs/RUNBOOK.md` "Opening the first store" and write date, commit and results in `BUILD-LOG.md`.
 
 If step 7 or 9 fails, take the DNS records out of the way again or go to "Rollback".
