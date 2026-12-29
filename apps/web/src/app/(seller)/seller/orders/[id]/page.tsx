@@ -825,8 +825,7 @@ export default async function OrderPage({ params, searchParams }: PageProps<"/se
           data-testid="order-money"
           action={canRefund && refundLeft > 0 && (
             <SidePanel name="refund" title="Catat refund" triggerVariant="outline" triggerSize="sm" trigger={<><PlusIcon data-icon="inline-start" aria-hidden />Catat refund</>}>
-              <form action={recordRefundAction.bind(null, o.id)} className={panelFormClass} aria-label="Catat refund">
-                <CsrfField />
+              <KeepForm action={recordRefundAction.bind(null, o.id)} className={keepPanelClass} aria-label="Catat refund">
                 <PanelBody>
                   <p className="text-muted-foreground">
                     Catat uang yang sudah kamu kembalikan sendiri; Bukalaris tidak mengirim refund. Sisa yang bisa dicatat: <strong className="font-medium text-foreground tabular-nums">{rupiah(refundLeft)}</strong>.
@@ -858,7 +857,7 @@ export default async function OrderPage({ params, searchParams }: PageProps<"/se
                 <PanelFooter>
                   <SubmitButton pendingText="Mencatat…">Catat refund</SubmitButton>
                 </PanelFooter>
-              </form>
+              </KeepForm>
             </SidePanel>
           )}
         >
