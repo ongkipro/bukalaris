@@ -1486,7 +1486,7 @@ The owner asked to have the recommended configuration checked, completed and bui
 
 ## D-79 — The payment gateway is on hold: launch with COD and bank transfer (2026-12-23, owner; pauses the AutoLaris parts of D-31 and ADR-0013)
 
-The owner decided that AutoLaris cannot be used yet and that the gateway waits. The next one is not chosen.
+The owner decided that AutoLaris cannot be used yet and that the gateway waits. The next one is not chosen. The owner confirmed on 2026-12-28 that the launch uses bank transfer, with no new date for the gateway.
 
 1. **One setting names the gateway:** `PAYMENT_GATEWAY`. Absent or `none` means no gateway. `autolaris` keeps the paused integration working for its tests. Any other name stops the start, because no adapter exists.
 2. **Without a gateway nothing mentions one.** Checkout, order status, Seller Admin, the setup checklist and the Owner console neither offer nor ask for QRIS, virtual accounts or AutoLaris. The callback route answers 404, the gateway jobs do nothing, and production needs none of its settings.
@@ -1824,3 +1824,31 @@ Revisit when: an accountant answers `docs/legal/README.md` section 5, or there a
 9. **A store closed for a holiday is out of stock** in both product feeds and in the product page's structured data until it opens again (T-209; the owner asked for it on 2026-12-26). Stock itself does not change.
 
 10. **Time already paid for, and the grace, are not given back after a suspension** (the owner, 2026-12-26). The owner decides any exception case by case; nothing is built for it.
+
+## D-111 — A landing page may show a YouTube video, loaded only after a tap (2026-12-29, T-212)
+
+1. The only new outside address of the content security policy is `https://www.youtube-nocookie.com`, for frames. No script of YouTube runs on our pages.
+2. Nothing is requested from Google before the buyer taps the video; without JavaScript it is a plain link. The privacy page names YouTube for this case.
+3. The seller pastes a link; only the video id is stored. Any other address is refused, so the block cannot frame another site.
+4. Uploading video files is not offered: storage and bandwidth would grow with the ads of one store.
+
+## D-112 — Quantity price: one step per variant, and the lowest price wins (2026-12-29, T-213)
+
+The owner asked to complete validated gaps from research. This rule was chosen while building; the owner confirmed it on 2026-12-29.
+
+1. A variant may have one step: from N pieces (2 to 99) every piece costs the lower price. It counts the pieces of that variant in one cart line, not a mix of variants.
+2. It never stacks with a flash sale: the buyer pays the lower of the two. A voucher works on what remains.
+3. The server decides the price from the quantity, at checkout as in the cart. A step that is not lower than the normal price is ignored, for example after the normal price was cut.
+4. Correcting an order to another variant compares the price at the ordered quantity, in the service and in the database.
+
+Ceiling: one step. Move it to a table when a seller needs more steps.
+
+## D-113 — No affiliate code at checkout, and a checkout with less text (owner, 2026-12-29, T-215)
+
+The owner found the checkout too wordy and said the affiliate code does not belong there.
+
+1. Commission comes from affiliate links only. The checkout has no code field and ignores a code posted by hand; the portal no longer makes or shows codes. This replaces "a valid typed code wins" in ADR-0009 and ADR-0015.
+2. The window, self-referral, blocks and the frozen commission stay as they were. The table and the services for codes stay too, unused, so nothing recorded before is lost.
+3. Every line on the checkout must change what the buyer does. What stays: the total with the COD fee, what to hand the courier, who is paid, that a courier does not take COD, and how long unfinished data is kept.
+4. The address is asked as on the owner's other shop: the kecamatan is searched, its kelurahan are picked from a list, and the postal code follows from the kelurahan and cannot be typed. A kecamatan with one kelurahan, or a search for one kelurahan or postal code, fills all three at once. Typing another kecamatan drops the earlier choice and its couriers.
+5. The courier's search answers at most 50 rows and has no next page. When the list of a kecamatan may be cut off, a second search on the postal prefix completes it, and one single row is never chosen for the buyer.

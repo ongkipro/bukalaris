@@ -23,6 +23,8 @@ What is already built and stays useful (T-52, `packages/db/src/affiliate/**`): p
 
 2. **The programme is off until the seller turns it on.** A store enables its programme and sets a default commission rate, with an optional override per product. Rates are basis points on the eligible net-goods base (shipping, tax, gateway fees and platform fees excluded), within Owner-console bounds. A rate change never reprices an existing attribution.
 
+   > **Changed by D-113 (2026-12-29):** the checkout asks for no affiliate code and the portal makes none; commission comes from links only.
+
 3. **Attribution is unchanged.** A valid typed code wins; otherwise the last eligible click inside the attribution window for that store. One attribution per order, frozen at order creation. A self-referral earns nothing and does not fall through to another affiliate. Only an affiliate with an `active` membership of that store at order time can be attributed.
 
 4. **A commission is an obligation of the seller, not platform money.** It is recorded per attributed order and never enters the seller ledger (`ledger_entry`) or any platform wallet. States:

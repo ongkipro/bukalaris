@@ -3346,3 +3346,36 @@ pass stays. No test covers a chat order that gets the cart before the buyer does
 the one failure was the sign-in limit above. Screens were read at 320 px and desktop. The figure strips were also read at 1060 px: three columns, nothing cut.
 
 **CI.** Pull request #94, commit `ca6cdc6b`, 2026-12-27: all eight checks passed, with the whole database and browser suites and the image. Those suites were not run locally.
+
+## 2026-12-29 — T-211 to T-214: offsite backup, landing page offers, quantity price, and gaps found page by page (branch `task/launch-bank-transfer`, not committed, not deployed)
+
+**Changed.** Scope and rules are under each task in `docs/TASKS.md`; decisions D-111 and D-112. D-112 waited for the owner, who confirmed it the same day.
+- T-211: encrypted copies to R2, runbook, deploy guide, `STATUS.md` and task statuses corrected against the code. A bucket lock answers 409 on a repeated upload; the script then asks whether the object is there.
+- T-212: running flash price and YouTube video on the landing page. A video without a cover was a black box; it is now a light one, and the editor recommends a cover.
+- T-213: quantity price per variant, migration `0068`.
+- T-214: menu and page audit by a second AI tool, every finding checked against the code first; its own copy changes were reviewed and applied by hand.
+
+**Checks.**
+- Database suite in three parts: 3058 of 3059. The one failure expected an old message; the test now asserts the error code and its file passes, 19 of 19.
+- T-213: six rules broken on purpose, each caught by a named test.
+- `0068` on a throwaway database filled with the seed and the demo stores on the code of `cf918fc0`: 34,316 rows in 97 tables and 968 order lines unchanged, no constraint left unvalidated. It did not run on a copy of the dev database.
+- Operations checks 18 of 18, against a fake bucket. The offsite script has never written to a real one.
+- Browser, whole suite on the build before the last screen changes: host mode, gateway and 480 px 106 of 106; 320 px 294 passed, 1 failed, 8 skipped; desktop 296 passed, 3 failed, 4 skipped. The four failures:
+  - `affiliate-recruit.spec.ts` (desktop) still expected the empty form that T-214 replaced by a note; the test was updated.
+  - `t44.spec.ts` (320 px) needs the picture that `content.spec.ts` uploads, and the split of the suite had put that spec in the other half. With it in the same run it passes.
+  - `ops.spec.ts` and `security-headers.spec.ts` (desktop) start their own server on a fixed port. `ops.spec.ts` met `EADDRINUSE`; this machine hands out local ports from 1024 up, so an outgoing connection can hold that port. The same cause is likely for the second, whose output is not recorded; it failed twice and passed in every later run.
+- After the last screen changes (checkout summary runs to the edge of the screen, stage names of the dashboard no longer cut at 1280 px, `/fitur` with quantity price and video and a current dashboard picture, light video box): the specs of those screens and of the four failures, desktop 32 of 32, 320 px 25 of 25. The 320 px run used the build before the dashboard picture was replaced. The rest of the suite was not repeated.
+- Lint, type checks, production build, system map and code map pass on the final source.
+- A build in a copy under `~/.cache` lost most of the stylesheet (40 KB instead of 197 KB) and failed ten tests; the cause was not looked for further. Build in the worktree.
+
+## 2026-12-29 — T-215: checkout with less text, no affiliate code, address in three fields, filled demo (branch `task/launch-bank-transfer`, not committed, not deployed)
+
+**Changed.** D-113. The checkout has no affiliate code; texts of couriers and payment are shorter. The address is kecamatan, kelurahan, postal code. The blue outline of a chosen courier or payment method follows the rounded frame instead of being cut by it. Demo landing pages have pictures, a stand-in video and a quantity price.
+
+**Checks.**
+- Database: demo seed, checkout, copy guard, gateway-off and affiliate files 65 of 65 and 279 of 279 before the address change; after it, address, shipping, provider and checkout files pass (four tests in `t215-address.test.ts`, the others 183). The whole suite was not repeated.
+- Browser before the address change: checkout and affiliate specs 74 of 74; gateway, 480 px, host mode and the other specs that reach the checkout 204 passed, 4 skipped.
+- Browser with the three address fields: 230 passed, 3 failed. Two were `shipping.spec.ts`, which counted two fake areas for "bandung" where there are now four; the count was updated. The third was `t110.spec.ts` at 320 px: the programme still read as off after saving, a step before any checkout. The cause was not found; it passed three times in a row afterwards.
+- Final build (spacing and one word changed): 23 of 23 at desktop and at 320 px in the checkout, shipping, voucher and affiliate-link specs.
+- Lint, type checks, system map, code map and production build pass. Screens read at desktop and 320 px, nothing wider than the screen.
+- The search and the 50-row limit were tested against fake answers, not against the live courier service.

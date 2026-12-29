@@ -4,7 +4,7 @@
 merchants configured in the launch seller-owned model (COD + seller bank
 transfer, no payment gateway required), complete with generated WebP product
 photos, store logos, promo banners, collections, CMS pages, custom navigation
-menus, published landing pages, live vouchers, running 7-day flash sales,
+menus, published landing pages (picture, video, quantity price), live vouchers, running 7-day flash sales,
 approved product reviews with seller replies, ad destinations, real orders in
 every status, about four months of past orders and visit totals, booked fake
 shipments and Log System events. A full run takes about a minute and a half.
@@ -61,7 +61,7 @@ Password for every demo login: `bukalaris-demo-123` (local-only placeholder).
 | `owner-dapur@demo.bukalaris.local` / `staff-dapur@demo.bukalaris.local` | Owner / staff | Dapur Bunda Frozen |
 | `owner-glow@demo.bukalaris.local` / `staff-glow@demo.bukalaris.local` | Owner / staff | Glow Skin Lokal |
 | `owner-gadget@demo.bukalaris.local` / `staff-gadget@demo.bukalaris.local` | Owner / staff | Gadget Hub Aksesoris |
-| `afiliasi@demo.bukalaris.local` (signs in at `/affiliate/login`) | Affiliate with the code `NADIA10` | member of Mode Harian, application waiting at Glow Skin Lokal |
+| `afiliasi@demo.bukalaris.local` (signs in at `/affiliate/login`) | Affiliate with links | member of Mode Harian, application waiting at Glow Skin Lokal |
 
 Sign-in is rate limited (3 per 10 s per IP) on a production build.
 
@@ -69,14 +69,14 @@ Sign-in is rate limited (3 per 10 s per IP) on a production build.
 
 | Store (slug) | Theme / Accent | Products (active + draft) | WebP assets (media + logo) | Voucher (public) | Free shipping | Ad destinations |
 |---|---|---|---|---|---|---|
-| Mode Harian (`demo-mode-harian`) | `responsive` / `rose` | 12 (11 + 1) | 15 + 1 | 10% (min Rp 150.000, max Rp 30.000) | ≥ Rp 250.000 | Meta, TikTok, Google |
-| Dapur Bunda Frozen (`demo-dapur-bunda`) | `mobile` / `emerald` | 12 (11 + 1) | 15 + 1 | Rp 10.000 (min Rp 75.000) | ≥ Rp 120.000 | — |
-| Glow Skin Lokal (`demo-glow-skin`) | `responsive` / `rose` | 13 (12 + 1) | 16 + 1 | 15% (min Rp 120.000, max Rp 25.000) | ≥ Rp 200.000 | — |
-| Gadget Hub Aksesoris (`demo-gadget-hub`) | `mobile` / `indigo` | 14 (13 + 1) | 17 + 1 | Rp 15.000 (min Rp 100.000) | ≥ Rp 200.000 | Meta |
+| Mode Harian (`demo-mode-harian`) | `responsive` / `rose` | 12 (11 + 1) | 18 + 1 | 10% (min Rp 150.000, max Rp 30.000) | ≥ Rp 250.000 | Meta, TikTok, Google |
+| Dapur Bunda Frozen (`demo-dapur-bunda`) | `mobile` / `emerald` | 12 (11 + 1) | 18 + 1 | Rp 10.000 (min Rp 75.000) | ≥ Rp 120.000 | — |
+| Glow Skin Lokal (`demo-glow-skin`) | `responsive` / `rose` | 13 (12 + 1) | 19 + 1 | 15% (min Rp 120.000, max Rp 25.000) | ≥ Rp 200.000 | — |
+| Gadget Hub Aksesoris (`demo-gadget-hub`) | `mobile` / `indigo` | 14 (13 + 1) | 20 + 1 | Rp 15.000 (min Rp 100.000) | ≥ Rp 200.000 | Meta |
 
 Totals across all 4 stores: **51 products** (47 active, 4 drafts), **86 variants**,
-**67 committed WebP files** (`1.63 MB` total in `packages/db/src/demo/images/`,
-all ≤ 120 KB; 63 `media` rows + 4 store logos uploaded into `MEDIA_DIR`, default
+**79 committed WebP files** (`2.3 MB` total in `packages/db/src/demo/images/`,
+all ≤ 120 KB; 75 `media` rows + 4 store logos uploaded into `MEDIA_DIR`, default
 `apps/web/var/media`), **12 collections**, **12 CMS pages**, **8 custom menus**
 (header with collection submenu + footer per store), **4 published landing pages**,
 **4 live vouchers**, **4 running 7-day flash sales** (plus an ended one with sales per store), **4 enabled promo hubs**,
@@ -105,7 +105,9 @@ tokens**, and **8 Log System events**.
 - **Content & navigation:** 3 published CMS pages (`Tentang Kami`, `Cara Belanja`,
   `Kebijakan Pengembalian`), 3 collections, custom header (with collection
   submenu) and footer menus, and 1 published landing page (`promo-pekan-ini`)
-  tailored to each store's flagship product and accent colour.
+  tailored to each store's flagship product and accent colour, with a hero and a detail picture
+  (`1200 × 900`), a video with its own cover (`1280 × 720`, the video is a stand-in: Big Buck Bunny of the
+  Blender Foundation) and a quantity price on the flagship product.
 - **Orders & shipping:** 16 real (`testOrder = false`) COD and bank-transfer
   orders per store in the last 30 days (WIB) for the work lists, covering `completed`,
   `shipped`, `processing`, `placed`, `awaiting_confirmation`, `on_hold`,
@@ -148,7 +150,7 @@ running `pnpm db:seed:demo` and `pnpm dev`:
    7-day flash-sale countdown and stock bar, automatic free-shipping threshold,
    and a public voucher ready to copy.
 4. Open `/s/demo-mode-harian/lp/promo-pekan-ini` to show a single-product
-   campaign landing page (hero, benefits, testimonials, FAQ, direct order block).
+   campaign landing page (pictures, benefits, video, testimonials, FAQ, flash sale and quantity price in the order block).
 5. Add a product to cart, open `/checkout`, choose a Bandung address (shows COD
    and bank transfer; switch to Wamena to show transfer-only fallback), apply
    the copied voucher, place the order, then show the buyer status link

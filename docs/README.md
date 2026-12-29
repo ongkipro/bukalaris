@@ -19,8 +19,8 @@ roles, store-scoped services, the outbox worker `src/worker.ts`, the maintenance
 command `src/cleanup.ts`, the local demo seed `src/demo/` ([DEMO.md](DEMO.md)),
 integration tests). How to run and test:
 [`AGENTS.md`](../AGENTS.md) and [`RUNBOOK.md`](RUNBOOK.md). The Astro storefront
-is no longer planned ([ADR-0008](adr/ADR-0008-platform-architecture-and-routing.md); history in [DECISIONS D-2](DECISIONS.md)). Nothing is deployed
-([DEPLOY-COOLIFY.md](DEPLOY-COOLIFY.md) is a draft).
+is no longer planned ([ADR-0008](adr/ADR-0008-platform-architecture-and-routing.md); history in [DECISIONS D-2](DECISIONS.md)). The site is not
+online yet ([DEPLOY-COOLIFY.md](DEPLOY-COOLIFY.md)).
 
 ## Start here
 
@@ -89,9 +89,12 @@ and workflows; which screens exist on `main` is recorded in the UX document's
 | 17-UX-FLOWS-SCREEN-CONTRACTS.md | Initial screen workflows, states and acceptance |
 | adr/ADR-0001 through ADR-0012 | Architecture decisions (0001–0003 proposed; 0004 accepted for local M1; 0005 accepted and implemented, with the 2026-10-27 amendment accepted on 2026-10-28 (T-59, D-20); 0006–0012 accepted on 2026-10-28 (D-20, D-21) as decisions, not implementation evidence — 0006 platform-managed money, net seller ledger & Mengantar reconciliation; 0007 platform-managed Mengantar Partner seller provisioning, shipping discounts & cashback ledger; 0008 platform architecture and routing; 0009 platform-owned affiliate programme; 0010 global buyer identity; 0011 Owner console scope, navigation, naming rule and account governance, with the startup relaxation and the dormant Compliance center (Compliance activation); 0012 platform tax workflows: startup-off defaults (earnings statements, optional voluntary tax identity) and a dormant tax policy engine (Tax activation)) |
 | adr/ADR-0013 through ADR-0016 | Owner direction change of 2026-11-14 (D-27..D-30), accepted and implemented locally on `main` (fake adapters, not deployed): 0013 seller-owned Mengantar and AutoLaris accounts, bank transfer and parcel sync (T-104..T-107, T-113, T-115..T-117; supersedes parts of 0006/0007); 0014 platform on `bukalaris.com`, storefronts on `bukalaris.id`, custom-domain target `cname.bukalaris.id`, store-host checkout (T-102, T-103; supersedes host rows of 0008); 0015 seller-run store affiliate programme (T-108..T-110; supersedes the platform-funded parts of 0009); 0016 digital products beside physical ones (prepaid only, access granted on payment, reserved member-area structure; T-111, T-112). Deferred follow-ups: T-118 to T-121 |
-| DECISIONS.md | Implementation decisions and deliberate ceilings (D-1..D-39; D-24 also records gated review dispositions) |
+| adr/ADR-0017 | The payment gateway as an optional slot, off by default (D-79) |
+| design/ | Console and public site design: `ADMIN-UI.md`, `DASHBOARD-NEEDS.md` (what each console needs, and what waits), `PUBLIC-SITE.md`, `UX-FLOWS-2026-12.md`, `benchmark/` |
+| legal/ | Facts behind the public legal pages, what the team does by hand, open questions for the adviser and the accountant, draft seller terms v2 |
+| DECISIONS.md | Implementation decisions and deliberate ceilings (from D-1; D-24 also records gated review dispositions) |
 | TASKS.md | Only execution queue; planning versus verified status |
-| DEPLOY-COOLIFY.md / RUNBOOK.md | Deployment draft (unexecuted) / local operations and release gates |
+| DEPLOY-COOLIFY.md / RUNBOOK.md | Server, first deploy and rollback / operations: opening a store, recording transfers, support, backup, restore, leaks |
 | tracks/*.md | Per-track implementation reports (what changed, commands, open issues); read-only history |
 | reviews/*.md | Dated code-versus-spec gap reports (evidence for rework/redevelop decisions; not specifications) |
 | research/*/ | Dated research on other projects and markets with its sources and verification (reference only; adopted items move into the owning document and TASKS.md) |
@@ -115,7 +118,7 @@ Requirement `Status:` words in the PRD: **Proposed** = not accepted by the owner
 
 Phase words: the PRD's "Phase 1" is the seller-commerce foundation. For the Owner console (PR-30, UX-22, IAM-15), **P1** is the startup core built first, **P1.5** is the optional Update Log, and **P2** is the Compliance center, which stays dormant until **Compliance activation** (ADR-0011 section 3). Tax has its own switch: startup mode (statements only) runs until **Tax activation** (ADR-0012 section 5). Compliance activation and Tax activation are independent; "later" means not scheduled.
 
-Current counts (2026-12-01): TASKS.md holds 126 numbered tasks, T-1 to T-126, plus one unnumbered demo-data block; the open-task index at its top groups the open ones by work order. All feature tasks of the 2026-11-14/15 direction work order (T-102..T-117, T-126) are merged on `main`. Earlier count (2026-10-27): 75 tasks, T-1 to T-75: 26 Done, 11 Partial, 37 Planned (Proposed or Deferred) and 1 Superseded (T-8). The validation records further down keep the counts they were written with.
+The open tasks are grouped at the top of [TASKS.md](TASKS.md). The validation records further down keep the counts they were written with.
 
 ## Headless integration contract
 

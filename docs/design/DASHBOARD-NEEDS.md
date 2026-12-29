@@ -160,6 +160,21 @@ Each stage ends with its own tests, a look at 390 and 1440 px, and one review.
 | Case thread with the seller, staff invitations, own domain, sign-up of new stores, blog, AI access | More stores than a chat group can serve |
 | Backup age on the console | The deployment; until then the server's own check warns |
 
+**Compared with other shops on 2026-12-29** (T-212, T-213): public pages of [OrderOnline](https://orderonline.id/features/), [Scalev](https://tutorial.scalev.com/order-shield/), [Berdu](https://berdu.id/fitur) and [Shopify](https://help.shopify.com/en/manual/discounts/discount-types/buy-x-get-y). These are claims of the makers; none was tried with an account, and none shows that a feature sells more.
+
+| What they have and we lacked | Choice |
+|---|---|
+| Sale price and end time on the landing page | Built (T-212) |
+| Lower price from a number of pieces | Built (T-213) |
+| Video on the landing page | Built (T-212) |
+| One extra product offered at checkout | After the first stores use the quantity price |
+| Order form inside the landing page | Measure first how many visitors go from the page to checkout and order |
+| Captcha at checkout | Real abuse; there are limits per address, cart and phone already |
+| Google Tag Manager | Not planned: it runs any script beside the checkout |
+| Reseller levels, loyalty points, sales pop-ups, Android app | Not planned: no first-store problem behind them |
+
+Refusing COD per phone and results per campaign stay in the table above: both need a privacy decision.
+
 ## 8. Decisions for the owner
 
 | # | Question | Recommendation |

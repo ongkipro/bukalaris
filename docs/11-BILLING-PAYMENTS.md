@@ -327,9 +327,10 @@ Change history: 2026-10-27 documentation audit pass: audit FIN-01..FIN-27 and SP
   2026-12-25). An invoice of N months covers N billing periods; the cron renews with
   the term last paid. The Owner console configures trial days (14) and grace days (3),
   plan versions/entitlements and global PPN (ON at 11% since 2026-12-25). The scheduler (JOB-09,
-  proposed), seller Pay and Owner console
+  `runBillingCycle`), seller Pay and Owner console
   manual-create shall invoke ONE invoice creator using the same billing
-  period formula (below), amount snapshots and AutoLaris `/submit` VA/QRIS adapter.
+  period formula (below) and amount snapshots. Payment is a bank transfer while the gateway is off
+  (D-79); with it on, the AutoLaris `/submit` VA/QRIS adapter.
 - Acceptance: Concurrent calls for one period yield the same invoice/reference
   through DATA-10 unique indexes and atomic conflict handling, not Tokophi's
   unsafe check-then-insert sequence. A committed invoice/outbox intent precedes
@@ -353,7 +354,7 @@ Change history: 2026-10-27 documentation audit pass: audit FIN-01..FIN-27 and SP
 
 **Billing period formula** (one definition for the scheduler, seller Pay and Owner console manual create). Dates are Asia/Jakarta calendar dates and `period_end` is exclusive.
 
-- **Anchor.** `billing_anchor_date` is the Asia/Jakarta date of `trial_ends_at` (store creation instant plus `trial_days`, default 3). It is written once with the subscription and never changes. The first paid period starts on the anchor date: a store created on 26 Oct with a 3-day trial has `trial_ends_at` 29 Oct, so period 0 is 29 Oct to 29 Nov.
+- **Anchor.** `billing_anchor_date` is the Asia/Jakarta date of `trial_ends_at` (store creation instant plus `trial_days`, 14 in the current plan). It is written with the subscription; only a longer trial granted from the console moves it, before the first paid period. The first paid period starts on the anchor date. Example: a store created on 26 Oct with a 3-day trial has `trial_ends_at` 29 Oct, so period 0 is 29 Oct to 29 Nov.
 - **Month length.** Calendar months, not 30-day blocks. Period `k` (0, 1, 2, ...) is `[anchor + k months, anchor + (k + 1) months)`, each boundary computed from the anchor and never from the previous end, with the day clamped to the last day of a shorter month (anchor 31 Oct gives 30 Nov, 31 Dec, 31 Jan, 28/29 Feb), so months never drift. The invoice stores `period_index = k`, `period_start` and `period_end`; amounts are not prorated.
 - **Trial.** No invoice exists for the trial itself. Period 0 may be invoiced and paid before `trial_ends_at`; paying early never shortens the trial and never moves the anchor, and coverage still starts on the anchor date.
 - **Order of payment.** Periods are paid oldest first; coverage extends to that invoice's `period_end` once; at most one non-void invoice exists per `(store_id, period_index)`.
@@ -457,6 +458,8 @@ accepted until the mailer dependency is met.
 | Approve for transfer | `requested -> processing` needs a four-eyes `approval_request` (action `affiliate_payout.approve_transfer`, capability `affiliate.payout.process`) whose payload hash binds the payout id, gross, tax, net and the bank snapshot shown to the approver; the transfer is made only after approval |
 | Payout completion | `processing -> paid` records transfer evidence only (operator, reference, time; no second approval and no wallet movement): retain gross, tax (0 unless withholding applied), net, bank and `tax_setting` version/computation snapshots; mark paid allocations once. An unknown transfer outcome stays `processing` |
 | Rejection | One exact payout reversal releases reservation; record reason; no second reversal on replay |
+
+> **Changed by D-113 (2026-12-29):** the checkout asks for no affiliate code and the portal makes none; commission comes from links only.
 
 Affiliate typed code wins over captured link; otherwise the last eligible
 server-captured click within the configured window wins. A bad/expired/blocked

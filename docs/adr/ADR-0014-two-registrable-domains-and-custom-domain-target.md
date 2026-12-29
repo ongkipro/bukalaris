@@ -1,6 +1,6 @@
 ## ADR-0014: Platform on `bukalaris.com`, native storefronts on `bukalaris.id`, custom-domain target `cname.bukalaris.id`
 
-- **Status:** Accepted (owner, 2026-11-14, DECISIONS D-28; accepted as a decision, not implementation evidence). Implemented locally on `main` (T-102..T-117, two roots in `packages/db/src/platform/host.ts`); nothing is registered, provisioned or deployed.
+- **Status:** Accepted (owner, 2026-11-14, DECISIONS D-28; accepted as a decision, not implementation evidence). Implemented locally on `main` (T-102..T-117, two roots in `packages/db/src/platform/host.ts`); both domains are registered and their zones are in Cloudflare (checked 2026-12-24); no record points at the server yet.
 - **Date:** 2026-11-14
 - **Author:** Architecture planning
 - **Deciders:** Paduka Ongki (product owner)

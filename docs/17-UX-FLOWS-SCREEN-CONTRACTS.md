@@ -74,7 +74,7 @@ Screens delivered under D-27 to D-39 (all implemented locally on `main`; full lo
 | Seller bank accounts for bank transfer | D-31, D-32, ADR-0013 section 10 | Up to five destination accounts (bank, number, holder name); `integrations.manage` + fresh step-up; method on/off; buyer proof upload on `SF-11` (`RL-PROOF-UPLOAD`), seller confirmation/rejection on `SC-13`, where the owner can also give an unpaid order 1 to 3 more days before its deadline (7 in all, T-204) | Implemented locally: `SC-32`, `SC-13`, `SF-11` (T-113) |
 | Seller access links and grant actions | D-30, ADR-0016 decisions 3, 15 to 17 | Access links (label and `https` link) and access note on product; extend and revoke grant on order, audited; plain statement that sharing permissions stay on seller's host | Implemented locally: `SC-03`, `SC-13`, `SF-11` (T-111, T-112) |
 | Seller affiliate membership approval, payment record & shared statement | D-29, D-32, ADR-0015 decisions 1, 2, 5, 6, 8 | Programme switch with terms acceptance, default rate + per-product override, applicants & members (approve/reject/suspend, optional auto-approval), record immutable payment with typed bank transaction data (no file upload), reversals/corrections, shared statement | Implemented locally: `SC-30` (`/seller/affiliates`, `/seller/affiliates/[affiliateId]`, T-110) |
-| Affiliate portal (register, login, statement, links, bank) | D-29, ADR-0015 decisions 1, 6, 8, 9 | Separate affiliate surface (`AF-09`, `AF-11`), store memberships & shared statement (`AF-01`, confirm/dispute payments, notice that seller pays), store links/codes (`AF-03`), own bank details with TOTP step-up (`AF-06`) | Implemented locally: `AF-01`, `AF-03`, `AF-06`, `AF-09`, `AF-11` (T-110) |
+| Affiliate portal (register, login, statement, links, bank) | D-29, ADR-0015 decisions 1, 6, 8, 9 | Separate affiliate surface (`AF-09`, `AF-11`), store memberships & shared statement (`AF-01`, confirm/dispute payments, notice that seller pays), store links (`AF-03`; codes removed by D-113), own bank details with TOTP step-up (`AF-06`) | Implemented locally: `AF-01`, `AF-03`, `AF-06`, `AF-09`, `AF-11` (T-110) |
 | Owner console arrears queue and programme freeze | D-29, ADR-0015 decision 7 | Stores with `payable` commissions older than `affiliate_arrears_days`; freeze and unfreeze a store's programme; arrears-days policy | Implemented locally: `SA-55` (`/admin/affiliates/arrears`, T-110) |
 | Owner console provider settings | D-27, ADR-0013 decisions 19 and 34, section 4 | Locked payment channels, versioned provider fee rates, per-provider switch for production calls on seller keys | Implemented locally: Mengantar switch on `SA-07` (`/admin/shipping`, T-105); AutoLaris locked channels, versioned fee rates, sandbox pass and four-eyes `providers.production_on` switch on `SA-35` (`/admin/settings/providers`, T-106) |
 
@@ -149,7 +149,7 @@ Some requirements are carried by screens that sit under another contract. This t
 
 > **Direction change (D-28, 2026-11-14, ADR-0014):** implemented locally on `main` (T-102, T-103). Checkout and confirmation are served on the store host for native storefronts and custom domains; the "Hosted Checkout" row applies only to the hand-off from an independent storefront. The layout stays platform-owned.
 
-> **Direction change (D-29, 2026-11-14, ADR-0015):** implemented locally on `main` (T-108 to T-110). The affiliate portal (`AF-01`, `AF-03`, `AF-06`, `AF-09`, `AF-11`) shows store memberships, links and codes per store, bank details and one shared statement across stores; it has no wallet and no payout screen. The affiliate storefront and cross-store discovery are deferred (T-55 not scheduled). Seller Admin has store affiliate management (`SC-30`).
+> **Direction change (D-29, 2026-11-14, ADR-0015):** implemented locally on `main` (T-108 to T-110). The affiliate portal (`AF-01`, `AF-03`, `AF-06`, `AF-09`, `AF-11`) shows store memberships, links per store (codes removed by D-113), bank details and one shared statement across stores; it has no wallet and no payout screen. The affiliate storefront and cross-store discovery are deferred (T-55 not scheduled). Seller Admin has store affiliate management (`SC-30`).
 
 > **Direction change (D-30, 2026-11-14, ADR-0016):** implemented locally on `main` (T-111, T-112). Seller CMS products have a kind (`physical` or `digital`) and digital products carry access links and an access note; the storefront labels digital products.
 
@@ -159,8 +159,7 @@ Routes as served by the single Next.js app (DECISIONS D-2); interface copy is
 Bahasa Indonesia with shared status labels (`apps/web/src/lib/status.ts`). Browser
 evidence is captured at 320px and desktop by `apps/web/e2e/*.spec.ts` into
 `docs/evidence/m1/`. Full route/action/service/test locators live in
-[04-SYSTEM-ARCHITECTURE.md](04-SYSTEM-ARCHITECTURE.md) ARCH-5 (121 route files,
-145 current rows, 138 Implemented; `pnpm map:check`, 2026-12-16).
+[04-SYSTEM-ARCHITECTURE.md](04-SYSTEM-ARCHITECTURE.md) ARCH-5; `pnpm map:check` prints the current count.
 
 | Pages | Route on `main` | State evidence | Not yet |
 |---|---|---|---|
@@ -183,7 +182,7 @@ evidence is captured at 320px and desktop by `apps/web/e2e/*.spec.ts` into
 | SC-10 / SC-11 settings and theme | `/seller/settings` (profile, WhatsApp, theme `responsive` / `mobile`, T-116 seller terms link) | staff denied (`e2e/content.spec.ts`, `e2e/t116.spec.ts`) | theme preview before publish: built 2026-12-16 (D-56, ARCH-5 SC-35 `/seller/settings/preview`, `e2e/t10-theme-preview.spec.ts`) |
 | SC-12 / SC-13 / SC-36..SC-38 orders | `/seller/orders` (T-163 book up to 20 orders at once with a result per order; T-201 `?telat=48` and `?telat=72`: orders that wait for the store that long, opened from one bar over every Seller Admin page, calm from 2 days and red from 3, gone when they are handled), `/seller/orders/print` (T-163 packing slips), `/seller/orders/ship` (`SC-37`, T-169 oldest waiting parcel first, book or print a selection), `/seller/orders/returns` (`SC-38`, T-169 closed orders with the reason of the step that closed them), `/seller/orders/[id]` (COD confirm/hold/reject + risk reasons, T-105/T-115 seller-key Mengantar booking, pickup type, unknown-booking release/link, mirrored parcel state, T-107 seller-recorded refund, T-112 digital grant extend/revoke, T-113 bank-transfer proof review & manual confirmation, T-193 owner ends an order shipped with an own waybill, T-194 "Layak jual" or "Rusak" for returned goods) | `e2e/orders.spec.ts`, `e2e/checkout2.spec.ts`, `e2e/fulfillment.spec.ts`, `e2e/t105.spec.ts`, `e2e/t107.spec.ts`, `e2e/t112.spec.ts`, `e2e/t113.spec.ts`, `e2e/t115.spec.ts` | live provider booking (fake adapter locally) |
 | SC-14..SC-16 landing pages | `/seller/landing-pages`, `/new`, `/[id]`, `/[id]/preview` | `e2e/landing.spec.ts`, `e2e/t204-g-console.spec.ts` (visits, orders, conversion and value per page for a chosen period; "Belum ada data" before counting began) | drag-and-drop, MCP (T-11, T-20) |
-| SC-18 domains | `/seller/settings/domains` | — | Implemented locally (T-15) |
+| SC-18 domains | `/seller/settings/domains` | `e2e/t15-domains.spec.ts` | A live hostname |
 | SC-19 / SC-20 members | `/seller/members` (roles, remove with confirm, invitations with revoke) | `e2e/ui.spec.ts`, `e2e/accounts.spec.ts` | SC-20 retired |
 | SC-21 channels | `/seller/channels` (token shown once, revoke with confirm) | `e2e/channels.spec.ts` | token replacement flow |
 | SC-22 / SC-34 shipping & Mengantar account | `/seller/shipping` (pickup area/address, courier/COD/province rules, T-105), `/seller/shipping/account` (dedicated account confirmation, sealed Webhook Secret, scan & foreign parcels, read-only balance/invoices, T-115) | `e2e/shipping.spec.ts`, `e2e/t105.spec.ts`, `e2e/t115.spec.ts` | live provider calls |
@@ -604,6 +603,9 @@ provider retry or tenant mutation is available from this diagnostic surface.
 - Acceptance: Expired, out-of-quota, or below-minimum vouchers show clear Bahasa
   Indonesia validation feedback at checkout without mutating the cart; flash-sale
   pricing reverts immediately after `ends_at` without touching base variant prices.
+- Added 2026-12-29 (T-212, T-213; D-111, D-112): the landing page (`SF-09`) shows a running flash price with its end time and the
+  quantity price, and may hold a YouTube video that loads after a tap; product page, cart and checkout name the quantity price and how
+  many pieces are missing for it. The seller sets it per variant on the product page (`SC-03`).
 
 ## UX-17 — Owner console shipping/billing setup and seller account connect
 

@@ -44,7 +44,7 @@
     {
       "id": "CTX-5",
       "dimension": "Repository evidence",
-      "statement": "A Bukalaris application repository exists at ~/Projects/bukalaris with code, append-only migrations (0000..0029), Vitest and Playwright suites, and this documentation. M2, M3 local work, and the 2026-11-14/15 direction tasks (T-102..T-117, T-126) are merged on main with green CI (verify + image). Nothing is deployed and no live provider call has been made.",
+      "statement": "A Bukalaris application repository exists at ~/Projects/bukalaris with code, append-only migrations (packages/db/drizzle/), Vitest and Playwright suites, and this documentation. M2, M3 local work, and the 2026-11-14/15 direction tasks (T-102..T-117, T-126) are merged on main with green CI (verify + image). Nothing is deployed and no live provider call has been made.",
       "status": "Observed",
       "confidence": "High",
       "evidence": "Repository and GitHub CI inspected through 2026-12-01 (PR #35 538a764, CI run 46599265293) and recorded in BUILD-LOG.md.",
