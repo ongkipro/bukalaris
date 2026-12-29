@@ -7,7 +7,6 @@ import { savedAt, userError } from "@/lib/errors";
 import { bookShipment, buyerStatusLink, cancelBooking, checkReturn, confirmBankTransfer, correctRecipient, correctVariant, correctWaybill, endOwnWaybill, extendBankTransfer, extendDigitalGrant, linkUnknownBooking, parcelHelp, printCourierLabel, type ParcelHelp, recordSellerRefund, refreshTracking, rejectPaymentProof, releaseUnknownBooking, revokeDigitalGrant } from "@bukalaris/db";
 import type { KeepFormState } from "@/components/keep-form";
 import { redirect } from "next/navigation";
-import { keep } from "../../_run";
 import { handOver, orderPage, run, saved } from "../run";
 
 /** "Kirim lewat Mengantar" / "Coba lagi": enqueue the booking (T-39); the worker does the provider call. */
@@ -87,12 +86,9 @@ export async function statusLinkAction(orderId: number, _previous: StatusLinkSta
 
 /** T-107 (ADR-0013 decision 26): the owner records a refund made outside Bukalaris; nothing is paid or moved by this action. */
 export async function recordRefundAction(orderId: number, _prev: KeepFormState, f: FormData): Promise<KeepFormState> {
-  await requirePortalCsrf(f, `/seller/orders/${orderId}`);
-  const scope = await sellerScope();
-  const back = await orderPage(orderId);
   const text = (k: string) => String(f.get(k) ?? "");
-  return keep(() => saved(back, "refund"), () =>
-    recordSellerRefund(scope, orderId, { amountIdr: text("amountIdr").replace(/[^0-9]/g, ""), refundedOn: text("refundedOn"), method: text("method"), reference: text("reference"), reason: text("reason") }),
+  return keep(orderId, f, "refund", async () =>
+    recordSellerRefund(await sellerScope(), orderId, { amountIdr: text("amountIdr").replace(/[^0-9]/g, ""), refundedOn: text("refundedOn"), method: text("method"), reference: text("reference"), reason: text("reason") }),
   );
 }
 
