@@ -116,7 +116,7 @@ function Field({ id, label, children, help }: { id: string; label: string; child
 }
 
 /** Existing rows plus one blank row (up to `max`); a row is kept when its first field is filled. */
-function Rows<T extends Record<string, string>>({ items, max, f, render }: { items: T[]; max: number; f: (n: string) => string; render: (i: number, item: T | undefined, name: (k: string) => string, id: (k: string) => string) => ReactNode }) {
+function Rows<T>({ items, max, f, render }: { items: T[]; max: number; f: (n: string) => string; render: (i: number, item: T | undefined, name: (k: string) => string, id: (k: string) => string) => ReactNode }) {
   const n = Math.min(items.length + 1, max);
   return (
     <ol className="grid gap-6">
@@ -198,6 +198,13 @@ function Fields({ block: b, f, ctx }: { block: LandingBlock; f: (n: string) => s
                 <Field id={id("name")} label="Nama"><Input id={id("name")} name={name("name")} maxLength={80} defaultValue={it?.name} /></Field>
                 <Field id={id("note")} label="Keterangan (kota, profesi)"><Input id={id("note")} name={name("note")} maxLength={80} defaultValue={it?.note} /></Field>
               </div>
+              <details className="group" open={it?.mediaId != null}>
+                <summary className="flex min-h-8 w-fit cursor-pointer items-center text-sm font-medium underline-offset-4 hover:underline">Foto (opsional)</summary>
+                <div className="grid gap-2 pt-2">
+                  <p className="text-xs text-muted-foreground">Pakai foto pembeli hanya kalau orangnya sudah mengizinkan.</p>
+                  <ImagePicker id={id("mediaId")} name={name("mediaId")} label={`Foto testimoni ${i + 1}`} value={String(it?.mediaId ?? "")} images={ctx.media} upload={ctx.write} />
+                </div>
+              </details>
             </>
           )} />
         </>

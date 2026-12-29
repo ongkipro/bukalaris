@@ -78,13 +78,13 @@ docs/*
 | `apps/web/src/app/(public-services)/*` | 5 |
 | `apps/web/src/app/(public-services)/api/*` | 2 |
 | `apps/web/src/app/(storefront)/s/*/*` | 6 |
-| `apps/web/src/app/(storefront)/s/*/(shop)/*` | 12 |
+| `apps/web/src/app/(storefront)/s/*/(shop)/*` | 13 |
 | `apps/web/src/app/api/*` | 6 |
 | `apps/web/src/app/(platform)/*` | 13 |
 | `packages/*` | 1 |
 | `packages/db/*` | 9 |
 | `packages/db/src/*` | 26 |
-| `packages/db/src/*/*` | 206 |
+| `packages/db/src/*/*` | 208 |
 | `packages/db/src/*/*/*.ts` | 57 |
 | `packages/db/docker/*` | 2 |
 | `scripts/*` | 19 |
@@ -291,6 +291,8 @@ docs/*
 
 - [packages/db/src/storefront](packages/db/src/storefront): public storefront queries, store settings/CMS/media, landing page revisions, headless channels, catalog feeds, and ad conversion signals.
 - [packages/db/src/storefront/storefront.ts](packages/db/src/storefront/storefront.ts): public host-resolved storefront reads for active products and server-side cart mutations running inside `inStore` RLS transactions.
+- [packages/db/src/storefront/theme.ts](packages/db/src/storefront/theme.ts): the three themes (D-116): what each offers the seller, its own look and home parts; `themeOf` reads `store.theme_config` and never fails, `parseLook` and `parseContent` guard the save. No database, so the editor uses it too.
+- [packages/db/src/storefront/home.ts](packages/db/src/storefront/home.ts): reads for the parts of a home page: collection covers, the story's picture, the newest reviews.
 - [packages/db/src/storefront/content.ts](packages/db/src/storefront/content.ts): store settings, theme, logo, collections, CMS pages, product media metadata, product search and sitemap, filtered by `scope.storeId`. It also holds Owner console services: create a store, invite its owner again, and correct its name or address (`updateStoreIdentity`); the address can change only while the store has no order, and the old one does not redirect.
 - [packages/db/src/storefront/menus.ts](packages/db/src/storefront/menus.ts): header and footer menus; without a saved menu the navigation is derived from published collections and pages.
 - [packages/db/src/storefront/reviews.ts](packages/db/src/storefront/reviews.ts): buyer reviews through the signed order link, seller show/hide and answer. The seller never edits a rating or its words; the buyer may, until the seller has answered.
@@ -675,6 +677,7 @@ Route-by-route inventory, service links, capabilities, and status live in the co
 
 ### Public storefront
 
+- [apps/web/src/app/(storefront)/s/<store>/(shop)/_themes](apps/web/src/app/%28storefront%29/s/%5Bstore%5D/%28shop%29/_themes): how each theme draws the home and product page (D-116): shared home parts and their data in `parts.tsx`, one file and stylesheet per theme, `index.tsx` picks. The settings a page only wears are attributes from `themeAttrs` and rules in globals.css.
 - [apps/web/src/app/(storefront)/s/<store>/(shop)](apps/web/src/app/%28storefront%29/s/%5Bstore%5D/%28shop%29): host-rewritten or `/s/<store>` storefront route group enforcing active-store scope and default or 480 px mobile theme shell.
 - [apps/web/src/app/(storefront)/s/<store>/(shop)/layout.tsx](apps/web/src/app/%28storefront%29/s/%5Bstore%5D/%28shop%29/layout.tsx): storefront layout applying seller theme presentation (`default` or `mobile`) and loading public navigation and pixels.
 - [apps/web/src/app/(storefront)/s/<store>/(shop)/page.tsx](apps/web/src/app/%28storefront%29/s/%5Bstore%5D/%28shop%29/page.tsx): storefront home product grid (`SF-01`) cursor-paginated newest first with cover images and sort controls.
@@ -723,7 +726,7 @@ Route-by-route inventory, service links, capabilities, and status live in the co
 - [apps/web/src/app/(seller)/seller/search](apps/web/src/app/%28seller%29/seller/search): `/seller/search` route handler behind the console's search field: orders, products and customers of the store.
 - [apps/web/src/app/(seller)/seller/pulse](apps/web/src/app/%28seller%29/seller/pulse): `/seller/pulse`: how many orders came in since the newest one on the seller home.
 - [apps/web/src/app/(seller)/seller/waiting](apps/web/src/app/%28seller%29/seller/waiting): the counts beside the menu rows and the late-order numbers of the bar, asked once a minute; numbers only, with the store id because another tab may have switched store.
-- [apps/web/src/app/(seller)/seller/theme](apps/web/src/app/%28seller%29/seller/theme): storefront theme choice (Etalase, Butik), accent, logo and the preview before saving (D-90).
+- [apps/web/src/app/(seller)/seller/theme](apps/web/src/app/%28seller%29/seller/theme): the three storefront themes (Etalase, Minimalis, Galeri), accent, logo and the preview before saving (D-116).
 - [apps/web/src/app/(seller)/seller/page.tsx](apps/web/src/app/%28seller%29/seller/page.tsx): seller overview dashboard (`SC-01`) showing Jakarta-period KPIs, work queue, setup checklist, and funnel metrics.
 - [apps/web/src/app/(seller)/seller/_dashboard](apps/web/src/app/%28seller%29/seller/_dashboard): Seller Admin overview widgets (clickable figures with their chart in `sales-chart.tsx`, period switcher, collected summary, work queue, setup checklist).
 - [apps/web/src/app/(seller)/seller/<...rest>](apps/web/src/app/%28seller%29/seller/%5B...rest%5D): an unknown Seller Admin address, answered 404 inside the shell.

@@ -12,7 +12,7 @@ import { sellerScope } from "@/lib/context";
 import { LOGO_CLASS, logoImage } from "@/lib/media";
 import { templateLabel, themeLabel } from "@/lib/status";
 import { storefrontUrl } from "@/lib/storefront";
-import { getStoreSettings, type Template } from "@bukalaris/db";
+import { getStoreSettings, type Template, themeOf } from "@bukalaris/db";
 import { ExternalLinkIcon, EyeIcon } from "lucide-react";
 import { cn } from "cn";
 import Link from "next/link";
@@ -23,7 +23,8 @@ export const metadata = { title: "Tema toko — Bukalaris" };
 
 const templates: readonly { value: Template; label: string; hint: string }[] = [
   { value: "etalase", label: templateLabel.etalase, hint: "Cocok untuk banyak produk." },
-  { value: "butik", label: templateLabel.butik, hint: "Cocok untuk sedikit produk pilihan." },
+  { value: "minimalis", label: templateLabel.minimalis, hint: "Cocok untuk sedikit produk pilihan." },
+  { value: "galeri", label: templateLabel.galeri, hint: "Cocok untuk produk yang dipilih dari fotonya." },
 ];
 const themes = [
   { value: "responsive", label: themeLabel.responsive, hint: "Lebar di komputer, rapi di HP." },
@@ -161,7 +162,7 @@ export default async function ThemePage({ searchParams }: PageProps<"/seller/the
         {/* The saved look as a phone shows it: the narrow layout is the same for both choices of "Tata letak". */}
         {owner && (
           <div role="region" aria-label="Pratinjau toko" tabIndex={0} className="min-w-0 rounded-xl lg:sticky lg:top-20 lg:max-h-[calc(100dvh-6rem)] lg:overflow-y-auto">
-            <StorePreview slug={s.slug} theme="mobile" template={s.template} />
+            <StorePreview slug={s.slug} theme="mobile" accent={s.accent} view={{ template: s.template, ...themeOf(s.template, s.themeConfig) }} />
           </div>
         )}
       </div>

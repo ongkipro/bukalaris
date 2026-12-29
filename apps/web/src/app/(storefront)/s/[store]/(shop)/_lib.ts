@@ -1,7 +1,7 @@
 import "server-only";
 import { logoUrl, mediaUrl } from "@/lib/media";
 import { cartCookie, storefrontHome, storeOr404 } from "@/lib/storefront";
-import { automaticMenus, type Cover, DomainError, getCart, getStorefrontStore, isFiltered, listPublishedCollections, listPublishedPages, listPublishedProductPage, mediaWidths, type ProductFilter, promoHubTitle, publishedMenus, type ProductSort, type StorefrontScope } from "@bukalaris/db";
+import { automaticMenus, type Cover, DomainError, getCart, getStorefrontStore, isFiltered, listPublishedCollections, listPublishedPages, listPublishedProductPage, type Look, mediaWidths, type ProductFilter, promoHubTitle, publishedMenus, type ProductSort, type StorefrontScope, type Template, type ThemeContent } from "@bukalaris/db";
 import type { Metadata } from "next";
 import { cookies } from "next/headers";
 import { notFound } from "next/navigation";
@@ -30,8 +30,25 @@ export const storeCart = cache(async (slug: string) => {
   return getCart(scope, (await cookies()).get(cartCookie(scope.storeId))?.value);
 });
 
-/** T-136 (D-69): the shell's `data-store-accent`; the neutral `ink` sets none, so its tokens stay exactly the buyer tokens of D-65. */
-export const storeAccentAttr = (accent: string) => (accent === "ink" ? undefined : accent);
+/** D-116: the theme a page is drawn in. The store profile is one; the seller's preview passes a draft that is not saved. */
+export type ThemeView = { template: Template; look: Look; content: ThemeContent };
+
+/**
+ * D-116: the theme, the layout and the seller's choices as attributes of the `.sf` element. globals.css and the themes' own sheets read them, so a page
+ * does not have to know them. T-136 (D-69): the neutral accent `ink` sets none, so its tokens stay exactly the buyer tokens of D-65.
+ */
+export const themeAttrs = ({ template, theme, accent, look }: { template: Template; theme: string; accent: string; look: Look }) => ({
+  "data-theme": theme,
+  "data-template": template,
+  "data-store-accent": accent === "ink" ? undefined : accent,
+  "data-heading": look.heading,
+  "data-corner": look.corner,
+  "data-ground": look.ground,
+  "data-photo": look.photo,
+  "data-wide": look.wide,
+  "data-phone": look.phone,
+  "data-logo": look.logo,
+});
 
 /** wa.me deep link for a normalized Indonesian number (62…). On a product page the question names the product and its address. */
 export const waLink = (number: string, storeName: string, product?: { title: string; url: string }) =>

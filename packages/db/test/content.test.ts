@@ -38,6 +38,7 @@ import {
   updateStoreSettings,
   validateImage,
 } from "../src/storefront/content.ts";
+import { NO_CONTENT, THEMES } from "../src/storefront/theme.ts";
 import { mediaFileKeys } from "../src/storefront/media-variants.ts";
 import { collectionProduct, media, membership, page, product, user } from "../src/schema.ts";
 import { admin, makeStore, makeUser, platform, seller } from "./helpers.ts";
@@ -88,7 +89,7 @@ describe("content: store settings and theme (SC-10/11, PR-8)", () => {
     await expect(updateStoreSettings(staff, { name: "X", theme: "mobile" })).rejects.toMatchObject({ code: "forbidden" });
 
     await updateStoreSettings(a.owner, { name: "Toko Ayu", description: "Kaos lokal.", whatsapp: "0812-3456-7890", theme: "mobile" });
-    expect(await getStorefrontStore(a.sf)).toEqual({ publicAddress: null, publicCity: null, publicEmail: null, instagram: null, tiktok: null, description: "Kaos lokal.", whatsapp: "6281234567890", theme: "mobile", template: "etalase", accent: "ink", logo: null, closedUntil: null, closedMessage: null });
+    expect(await getStorefrontStore(a.sf)).toEqual({ publicAddress: null, publicCity: null, publicEmail: null, instagram: null, tiktok: null, description: "Kaos lokal.", whatsapp: "6281234567890", theme: "mobile", template: "etalase", look: THEMES.etalase.look, content: NO_CONTENT, accent: "ink", logo: null, closedUntil: null, closedMessage: null });
     await expect(updateStoreSettings(a.owner, { name: "Toko Ayu", whatsapp: "+1 555 0100", theme: "mobile" })).rejects.toThrow(/WhatsApp/);
     await expect(updateStoreSettings(a.owner, { name: "Toko Ayu", theme: "neon" })).rejects.toThrow();
   });

@@ -97,6 +97,8 @@ describe("landing: pages and revisions", () => {
     expect((await listStoreMedia(a.owner)).map((m) => m.id)).toEqual([aMedia.id]);
     const ok = await saveDraft(a.owner, id, rev, appendBlock(withOrder(base, a.productId), { ...newBlock("image"), mediaId: aMedia.id } as never));
     expect(ok).toBeGreaterThan(rev);
+    // A new block goes above the order section.
+    expect((await getLandingPage(a.owner, id))!.draft.document.blocks.map((b) => b.type)).toEqual(["hero", "image", "order"]);
   });
 });
 

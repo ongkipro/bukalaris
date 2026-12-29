@@ -454,7 +454,7 @@ export async function seedDemo(db: Db, opts: SeedDemoOptions = {}): Promise<Seed
         { ...(newBlock("image", "demoimg1") as Extract<LandingBlock, { type: "image" }>), mediaId: await lpImage("lp-detail", s.landing.detailCaption), caption: s.landing.detailCaption },
         { ...(newBlock("video", "demovid1") as Extract<LandingBlock, { type: "video" }>), videoId: DEMO_VIDEO_ID, title: "Contoh video produk", mediaId: await lpImage("lp-video", "Sampul contoh video produk") },
         { ...(newBlock("steps", "demostp1") as Extract<LandingBlock, { type: "steps" }>), title: s.landing.stepsTitle, items: s.landing.steps },
-        { ...(newBlock("testimonials", "demotes1") as Extract<LandingBlock, { type: "testimonials" }>), title: s.landing.testimonialsTitle, items: s.landing.testimonials },
+        { ...(newBlock("testimonials", "demotes1") as Extract<LandingBlock, { type: "testimonials" }>), title: s.landing.testimonialsTitle, items: s.landing.testimonials.map((t) => ({ ...t, mediaId: null })) },
         { ...(newBlock("guarantee", "demogua1") as Extract<LandingBlock, { type: "guarantee" }>), title: "", items: s.landing.guarantee },
         { ...(newBlock("order", "demoord1") as Extract<LandingBlock, { type: "order" }>), productId: lpProduct.productId, title: s.landing.orderTitle, note: s.landing.orderNote },
       ];

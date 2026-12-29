@@ -80,6 +80,7 @@ const BUYER_PAIRS = [
   ["ring", "canvas", 3, "focus outline on the checkout canvas"],
   ["destructive", "background", 4.5, "error text on surface"],
   ["destructive", "danger-tint", 4.5, "error text on its 10 % tint (bg-destructive/10)"],
+  ["star", "background", 3, "rating star on surface"],
 ];
 
 // The action label on the action and on its hover colour, the radio and checkbox fill (`accent-color`) and the focus outline.
@@ -95,12 +96,27 @@ const ACCENTS = [...css.matchAll(/\[data-store-accent="([a-z]+)"\] \{/g)].map((m
 if (ACCENTS.length === 0) throw new Error("no store accent block in globals.css");
 const accentSets = ACCENTS.map((a) => [`Store accent ${a} (T-136, D-69)`, { ...buyer, ...block(`[data-store-accent="${a}"]`) }, ACCENT_PAIRS]);
 
-// Etalase's sale price (`--sale`) on the page and on the flash sale's band, which is 3 % of the same colour (`.sf-band`). A rose store takes its accent.
+// The sale price (`--sale`) on the page and on the flash sale's band, which is 3.5 % of the same colour (`.sf-band`). A rose store takes its accent.
 const SALE_PAIRS = [["sale", "background", 4.5, "sale price on surface"], ["sale", "band", 4.5, "sale price on the flash band"], ["muted-foreground", "band", 4.5, "muted text on the flash band"]];
-const saleSets = [["error red", buyer.destructive], ["rose accent", block('[data-store-accent="rose"]').primary]].map(([n, sale]) => [`Etalase sale price, ${n}`, { ...buyer, sale, band: over(sale, 0.03, buyer.background) }, SALE_PAIRS]);
+const saleSet = (name, tokens, sale) => [name, { ...tokens, sale, band: over(sale, 0.035, tokens.background) }, SALE_PAIRS];
+const rose = block('[data-store-accent="rose"]');
+const saleSets = [saleSet("Sale price, error red", buyer, buyer.destructive), saleSet("Sale price, rose accent", buyer, rose.primary)];
+
+// D-116: the two tinted grounds a seller may choose, each with the buyer pairs, every accent and the sale price. A rose store's sale price takes its hover colour there.
+const groundSets = ["hangat", "abu"].flatMap((g) => {
+  const tokens = { ...buyer, ...block(`.sf[data-ground="${g}"]`) };
+  tokens.canvas = over(tokens.muted, 0.4, tokens.background);
+  tokens["danger-tint"] = over(tokens.destructive, 0.1, tokens.background);
+  return [
+    [`Ground ${g} (D-116)`, tokens, BUYER_PAIRS],
+    ...ACCENTS.map((a) => [`Ground ${g}, accent ${a}`, { ...tokens, ...block(`[data-store-accent="${a}"]`) }, ACCENT_PAIRS]),
+    saleSet(`Ground ${g}, sale price, error red`, tokens, tokens.destructive),
+    saleSet(`Ground ${g}, sale price, rose accent`, tokens, rose["primary-hover"]),
+  ];
+});
 
 let failed = 0;
-for (const [name, tokens, pairs] of [["Seller Admin and public pages (D-57)", seller, PAIRS], ["Owner console", platform, PAIRS], ["Buyer surfaces: storefront, checkout, order status (D-65)", buyer, BUYER_PAIRS], ...accentSets, ...saleSets]) {
+for (const [name, tokens, pairs] of [["Seller Admin and public pages (D-57)", seller, PAIRS], ["Owner console", platform, PAIRS], ["Buyer surfaces: storefront, checkout, order status (D-65)", buyer, BUYER_PAIRS], ...accentSets, ...saleSets, ...groundSets]) {
   console.log(`\n${name}`);
   for (const [fg, bg, min, what] of pairs) {
     const r = ratio(tokens[fg], tokens[bg]);

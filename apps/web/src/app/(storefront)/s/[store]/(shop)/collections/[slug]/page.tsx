@@ -1,12 +1,13 @@
 import { buttonVariants } from "@/components/ui/button";
-import { cardFlashPrices, coverImages, isFiltered, productRatings, toProductFilter, toProductSort } from "@bukalaris/db";
+import { cardFlashPrices, coverImages, isFiltered, toProductFilter, toProductSort } from "@bukalaris/db";
 import { ChevronLeftIcon } from "lucide-react";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { FilterForm } from "../../_components/filter-form";
 import { EmptyState, GridNotice, GridPager, ProductGrid } from "../../_components/product-grid";
-import { SortForm, SortTabs } from "../../_components/sort-form";
-import { GRID_PAGE, collectionGrid, filterParams, gridCursor, gridHref, gridMore, gridRobots, gridShown, offersFilter, shareMeta, storeShell } from "../../_lib";
+import { SortTabs } from "../../_components/sort-form";
+import { GRID_PAGE, collectionGrid, gridCursor, gridHref, gridMore, gridRobots, gridShown, offersFilter, shareMeta, storeShell } from "../../_lib";
+import { cardRatings } from "../../_themes/parts";
 
 type Props = PageProps<"/s/[store]/collections/[slug]">;
 
@@ -36,9 +37,8 @@ export async function generateMetadata(props: Props): Promise<Metadata> {
 
 export default async function CollectionPage(props: Props) {
   const { scope, base, profile, sort, filter, page, c } = await load(props);
-  const butik = profile.template === "butik";
   const ids = page.products.map((p) => p.id);
-  const [covers, flash, ratings] = await Promise.all([coverImages(scope, ids), cardFlashPrices(scope, ids), productRatings(scope, ids)]);
+  const [covers, flash, ratings] = await Promise.all([coverImages(scope, ids), cardFlashPrices(scope, ids), cardRatings(scope, profile, ids)]);
   const path = `${base}/collections/${c.slug}`;
   const several = page.products.length > 1 || page.cursor !== undefined || page.nextCursor !== null;
   return (
@@ -52,15 +52,12 @@ export default async function CollectionPage(props: Props) {
       {/* A flex column, so the sort row can stick along all of it. */}
       <div className="flex min-w-0 flex-col gap-5 @3xl:gap-6">
         <header className="grid gap-2">
-          <h1 className={`text-2xl font-semibold tracking-tight text-balance break-words ${butik ? "@2xl:text-3xl" : "@3xl:text-[1.75rem]"}`}>{c.title}</h1>
-          {c.description && <p className={`max-w-prose text-pretty break-words text-muted-foreground ${butik ? "" : "text-sm"}`}>{c.description}</p>}
-          <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
-            {!page.cursor && <p className="text-sm tabular-nums text-muted-foreground">{page.products.length}{page.nextCursor ? "+" : ""} produk</p>}
-            {/* A new sort starts at page one: neither the form nor the tabs carry a cursor. */}
-            {several && butik && <SortForm action={path} sort={sort} defaultLabel="Pilihan toko" keep={filterParams(filter)} />}
-          </div>
+          <h1 className="text-2xl font-semibold tracking-tight text-balance break-words @3xl:text-[1.75rem]">{c.title}</h1>
+          {c.description && <p className="max-w-prose text-sm text-pretty break-words text-muted-foreground">{c.description}</p>}
+          {!page.cursor && <p className="text-sm tabular-nums text-muted-foreground">{page.products.length}{page.nextCursor ? "+" : ""} produk</p>}
         </header>
-        {several && !butik && <SortTabs sort={sort} defaultLabel="Pilihan toko" href={(s) => gridHref(path, s, null, undefined, filter)} />}
+        {/* A new sort starts at page one: the tabs carry no cursor. */}
+        {several && <SortTabs sort={sort} defaultLabel="Pilihan toko" href={(s) => gridHref(path, s, null, undefined, filter)} />}
         {offersFilter(page, filter) && <FilterForm action={path} filter={filter} keep={sort === "default" ? {} : { sort }} href={(f) => gridHref(path, sort, null, undefined, f)} />}
         <GridNotice text={page.notice} />
         {page.products.length === 0 && isFiltered(filter) ? (
@@ -75,7 +72,7 @@ export default async function CollectionPage(props: Props) {
             action={<Link href={base || "/"} className={buttonVariants({ variant: "outline", className: "h-11" })}>Lihat semua produk</Link>}
           />
         ) : (
-          <ProductGrid base={base} products={page.products} covers={covers} flash={flash} ratings={ratings} template={profile.template} />
+          <ProductGrid base={base} products={page.products} covers={covers} flash={flash} ratings={ratings} view={profile} />
         )}
         <GridPager page={page} more={gridMore(page.shown)} href={(cursor, shown) => gridHref(path, sort, cursor, shown, filter)} />
       </div>

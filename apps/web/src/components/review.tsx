@@ -1,7 +1,7 @@
 import { StarIcon } from "lucide-react";
 
-/** The one colour of stars and rating bars (T-170): 3.19:1 on white; on --muted it is only 2.93:1, so a star never sits on a tinted surface. */
-export const STAR = "fill-[#d97706] text-[#d97706]";
+/** The one colour of stars and rating bars (T-170): 3:1 on the ground of the page, less on --muted, so a star never sits on a tinted part. */
+export const STAR = "fill-(--star) text-(--star)";
 
 /** One rating out of five drawn stars: solid per point, outlined for the rest, and the value as text (`bare`: for screen readers only). */
 export function Stars({ rating, bare = false }: { rating: number; bare?: boolean }) {

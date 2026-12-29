@@ -1,4 +1,4 @@
-import type { DomainState, InvitationStatus, LogLevel, OrderAction, OrderStatus } from "@bukalaris/db";
+import type { DomainState, InvitationStatus, LogLevel, OrderAction, OrderStatus, Template } from "@bukalaris/db";
 import { tanggalIso } from "./format";
 import { ORDER_STATUS_LABEL } from "@bukalaris/db/schema"; // not the package root: client components draw these labels, and the root needs Node
 
@@ -102,9 +102,8 @@ export const themeLabel: Record<StoreTheme, string> = { responsive: "Responsif",
 /** Unknown values fall back to the raw code so a new theme is still visible rather than blank. */
 export const themeName = (t: string) => themeLabel[t as StoreTheme] ?? t;
 
-export type StoreTemplate = "etalase" | "butik";
-export const templateLabel: Record<StoreTemplate, string> = { etalase: "Etalase", butik: "Butik" };
-export const templateName = (t: string) => templateLabel[t as StoreTemplate] ?? t;
+export const templateLabel: Record<Template, string> = { etalase: "Etalase", minimalis: "Minimalis", galeri: "Galeri" };
+export const templateName = (t: string) => templateLabel[t as Template] ?? t;
 
 /**
  * Audit-log action codes written by packages/db (`<verb>` or `<verb>:<id>[:<arg>]`), as operators read them.

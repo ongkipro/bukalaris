@@ -59,6 +59,8 @@ export * from "./ops/capabilities-approvals.ts";
 export * from "./ops/capabilities-grants.ts";
 export * from "./ops/capabilities-bootstrap.ts";
 export * from "./storefront/content.ts";
+export * from "./storefront/theme.ts"; // D-116
+export * from "./storefront/home.ts"; // D-116
 export { PAUSE_MAX_DAYS, PAUSE_MESSAGE_MAX, pauseStore, reopenStore, reopensOn } from "./storefront/pause.ts"; // R-05
 export { freeSlug, isPageStarter, PAGE_STARTERS, type PageStarter } from "./storefront/page-starters.ts";
 export * from "./storefront/menus.ts"; // T-170 (SC-09)

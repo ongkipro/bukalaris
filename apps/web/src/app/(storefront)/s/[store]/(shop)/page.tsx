@@ -1,7 +1,8 @@
 import type { Metadata } from "next";
 import { coverImages } from "@bukalaris/db";
-import { homeData, HomeView } from "./_components/home-view";
 import { GRID_PAGE, gridCursor, gridHref, gridRobots, gridShown, homeGrid, shareMeta, storeShell } from "./_lib";
+import { HomeView } from "./_themes";
+import { homeData } from "./_themes/parts";
 
 export async function generateMetadata({ params, searchParams }: PageProps<"/s/[store]">): Promise<Metadata> {
   const { cursor, tampil } = await searchParams;
@@ -28,8 +29,8 @@ export default async function StoreHome({ params, searchParams }: PageProps<"/s/
       description={profile.description}
       collections={collections}
       page={page}
-      data={await homeData(scope, page, profile.template)}
-      template={profile.template}
+      data={await homeData(scope, page, profile, collections)}
+      view={profile}
     />
   );
 }

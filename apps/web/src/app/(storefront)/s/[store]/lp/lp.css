@@ -81,6 +81,9 @@
 .lp-soft { background: var(--lp-accent-soft); }
 .lp-accent-text { color: var(--lp-accent); }
 .lp-img { width: 100%; height: auto; background: oklch(0.96 0 0); object-fit: cover; }
+/* The photo of a testimonial: one shape for all, so two beside each other end on one line. */
+.lp-face { margin-bottom: 0.75rem; }
+.lp-face .lp-img { aspect-ratio: 4 / 3; border-radius: 0.5rem; }
 .lp-link { color: inherit; text-decoration: underline; text-underline-offset: 0.2em; border-radius: 0.25rem; }
 .lp-brand { color: inherit; text-decoration: none; border-radius: 0.25rem; }
 .lp-brand:hover { text-decoration: underline; text-underline-offset: 0.2em; }

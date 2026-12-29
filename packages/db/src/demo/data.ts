@@ -303,7 +303,7 @@ export const DEMO_STORES: DemoStore[] = [
     description: "Perawatan kulit buatan lokal berformula ringan yang nyaman untuk iklim tropis. Semua produk adalah kosmetik perawatan harian, bukan obat; sesuaikan dengan kebutuhan kulit Anda.",
     whatsapp: "0812-0000-0303",
     theme: "responsive",
-    template: "butik",
+    template: "minimalis",
     accent: "rose",
     hue: 325,
     pickup: { ...area(2), addressText: "Jl. Contoh Anggrek No. 45, Menteng, Jakarta Pusat 10330" },

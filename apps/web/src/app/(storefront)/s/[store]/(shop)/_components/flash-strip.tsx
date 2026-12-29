@@ -1,5 +1,5 @@
 import { angka, tanggal } from "@/lib/format";
-import type { Cover, storefrontPromotions } from "@bukalaris/db";
+import type { Cover, Look, storefrontPromotions } from "@bukalaris/db";
 import Link from "next/link";
 import { Countdown } from "../promo/countdown";
 import { SalePrice } from "./product-grid";
@@ -26,18 +26,18 @@ export function flashProducts(flashes: readonly Flash[]): Flash[] {
   return [...lowest.values()];
 }
 
-/** Cards in a full row of the wide product grid, and two full rows on a phone. */
-export const ROW = 4;
+/** Cards that fill whole rows on a wide page and on a phone. */
+export const fullRow = ({ wide, phone }: Look) => (Number(wide) % Number(phone) === 0 ? Number(wide) : Number(wide) * Number(phone));
 
 /**
- * A product list under the flash sale: what the sale shows right above comes after all others, and only as many of it as fill the last row, so nothing
- * is missing from the page. `whole`: keep every card (a list with more pages, or one the buyer asked for in full).
+ * A product list under the flash sale: what the sale shows right above comes after all others, and only as many of it as fill the last `row`, so nothing
+ * is missing from the page. `whole`: keep every card (a list with more pages, one the buyer asked for in full, or a wall of photos, which has no rows).
  */
-export function afterFlash<P extends { id: number }>(products: P[], flashes: readonly Flash[], whole = false): P[] {
+export function afterFlash<P extends { id: number }>(products: P[], flashes: readonly Flash[], row: number, whole = false): P[] {
   const onSale = new Set(flashes.map((f) => f.productId));
   const others = products.filter((p) => !onSale.has(p.id));
   const ordered = [...others, ...products.filter((p) => onSale.has(p.id))];
-  return whole || others.length < ROW ? ordered : ordered.slice(0, Math.ceil(others.length / ROW) * ROW);
+  return whole || others.length < row ? ordered : ordered.slice(0, Math.ceil(others.length / row) * row);
 }
 
 /** One swiped row. A part of the next card always shows, so it is seen to go on. */
@@ -48,7 +48,7 @@ const RAIL =
 const strip = (n: number) =>
   n === 2 ? "grid-cols-2" : n <= 4 ? `${RAIL} @2xl:mx-0 @2xl:auto-cols-fr @2xl:overflow-visible @2xl:px-0` : `${RAIL} @5xl:mx-0 @5xl:auto-cols-auto @5xl:grid-flow-row @5xl:overflow-visible @5xl:px-0 ${n === 5 ? "@5xl:grid-cols-5" : "@5xl:grid-cols-6"}`;
 
-/** Etalase: the running flash sale on a soft ground. On the home page `items` come from {@link flashProducts}; `all` is the promo page's full list. */
+/** The running flash sale on a soft ground. On the home page `items` come from {@link flashProducts}; `all` is the promo page's full list. */
 export function FlashStrip({ base, items, covers, all = false, imageBase }: {
   base: string;
   items: readonly Flash[];

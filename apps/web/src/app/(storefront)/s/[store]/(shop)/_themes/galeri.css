@@ -1,0 +1,7 @@
+/* Theme "Galeri" (D-116): what it changes of the common shell in globals.css. Selectors carry `[data-template="galeri"]`. */
+[data-template="galeri"] .sf-shell {
+  --sf-wrap: 88rem;
+}
+[data-template="galeri"] .sf-grid {
+  align-items: start;
+}

@@ -4,7 +4,7 @@ import { buttonVariants } from "@/components/ui/button";
 import { CsrfField } from "@/lib/auth-csrf-form";
 import { sellerScope } from "@/lib/context";
 import { templateLabel, themeLabel } from "@/lib/status";
-import { can, getStoreSettings, TEMPLATES } from "@bukalaris/db";
+import { can, getStoreSettings, TEMPLATES, themeOf } from "@bukalaris/db";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { saveThemeAction } from "../../theme/actions";
@@ -26,7 +26,7 @@ export default async function ThemePreviewPage({ searchParams }: PageProps<"/sel
         <p role="note" data-testid="preview-denied" className="text-sm text-muted-foreground">Hanya pemilik toko yang bisa melihat pratinjau tema.</p>
       </section>
     );
-  const { slug, accent, theme: savedTheme, template: savedTemplate } = await getStoreSettings(scope);
+  const { slug, accent, theme: savedTheme, template: savedTemplate, themeConfig } = await getStoreSettings(scope);
   const sp = await searchParams;
   const theme = themes.find((t) => t === sp.theme) ?? themes.find((t) => t === savedTheme) ?? "responsive";
   const template = TEMPLATES.find((t) => t === sp.template) ?? TEMPLATES.find((t) => t === savedTemplate) ?? "etalase";
@@ -79,7 +79,7 @@ export default async function ThemePreviewPage({ searchParams }: PageProps<"/sel
           ))}
         </nav>
       </div>
-      <StorePreview slug={slug} theme={theme} template={template} />
+      <StorePreview slug={slug} theme={theme} accent={accent} view={{ template, ...themeOf(template, themeConfig) }} />
     </section>
   );
 }

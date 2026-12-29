@@ -119,7 +119,7 @@ function blockFromForm(type: BlockType, id: string, f: FormData): unknown {
     case "benefits":
     case "steps":
     case "guarantee": return { id, type, title: t("title"), items: rows(8, ["title", "body"], "title") };
-    case "testimonials": return { id, type, title: t("title"), items: rows(8, ["quote", "name", "note"], "quote") };
+    case "testimonials": return { id, type, title: t("title"), items: rows(8, ["quote", "name", "note", "mediaId"], "quote").map((r) => ({ ...r, mediaId: nullableId(r.mediaId!) })) };
     case "faq": return { id, type, title: t("title"), items: rows(12, ["q", "a"], "q") };
     case "cta": return { id, type, label: t("label"), note: t("note") };
     case "order": return { id, type, productId: t("productId"), title: t("title"), note: t("note") };
