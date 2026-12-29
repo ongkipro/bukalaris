@@ -1,6 +1,7 @@
 import { and, desc, eq, ilike, or, sql } from "drizzle-orm";
 import { requirePlatformCap } from "../ops/capabilities.ts";
 import { pageAt } from "../platform/page.ts";
+import { approvalRequest } from "../ops/schema-ops.ts";
 import type { OperatorScope } from "../platform/scoped.ts";
 import { store } from "../schema.ts";
 import { containing, searchText } from "../seller/commerce/search.ts";
@@ -10,6 +11,9 @@ export const CONSOLE_INVOICES_PAGE_SIZE = 25;
 export type InvoiceStatus = "pending" | "paid" | "void";
 /** T-204: invoices, whatever became of them, whose seller says the transfer was sent and has no answer yet. */
 const claimed = sql`exists (select 1 from ${subscriptionTransferClaim} where ${subscriptionTransferClaim.invoiceId} = ${subscriptionInvoice.id} and ${subscriptionTransferClaim.status} = 'open')`;
+/** The live request to record a transfer for an unpaid invoice: it waits for the second person, or is approved and not run yet. */
+const paidRequest = sql<"pending" | "approved" | null>`(select ${approvalRequest.status} from ${approvalRequest} where ${subscriptionInvoice.status} = 'pending' and ${approvalRequest.actionKey} = 'billing.mark_paid'
+  and ${approvalRequest.targetId} = ${subscriptionInvoice.id}::text and ${approvalRequest.status} in ('pending', 'approved') and ${approvalRequest.expiresAt} > now() order by ${approvalRequest.status} limit 1)`;
 
 /**
  * SA-09 invoice list, newest first (C16): the invoices the cron, the seller, an operator and a comp made, with the count of every status under the
@@ -47,6 +51,7 @@ export async function consoleInvoices(op: OperatorScope, { q = "", status, store
       createdAt: subscriptionInvoice.createdAt,
       paidAt: subscriptionInvoice.paidAt,
       claimed: sql<boolean>`${claimed}`,
+      paidRequest,
     })
     .from(subscriptionInvoice)
     .innerJoin(store, eq(store.id, subscriptionInvoice.storeId))

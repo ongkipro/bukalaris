@@ -36,11 +36,11 @@ export function dunningMessage(kind: DunningKind, c: DunningContext): { subject:
   }
 }
 
-/** To the owners when the team recorded their bank transfer. */
-export function transferRecordedMail(c: { storeName: string; invoice: { id: string; number: string; totalIdr: number }; activeUntil: Date }): { subject: string; text: string } {
+/** To the owners when the team recorded their bank transfer. The date is the one on the bank statement, as the team confirmed it. */
+export function transferRecordedMail(c: { storeName: string; invoice: { id: string; number: string; totalIdr: number }; transferDate: string; activeUntil: Date }): { subject: string; text: string } {
   return {
     subject: `Pembayaran langganan ${c.storeName} sudah dicatat`,
-    text: `Transfer ${rupiah(c.invoice.totalIdr)} untuk tagihan ${c.invoice.number} sudah dicatat. Langganan toko ${c.storeName} aktif sampai ${wib(c.activeUntil)}.\n\nLihat tagihannya: ${surfaceOriginsFromEnv().appOrigin}/seller/billing/invoices/${c.invoice.id}`,
+    text: `Transfer ${rupiah(c.invoice.totalIdr)} tanggal ${wib(new Date(c.transferDate))} untuk tagihan ${c.invoice.number} sudah dicatat. Langganan toko ${c.storeName} aktif sampai ${wib(c.activeUntil)}.\n\nLihat tagihannya: ${surfaceOriginsFromEnv().appOrigin}/seller/billing/invoices/${c.invoice.id}`,
   };
 }
 
@@ -52,11 +52,18 @@ export function fakturRecordedMail(c: { storeName: string; invoice: { id: string
   };
 }
 
-/** T-204: the team's answer to "Saya sudah transfer" when the transfer was not found, or when the invoice can no longer be paid. */
+/** T-204: the team's answer to "Saya sudah transfer" when it cannot be recorded (not on the statement, or the wrong amount), or when the invoice can no longer be paid. */
 export function transferNotFoundMail(c: { storeName: string; invoice: { id: string; number: string }; reason: string; again: boolean }): { subject: string; text: string } {
   return {
-    subject: c.again ? `Transfer untuk tagihan ${c.invoice.number} belum ditemukan` : `Kabar transfer tagihan ${c.invoice.number} sudah dijawab`,
-    text: `${c.again ? `Kami belum menemukan transfer untuk tagihan ${c.invoice.number}` : `Kami sudah mengecek kabar transfermu untuk tagihan ${c.invoice.number}`}, toko ${c.storeName}.\n\nCatatan tim: ${c.reason}\n\n${c.again ? "Cek lagi tanggal dan nama pengirimnya, lalu kirim ulang" : "Lihat tagihannya"}: ${surfaceOriginsFromEnv().appOrigin}/seller/billing/invoices/${c.invoice.id}`,
+    subject: c.again ? `Transfer untuk tagihan ${c.invoice.number} belum bisa dicatat` : `Kabar transfer tagihan ${c.invoice.number} sudah dijawab`,
+    text: `${c.again ? `Transfer untuk tagihan ${c.invoice.number} belum bisa kami catat` : `Kami sudah mengecek kabar transfermu untuk tagihan ${c.invoice.number}`}, toko ${c.storeName}.\n\nCatatan tim: ${c.reason}\n\n${c.again ? "Ikuti catatan tim, lalu kabari lagi" : "Lihat tagihannya"}: ${surfaceOriginsFromEnv().appOrigin}/seller/billing/invoices/${c.invoice.id}`,
+  };
+}
+/** To the owners when the team cancelled an unpaid invoice by hand. */
+export function invoiceVoidedMail(c: { storeName: string; invoice: { number: string }; reason: string }): { subject: string; text: string } {
+  return {
+    subject: `Tagihan ${c.invoice.number} dibatalkan`,
+    text: `Tagihan ${c.invoice.number} untuk toko ${c.storeName} dibatalkan. Jangan transfer untuk tagihan ini.\n\nAlasan: ${c.reason}\n\nLihat langgananmu: ${surfaceOriginsFromEnv().appOrigin}/seller/billing`,
   };
 }
 /** To the owners when a transfer that was recorded by mistake is taken back. */

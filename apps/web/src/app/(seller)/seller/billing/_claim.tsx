@@ -10,7 +10,12 @@ import { tanggal, tanggalIso } from "@/lib/format";
 import { CLAIM_MAX_AGE_DAYS, DAY_MS, jakartaDate, type TransferClaim } from "@bukalaris/db";
 import { claimTransferAction } from "./actions";
 
-/** T-204: "Saya sudah transfer" for one invoice, and what became of it. The caller shows it to the owner of the store only. `payable`: the invoice still waits for money. */
+/** The team could not record the last transfer: read before the transfer steps, whose amount may not be what is still owed. */
+export const ClaimRefused = ({ claim }: { claim: TransferClaim | null }) => claim?.status === "not_found" && (
+  <NoticeMessage tone="warning">Transfermu belum bisa dicatat. Catatan tim: {claim.endReason}</NoticeMessage>
+);
+
+/** T-204: "Saya sudah transfer" for one invoice, and what became of it. The caller shows it to the owner of the store only. `payable`: the invoice still waits for money. Why a transfer could not be recorded stands in `ClaimRefused`. */
 export function TransferClaimBox({ invoiceId, claim, payable, on, secondary = false }: { invoiceId: string; claim: TransferClaim | null; payable: boolean; on: "list" | "invoice"; secondary?: boolean }) {
   const open = claim?.status === "open" ? claim : null;
   const now = new Date();
@@ -23,9 +28,7 @@ export function TransferClaimBox({ invoiceId, claim, payable, on, secondary = fa
           <p className="text-muted-foreground">{payable ? "Tagihan lunas setelah transfermu ditemukan dan dicatat. Kamu dapat email." : "Periode tagihan ini sudah lewat, tapi kabarmu tetap dicek. Kamu dapat email."}</p>
         </>
       )}
-      {(claim?.status === "not_found" || claim?.status === "handled") && (
-        <NoticeMessage tone="warning">{claim.status === "not_found" ? "Transfermu belum ditemukan." : "Kabar transfermu sudah dijawab."} Catatan tim: {claim.endReason}</NoticeMessage>
-      )}
+      {claim?.status === "handled" && <NoticeMessage tone="warning">Kabar transfermu sudah dijawab. Catatan tim: {claim.endReason}</NoticeMessage>}
       {payable && (
         <SidePanel name="transfer" title={open ? "Perbaiki kabar transfer" : "Saya sudah transfer"} description="Tim mencocokkannya dengan mutasi bank." triggerVariant={open || secondary ? "outline" : "default"} trigger={open ? "Perbaiki" : claim?.status === "not_found" ? "Kirim ulang" : "Saya sudah transfer"}>
           <KeepForm action={claimTransferAction.bind(null, invoiceId, on)} className={keepPanelClass} aria-label="Saya sudah transfer">
