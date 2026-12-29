@@ -12,10 +12,11 @@ const sql = postgres(url, { max: 1, onnotice: () => {} });
 test.afterAll(() => sql.end());
 
 type MailRow = { to_email: string; subject: string; text_body: string; html_body: string | null };
-const mailsFor = (orderId: string) =>
-  sql<MailRow[]>`select to_email, subject, text_body, html_body from mail_outbox where text_body like ${`%Pesanan #${orderId} ·%`} order by id`;
 const BUYER = "budi@example.com";
 const OWNER = "owner-a@bukalaris.local";
+/** To the buyer and the owner; the staff of the store get the one about a new order too. */
+const mailsFor = (orderId: string, to = [BUYER, OWNER]) =>
+  sql<MailRow[]>`select to_email, subject, text_body, html_body from mail_outbox where text_body like ${`%Pesanan #${orderId} ·%`} and to_email in ${sql(to)} order by id`;
 
 test("buyer with e-mail checks out → buyer and seller mails → signed status link → shipped mail with tracking; tampered link is 404", async ({ page }, info) => {
   const phone = testPhone();
@@ -75,6 +76,7 @@ test("buyer with e-mail checks out → buyer and seller mails → signed status 
   await expect.poll(async () => (await mailsFor(id)).length, { timeout: 20_000 }).toBe(4);
   const all = await mailsFor(id);
   expect(all.filter((m) => m.to_email === OWNER)).toHaveLength(1);
+  expect((await mailsFor(id, ["staff-a@bukalaris.local"])).map((m) => m.subject)).toEqual([sellerMail.subject]);
   const shipped = all.at(-1)!;
   expect(shipped).toMatchObject({ to_email: BUYER, subject: `Pesanan #${id} dikirim · resi ${resi}` });
   expect(shipped.text_body).toContain(`Nomor resi: ${resi}`);

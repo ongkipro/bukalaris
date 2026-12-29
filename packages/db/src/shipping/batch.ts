@@ -4,7 +4,7 @@ import { sanitizeError } from "../ops/jobs/jobs.ts";
 import { DomainError, requireCap, type SellerScope } from "../platform/scoped.ts";
 import { inStore } from "../platform/tenant.ts";
 import { order, orderLine, orderRedaction, ORDER_STATUS_LABEL, shipment, variant, type OrderStatus, type ShipmentStatus } from "../schema.ts";
-import { reasonInput, transitionOrder, type OrderAction } from "../seller/commerce/orders.ts";
+import { HAS_NOTE, reasonInput, transitionOrder, type OrderAction } from "../seller/commerce/orders.ts";
 import { REDACTED } from "../seller/commerce/privacy.ts";
 import { whiteLabel } from "./copy.ts";
 import { BOOKABLE, bookingUncertain, bookShipmentInput, bookShipment, orderBuyerCodFee } from "./fulfillment.ts";
@@ -98,6 +98,8 @@ export type OrderFulfilment = {
   reason: string | null;
   /** The courier of an order that can still get its first booking on the store's own account: the hand-over offered for a batch has to suit it. */
   handOverCourier: string | null;
+  /** A colleague's note stands on the order; its text is never part of a list. */
+  hasNote: boolean;
 };
 /** For the order list: which rows can be picked for a batch, and where each booking stands. */
 export async function orderFulfilment(scope: SellerScope, ids: number[]): Promise<Map<number, OrderFulfilment>> {
@@ -105,7 +107,7 @@ export async function orderFulfilment(scope: SellerScope, ids: number[]): Promis
   if (ids.length === 0) return new Map();
   const rows = await inStore(scope, ({ exec }) =>
     exec
-      .select({ id: order.id, status: order.status, hasPhysical: order.hasPhysical, kind: order.shippingAccountKind, courierCode: order.courierCode, waybill: order.trackingNumber, shipmentStatus: shipment.status, booked: shipment.trackingNumber, lastError: shipment.lastError })
+      .select({ id: order.id, status: order.status, hasPhysical: order.hasPhysical, kind: order.shippingAccountKind, courierCode: order.courierCode, waybill: order.trackingNumber, shipmentStatus: shipment.status, booked: shipment.trackingNumber, lastError: shipment.lastError, hasNote: HAS_NOTE })
       .from(order)
       .leftJoin(shipment, and(eq(shipment.storeId, order.storeId), eq(shipment.orderId, order.id)))
       .where(and(eq(order.storeId, scope.storeId), inArray(order.id, ids))),
@@ -119,6 +121,7 @@ export async function orderFulfilment(scope: SellerScope, ids: number[]): Promis
       selectable: r.hasPhysical && SLIP_STATUSES.includes(r.status), ownAccount: r.kind === "seller_owned", shipmentStatus: status, trackingNumber: r.waybill,
       reason: status && r.lastError && r.lastError !== REDACTED ? whiteLabel(r.lastError) : null,
       handOverCourier: r.hasPhysical && r.kind === "seller_owned" && BOOKABLE.includes(r.status) && !r.shipmentStatus ? r.courierCode : null,
+      hasNote: r.hasNote,
     }];
   }));
 }
@@ -137,6 +140,8 @@ export type PackingSlip = {
   trackingNumber: string | null;
   /** What the courier collects from the buyer; 0 when nothing is due at the door. */
   codAmountIdr: number;
+  /** A colleague's note stands on the order: said beside the slips, never on the paper. */
+  hasNote: boolean;
   /** `sku` is the variant's present one: an order keeps no copy of it. */
   items: { variantId: number; title: string; variantTitle: string; sku: string | null; quantity: number }[];
 };
@@ -180,7 +185,7 @@ export async function packingSlips(scope: SellerScope, raw: unknown): Promise<{ 
   const ids = orderIds.parse(raw);
   return inStore(scope, async ({ exec: tx }) => {
     const rows = await tx
-      .select({ o: order, codAmount: shipment.codAmount, redacted: orderRedaction.orderId })
+      .select({ o: order, codAmount: shipment.codAmount, redacted: orderRedaction.orderId, hasNote: HAS_NOTE })
       .from(order)
       .leftJoin(shipment, and(eq(shipment.storeId, order.storeId), eq(shipment.orderId, order.id)))
       .leftJoin(orderRedaction, and(eq(orderRedaction.storeId, order.storeId), eq(orderRedaction.orderId, order.id)))
@@ -213,7 +218,7 @@ export async function packingSlips(scope: SellerScope, raw: unknown): Promise<{ 
       const due = o.paymentMethod !== "cod" ? 0 : (row.codAmount ?? o.total + (o.shippingAccountKind === "seller_owned" ? await orderBuyerCodFee(tx, scope.storeId, orderId) : 0));
       slips.push({
         orderId, createdAt: o.createdAt, testOrder: o.testOrder, buyerName: o.buyerName, buyerPhone: o.buyerPhone, shippingAddress: o.shippingAddress,
-        destinationAreaLabel: o.destinationAreaLabel, courier: o.courier, weightKg: o.weightKg, trackingNumber: o.trackingNumber, codAmountIdr: due,
+        destinationAreaLabel: o.destinationAreaLabel, courier: o.courier, weightKg: o.weightKg, trackingNumber: o.trackingNumber, codAmountIdr: due, hasNote: row.hasNote,
         items: lines.filter((l) => l.orderId === orderId).map(({ orderId: _, ...item }) => item),
       });
     }

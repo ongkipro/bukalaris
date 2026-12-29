@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { and, eq, sql } from "drizzle-orm";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { issueSellerStepUp } from "../src/ledger/stepup.ts";
-import { addBankAccount, BANK_ACCOUNT_STEP_UP, confirmBankTransfer, rejectPaymentProof, removeBankAccount, uploadPaymentProof } from "../src/payments/bank-transfer.ts";
+import { addBankAccount, BANK_ACCOUNT_STEP_UP, confirmBankTransfer, expireBankTransferOrders, rejectPaymentProof, removeBankAccount, sellerBankTransferOrder, uploadPaymentProof } from "../src/payments/bank-transfer.ts";
 import { FakeProviderCheck, setProviderCheckTransport } from "../src/payments/provider-accounts.ts";
 import { fakeProviders } from "../src/payments/providers.ts";
 import { acceptInvitation, createInvitation, dbMailer, listInvitations, listOutbox, previewInvitation, resendInvitation, revokeInvitation } from "../src/platform/accounts.ts";
@@ -11,7 +11,7 @@ import { saveVoucher } from "../src/promotions/manage.ts";
 import { auditLog, discount, mailOutbox, membership, order, orderFinancials, orderStatusHistory, stockAdjustment, storeInvitation, variant } from "../src/schema.ts";
 import { buyerChats } from "../src/seller/commerce/buyer-contact.ts";
 import { addVariant, createProduct, updateProduct } from "../src/seller/commerce/catalog.ts";
-import { chatOrderChoices, placeChatOrder } from "../src/seller/commerce/chat-order.ts";
+import { chatOrderChoices, chatOrderFrom, placeChatOrder } from "../src/seller/commerce/chat-order.ts";
 import { placeOrder } from "../src/seller/commerce/checkout.ts";
 import { addAccessLink } from "../src/seller/commerce/digital.ts";
 import { saveVariantCosts } from "../src/seller/commerce/cost.ts";
@@ -122,6 +122,30 @@ describe("B3: stopping several orders with one reason", () => {
     expect(await transitionOrder(s.owner, proof, "cancel", { reason: "Pembeli minta batal" })).toBe("cancelled"); // looked at, one at a time, it still can be
   });
 
+  it("staff cannot cancel an unpaid order whose buyer sent a proof, alone or in a run, and are told who looks at it; the owner still can (ROLE-1)", async () => {
+    const s = await bankStore("t218-staf");
+    const staff = await staffOf(s);
+    const [open, proof, looked, paid] = [await transfer(s), await transfer(s), await transfer(s), await transfer(s)];
+    for (const id of [proof, looked]) await sendProof(s, id);
+    // The mail about the proof is the owner's and opens the order (FEAT-7).
+    const mail = (await platform.select().from(mailOutbox)).filter((m) => m.subject === `Bukti transfer untuk pesanan #${proof}`);
+    expect(mail).toHaveLength(1);
+    expect(mail[0]!.textBody).toMatch(new RegExp(`Buka pesanannya: https?://\\S+/seller/orders/${proof}$`));
+    await confirmBankTransfer(s.me, { orderId: paid, reason: "Dana masuk di mutasi" });
+    const before = await stockOf(s.variantId);
+    const reason = { reason: "Pembeli tidak bayar" };
+    await expect(transitionOrder(staff, proof, "cancel", reason)).rejects.toMatchObject({ code: "proof_waiting", message: "Pembeli sudah kirim bukti transfer. Pemilik toko yang mengeceknya." });
+    expect((await stopOrders(staff, { orderIds: [proof], step: "cancel", reason: "Pembeli tidak bayar" }))[0]).toMatchObject({ outcome: "refused", message: "Pembeli sudah kirim bukti transfer. Pemilik toko yang mengeceknya." });
+    expect([await statusOf(proof), await stockOf(s.variantId)]).toEqual(["awaiting_payment", before]);
+    // The page tells staff that a proof waits, and nothing else about it.
+    expect(await sellerBankTransferOrder(staff, proof)).toMatchObject({ proofs: null, proofWaiting: true });
+    expect(await sellerBankTransferOrder(staff, open)).toMatchObject({ proofs: null, proofWaiting: false });
+    // Without a proof that waits staff cancel as before, a paid order too.
+    for (const id of [open, paid]) expect(await transitionOrder(staff, id, "cancel", reason)).toBe("cancelled");
+    expect(await transitionOrder(s.me, looked, "cancel", reason)).toBe("cancelled");
+    expect(await sellerBankTransferOrder(s.me, looked)).toMatchObject({ proofWaiting: false });
+  });
+
   it("refuses a missing reason, another step, too many orders and a member who may not fulfil, before touching an order", async () => {
     const s = await makeStore("toko-a");
     const { orderId } = await placeOrder(db, await setCartLine(s.sf, undefined, { variantId: s.variantId, quantity: 1 }, "add"), buyer());
@@ -130,6 +154,31 @@ describe("B3: stopping several orders with one reason", () => {
       expect(await code(stopOrders(s.owner, bad)), JSON.stringify(bad)).toBe("ZodError");
     expect(await code(stopOrders({ ...s.owner, role: "viewer" as never }, ok))).toBe("forbidden");
     expect(await statusOf(orderId)).toBe("awaiting_confirmation");
+  });
+});
+
+describe("FEAT-2: money that came in after the deadline", () => {
+  it("is confirmed on a new order made from the cancelled one, which stays closed: stock is taken once and one payment counts", async () => {
+    const s = await bankStore("t218-telat");
+    const start = await stockOf(s.variantId);
+    const late = await transfer(s);
+    const taken = start - (await stockOf(s.variantId));
+    expect(taken).toBeGreaterThan(0);
+    await admin.execute(sql`alter table order_bank_transfer disable trigger user`);
+    await admin.execute(sql`update order_bank_transfer set created_at = now() - interval '2 days', expires_at = now() - interval '1 minute' where order_id = ${late}`);
+    await admin.execute(sql`alter table order_bank_transfer enable trigger user`);
+    expect(await expireBankTransferOrders(platform)).toBe(1);
+    expect([await statusOf(late), await stockOf(s.variantId)]).toEqual(["cancelled", start]);
+    // The closed order takes no money, whoever asks.
+    expect(await code(confirmBankTransfer(s.me, { orderId: late, reason: "Dana masuk di mutasi" }))).toBe("not_awaiting");
+    const from = (await chatOrderFrom(s.me, late))!;
+    expect(from.items).toEqual([{ variantId: s.variantId, quantity: taken }]);
+    const again = await transfer(s);
+    await confirmBankTransfer(s.me, { orderId: again, reason: "Dana masuk di mutasi" });
+    expect(await code(confirmBankTransfer(s.me, { orderId: again, reason: "Dana masuk di mutasi" }))).toBe("already_confirmed");
+    expect([await statusOf(late), await statusOf(again), await stockOf(s.variantId)]).toEqual(["cancelled", "placed", start - taken]);
+    const paid = await platform.select({ id: order.id, paidAt: order.paidAt }).from(order).where(eq(order.storeId, s.storeId));
+    expect(paid.filter((o) => o.paidAt).map((o) => o.id)).toEqual([again]);
   });
 });
 
@@ -147,6 +196,7 @@ describe("B4: reminding a buyer of a bank transfer", () => {
     expect(text).toContain(`Pesanan #${id} belum dibayar`);
     expect(text).toContain(`transfer Rp ${new Intl.NumberFormat("id-ID").format(f!.payableIdr + f!.buyerFeeIdr)} ke BCA 1234567890 a.n. Budi Pemilik sebelum`);
     expect(text).toContain("WIB");
+    expect(text.endsWith("Kalau sudah transfer, kirim buktinya sebelum batas waktu, supaya pesanan tidak batal otomatis.")).toBe(true);
     expect(text).not.toContain("9876543210987");
     expect(await one(s.owner, await transfer(s))).toContain("MANDIRI 9876543210987");
   });
