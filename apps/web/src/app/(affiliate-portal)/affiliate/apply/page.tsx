@@ -1,4 +1,5 @@
 import { affiliateNext, SELLER_PAYS_DISCLOSURE, withNext } from "@/lib/affiliate";
+import { surfaceOriginsFromEnv } from "@bukalaris/db/host";
 import Link from "next/link";
 import { ApplyForm } from "./apply-form";
 
@@ -28,7 +29,7 @@ export default async function AffiliateApplyPage({ searchParams }: PageProps<"/a
           </Link>
         </div>
       ) : (
-        <ApplyForm next={next} />
+        <ApplyForm next={next} termsHref={`${surfaceOriginsFromEnv(process.env).platformOrigin}/syarat-afiliasi`} />
       )}
     </>
   );
