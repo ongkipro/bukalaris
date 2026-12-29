@@ -14,7 +14,7 @@ export function VariantFields({
 }: {
   prefix?: string;
   productKind: "physical" | "digital";
-  d?: { title: string; sku: string | null; price: number; stock: number; trackStock: boolean; weightGrams: number | null; color?: string | null; size?: string | null };
+  d?: { title: string; sku: string | null; price: number; stock: number; trackStock: boolean; weightGrams: number | null; color?: string | null; size?: string | null; bulkMinQuantity: number | null; bulkPrice: number | null };
   /** 1 for a product on sale: it may not cost Rp0. A draft may. */
   minPrice?: 0 | 1;
   /** Also ask what the new variant costs the store; the owner only. */
@@ -95,6 +95,18 @@ export function VariantFields({
             </div>
           </>
         )}
+        <fieldset className="grid min-w-0 gap-4 border-t pt-4 sm:col-span-2 sm:grid-cols-2" aria-describedby={id("bulk-help")}>
+          <legend className="float-left text-sm font-medium sm:col-span-2">Harga grosir (opsional)</legend>
+          <div className="grid content-start gap-2">
+            <Label htmlFor={id("bulkMinQuantity")}>Mulai beli (pcs)</Label>
+            <Input id={id("bulkMinQuantity")} name={id("bulkMinQuantity")} type="number" inputMode="numeric" min={2} max={99} step={1} defaultValue={d?.bulkMinQuantity ?? undefined} className="tabular-nums" />
+          </div>
+          <div className="grid content-start gap-2">
+            <Label htmlFor={id("bulkPrice")}>Harga grosir per pcs (Rp)</Label>
+            <Input id={id("bulkPrice")} name={id("bulkPrice")} type="number" inputMode="numeric" min={1} step={1} defaultValue={d?.bulkPrice ?? undefined} className="tabular-nums" />
+          </div>
+          <p id={id("bulk-help")} className="text-xs text-muted-foreground sm:col-span-2">Berlaku kalau varian ini dibeli sejumlah itu dalam satu pesanan. Saat ada flash sale, pembeli dapat harga yang paling murah.</p>
+        </fieldset>
       </div>
   );
 }

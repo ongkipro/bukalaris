@@ -43,7 +43,7 @@ export async function exportSellerInvoices(scope: SellerScope, raw: unknown): Pr
       .where(and(eq(subscriptionInvoice.storeId, scope.storeId), gte(subscriptionInvoice.createdAt, jakartaMidnight(from)), lt(subscriptionInvoice.createdAt, end)))
       .orderBy(asc(subscriptionInvoice.createdAt), asc(subscriptionInvoice.number))
       .limit(MAX_ROWS + 1);
-    if (rows.length > MAX_ROWS) throw new DomainError("export_too_large", `Persempit rentang tanggal: maksimum ${MAX_ROWS} invoice per unduhan.`);
+    if (rows.length > MAX_ROWS) throw new DomainError("export_too_large", `Persempit rentang tanggal: maksimum ${MAX_ROWS} tagihan per unduhan.`);
     await tx.insert(auditLog).values({
       storeId: scope.storeId,
       actorUserId: scope.userId,

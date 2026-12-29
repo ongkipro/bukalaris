@@ -20,6 +20,7 @@ import {
 import { DomainError, requireCap, requireRead, type OperatorScope, type SellerScope, type StorefrontScope } from "../platform/scoped.ts";
 import { requirePlatformCap } from "../ops/capabilities.ts";
 import { inStore, withStore } from "../platform/tenant.ts";
+import { unitPriceAt } from "../seller/commerce/quantity-price.ts";
 export { SIGNAL_PROVIDERS, SIGNAL_STATUSES, type SignalProvider, type SignalStatus } from "../schema.ts";
 
 // Ad conversion signals (T-38, PR-20 "signal contract"). Per store × destination
@@ -61,9 +62,9 @@ const MAX_EVENT_AGE_S = 7 * 24 * 3600;
 
 export const TOKEN_KEY_ENV = "INTEGRATION_TOKEN_KEY";
 export function tokenKey(raw = process.env[TOKEN_KEY_ENV]): Buffer {
-  if (!raw) throw new DomainError("no_token_key", `${TOKEN_KEY_ENV} belum diatur di server.`);
+  if (!raw) throw new DomainError("no_token_key", "Pengaturan keamanan server belum siap. Hubungi tim Bukalaris.");
   const key = /^[0-9a-f]{64}$/i.test(raw) ? Buffer.from(raw, "hex") : Buffer.from(raw, "base64");
-  if (key.length !== 32) throw new DomainError("bad_token_key", `${TOKEN_KEY_ENV} harus 32 byte (base64 atau hex).`);
+  if (key.length !== 32) throw new DomainError("bad_token_key", "Pengaturan keamanan server belum siap. Hubungi tim Bukalaris.");
   return key;
 }
 const aad = (storeId: number, provider: string) => Buffer.from(`${storeId}:${provider}`);
@@ -74,7 +75,7 @@ function currentTokenKey(): ShippingKey {
   try {
     return integrationKeyring()[0]!;
   } catch {
-    throw new DomainError("no_token_key", "Kunci token integrasi (KEYRING_INTEGRATION_TOKENS) belum diatur dengan benar di server.");
+    throw new DomainError("no_token_key", "Pengaturan keamanan server belum siap. Hubungi tim Bukalaris.");
   }
 }
 
@@ -529,11 +530,11 @@ export async function collectFunnelEvent(scope: StorefrontScope, raw: unknown, r
     const input = funnelInput.parse(raw);
     const ids = [...new Set(input.items.map((i) => i.id))];
     const rows = await scope.exec
-      .select({ id: variant.catalogId, price: variant.price, variantId: variant.id })
+      .select({ id: variant.catalogId, price: variant.price, bulkMinQuantity: variant.bulkMinQuantity, bulkPrice: variant.bulkPrice, variantId: variant.id })
       .from(variant)
       .where(and(eq(variant.storeId, scope.storeId), inArray(variant.catalogId, ids)));
     const price = new Map(rows.map((r) => [r.id, r]));
-    const contents: SignalContent[] = input.items.filter((i) => price.has(i.id)).map((i) => ({ id: i.id, quantity: i.quantity, item_price: price.get(i.id)!.price }));
+    const contents: SignalContent[] = input.items.filter((i) => price.has(i.id)).map((i) => ({ id: i.id, quantity: i.quantity, item_price: unitPriceAt(price.get(i.id)!, i.quantity) }));
     if (contents.length === 0) return 0;
     const url = input.url && /^https?:\/\//.test(input.url) ? input.url : request.url;
     const payload: SignalPayload = {

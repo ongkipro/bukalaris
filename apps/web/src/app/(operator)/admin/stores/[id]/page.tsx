@@ -53,7 +53,7 @@ function InvitationState({ invitation: i }: { invitation: OwnerInvitation }) {
   const until = <time dateTime={i.expiresAt.toISOString()}>{tanggal(i.expiresAt)}</time>;
   if (i.state === "undelivered") return <span className="text-destructive">Undangan ke {i.email} {i.bounced ? "ditolak alamat tujuan" : "gagal dikirim"}.</span>;
   if (i.state === "expired") return <span className="text-destructive">Undangan ke {i.email} kedaluwarsa {until}.</span>;
-  return <>Undangan ke {i.email} menunggu sampai {until}.{!i.mailed && " Terkirimnya e-mail belum terkonfirmasi."}</>;
+  return <>Undangan ke {i.email} menunggu sampai {until}.{!i.mailed && " Terkirimnya email belum terkonfirmasi."}</>;
 }
 
 export default async function StoreDetailPage({ params, searchParams }: PageProps<"/admin/stores/[id]">) {

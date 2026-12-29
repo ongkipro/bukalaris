@@ -116,7 +116,7 @@ remain to be designed after reference inspection.
 Proposal for visual direction: Clean editorial/product sections, clear type
 hierarchy, generous but purposeful spacing, restrained borders and shadows,
 and product imagery as the main visual focus. Offer optional hero, text/media,
-product offer, gallery, benefits, evidence-backed testimonials, FAQ, and action
+product offer, gallery, benefits, evidence-backed testimonials, guarantee, and action
 sections alongside composable layout/content controls. Do not enforce a fixed
 section arrangement or template as the ceiling for LP design.
 LP-specific navigation is optional; the store theme's header/footer is not

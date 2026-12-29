@@ -5,7 +5,7 @@ import { cartCsrfToken } from "@/lib/auth-csrf";
 import { CsrfProvider } from "@/lib/auth-csrf-form";
 import type { Metadata } from "next";
 import { logoImage } from "@/lib/media";
-import { ShellFooter, ShellHeader } from "./_components/shell";
+import { ShellFooter, ShellHeader, ShellTabs } from "./_components/shell";
 import { storeAccentAttr, storeCart, storeIcon, storeShell } from "./_lib";
 
 /**
@@ -26,7 +26,7 @@ export async function generateMetadata({ params }: LayoutProps<"/s/[store]">): P
 }
 
 export default async function StoreLayout({ children, params }: LayoutProps<"/s/[store]">) {
-  const { scope, base, profile, menus } = await storeShell((await params).store);
+  const { scope, base, profile, collections, promo, menus } = await storeShell((await params).store);
   const cartCount = (await storeCart((await params).store)).lines.reduce((n, l) => n + l.quantity, 0);
   const shell = { storeName: scope.storeName, base, template: profile.template, description: profile.description, whatsapp: profile.whatsapp, contact: profile, menus, logo: profile.logo && logoImage(base, profile.logo) };
   return (
@@ -43,6 +43,7 @@ export default async function StoreLayout({ children, params }: LayoutProps<"/s/
         {profile.closedUntil && <PauseNotice until={profile.closedUntil} message={profile.closedMessage} className="sf-wrap grid gap-0.5 bg-muted py-3 text-sm" />}
         <main id="sf-main" tabIndex={-1} className="sf-wrap @container flex-1 py-6 outline-none">{children}</main>
         <ShellFooter {...shell} />
+        {profile.template === "etalase" && <ShellTabs base={base} menus={menus} categories={collections.length > 0} promo={promo} />}
       </div>
     </div>
     </CsrfProvider>

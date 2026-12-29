@@ -181,7 +181,7 @@ export default async function OpsPage({ searchParams }: PageProps<"/admin/ops">)
             )}
             {groups.length === 0 ? (
               narrowedJobs ? (
-                <EmptyState filtered title="Tidak ada job yang cocok dengan filter" action={<Link href="/admin/ops" className={buttonVariants({ variant: "outline" })}>Reset filter</Link>} />
+                <EmptyState filtered title="Tidak ada job yang cocok dengan filter" action={<Link href="/admin/ops" className={buttonVariants({ variant: "outline" })}>Hapus filter</Link>} />
               ) : (
                 <EmptyState kind="done" title="Tidak ada job gagal" />
               )
@@ -321,14 +321,14 @@ export default async function OpsPage({ searchParams }: PageProps<"/admin/ops">)
         )}
       </ConsoleSection>}
 
-      {canRead && <ConsoleSection id="mail" title="E-mail keluar, 24 jam terakhir">
+      {canRead && <ConsoleSection id="mail" title="Email keluar, 24 jam terakhir">
         {mail === null ? (
           <EmptyState kind="failed" />
         ) : mail.rows.length === 0 ? (
-          <Nothing>Belum ada e-mail yang dibuat.</Nothing>
+          <Nothing>Belum ada email yang dibuat.</Nothing>
         ) : (
           <Table cards data-testid="mail-health">
-            <caption className="sr-only">E-mail keluar dalam 24 jam terakhir menurut jenis dan hasilnya</caption>
+            <caption className="sr-only">Email keluar dalam 24 jam terakhir menurut jenis dan hasilnya</caption>
             <TableHeader>
               <TableRow>
                 <TableHead>Jenis</TableHead>

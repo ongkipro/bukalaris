@@ -54,6 +54,13 @@ describe("demo images on disk", () => {
       expect(sniffImage(banner), `${s.slug}/banner.webp`).toEqual({ mime: "image/webp", width: 1500, height: 500 });
       totalBytes += banner.byteLength;
 
+      for (const [name, width, height] of [["lp-hero", 1200, 900], ["lp-detail", 1200, 900], ["lp-video", 1280, 720]] as const) {
+        const bytes = await readFile(join(dir, `${name}.webp`));
+        expect(bytes.byteLength, `${s.slug}/${name}`).toBeLessThanOrEqual(MAX_FILE);
+        expect(sniffImage(bytes), `${s.slug}/${name}`).toEqual({ mime: "image/webp", width, height });
+        totalBytes += bytes.byteLength;
+      }
+
       const logo = await readFile(join(dir, "logo.webp"));
       expect(logo.byteLength, `${s.slug}/logo.webp`).toBeLessThanOrEqual(MAX_FILE);
       const logoInfo = sniffImage(logo);
@@ -74,8 +81,8 @@ describe("demo seed", () => {
     expect(first.skipped).toBe(false);
     const c = first.counts;
     const activeCount = stores.reduce((n, s) => n + s.products.filter((p) => !p.draft).length, 0);
-    // Each store: active products + 3 second angles + 1 promo hub banner.
-    const expectedMedia = activeCount + 4 * stores.length;
+    // Each store: active products + 3 second angles + 1 promo hub banner + 3 pictures of its landing page.
+    const expectedMedia = activeCount + 7 * stores.length;
     expect(c.stores).toBe(stores.length);
     expect(c.users).toBe(2 + 2 * stores.length); // the operator and the affiliate
     expect(c.products).toBe(stores.reduce((n, s) => n + s.products.length, 0));

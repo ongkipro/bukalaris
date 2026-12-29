@@ -6,6 +6,7 @@ import { cart, cartLine, product, productSlugAlias, variant } from "../schema.ts
 import { DomainError, type StorefrontScope } from "../platform/scoped.ts";
 import { inStore } from "../platform/tenant.ts";
 import { shownLandingPage, trafficSource } from "./traffic.ts";
+import { pricedLine } from "../seller/commerce/quantity-price.ts";
 
 // Public storefront reads and the server cart (SF-04, SF-06; the SF-01/SF-02 product grids page through
 // `listPublishedProductPage` in content.ts, D-51).
@@ -43,7 +44,7 @@ export async function getPublishedProduct(scope: StorefrontScope, segment: strin
     }
     if (!p) return null;
     const variants = await scope.exec
-      .select({ id: variant.id, catalogId: variant.catalogId, title: variant.title, price: variant.price, stock: variant.stock, trackStock: variant.trackStock, weightGrams: variant.weightGrams, color: variant.color, size: variant.size })
+      .select({ id: variant.id, catalogId: variant.catalogId, title: variant.title, price: variant.price, bulkMinQuantity: variant.bulkMinQuantity, bulkPrice: variant.bulkPrice, stock: variant.stock, trackStock: variant.trackStock, weightGrams: variant.weightGrams, color: variant.color, size: variant.size })
       .from(variant)
       .where(and(eq(variant.storeId, scope.storeId), eq(variant.productId, p.id), eq(variant.hidden, false)))
       .orderBy(asc(variant.id));
@@ -114,7 +115,7 @@ export async function getCart(scope: StorefrontScope, cartId: string | undefined
   return inStore(scope, async (scope) => {
     const id = await ownCart(scope, cartId);
     if (!id) return { id: null, lines: [], subtotal: 0 };
-    const lines = await scope.exec
+    const rows = await scope.exec
       .select({
         variantId: variant.id,
         productTitle: product.title,
@@ -124,6 +125,8 @@ export async function getCart(scope: StorefrontScope, cartId: string | undefined
         productCatalogId: product.catalogId,
         variantTitle: variant.title,
         price: variant.price,
+        bulkMinQuantity: variant.bulkMinQuantity,
+        bulkPrice: variant.bulkPrice,
         stock: variant.stock,
         trackStock: variant.trackStock,
         quantity: cartLine.quantity,
@@ -136,6 +139,7 @@ export async function getCart(scope: StorefrontScope, cartId: string | undefined
       .innerJoin(product, and(eq(product.storeId, variant.storeId), eq(product.id, variant.productId)))
       .where(and(eq(cartLine.storeId, scope.storeId), eq(cartLine.cartId, id)))
       .orderBy(asc(variant.id));
+    const lines = rows.map(pricedLine);
     return { id, lines, subtotal: lines.reduce((s, l) => s + l.price * l.quantity, 0) };
   });
 }

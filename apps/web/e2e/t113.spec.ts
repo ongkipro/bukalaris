@@ -95,6 +95,19 @@ test("bank transfer: the buyer pays the seller's own account and sends a private
   await expect(bp.getByTestId("bank-account")).toContainText(account);
   await expect(bp.getByTestId("bank-transfer-total")).toHaveText(total);
   await evidence(bp, info, "t113-confirmation-bank-transfer");
+  // T-214: once the window is over the account is gone, so nobody pays an order that is about to be cancelled. The append-only guard is off for this one write.
+  const windowEnds = (when: string) => node(`await admin.$client.begin(async (tx) => {
+    await tx.unsafe("set local session_replication_role = replica");
+    await tx.unsafe("update order_bank_transfer set expires_at = ${when} where order_id = ${orderId}");
+  }); return null;`);
+  windowEnds("created_at + interval '1 millisecond'");
+  await bp.reload();
+  await expect(bp.getByTestId("bank-transfer-expired")).toContainText("Jangan transfer lagi");
+  await expect(bp.getByRole("main")).not.toContainText(account);
+  await evidence(bp, info, "t214-confirmation-expired");
+  windowEnds("created_at + interval '1 day'");
+  await bp.reload();
+  await expect(bp.getByTestId("bank-account")).toContainText(account);
 
   // The signed order-status page: upload a proof; the order is still waiting for payment.
   await bp.getByTestId("order-status-link").click();

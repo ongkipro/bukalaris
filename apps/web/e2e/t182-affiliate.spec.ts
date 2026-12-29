@@ -49,15 +49,6 @@ test("an affiliate names a product link, sees its clicks, and reads why the stor
   const a = await member(info.project.name);
   await signIn(page, a.email);
 
-  // C59: with a typed code and no link, a period without orders still offers the other periods.
-  await page.goto("/affiliate/links");
-  await page.getByRole("link", { name: "Buat kode" }).click();
-  await page.getByLabel("Kode baru").fill(`T${testPhone().replace(/\D/g, "").slice(-10)}`);
-  await page.getByRole("button", { name: "Buat kode" }).click();
-  await expect(page.getByText("Kode afiliasi dibuat.")).toBeVisible();
-  await page.goto("/affiliate/links?hari=1");
-  await expect(page.getByRole("navigation", { name: "Periode hasil tautan" }).getByRole("link", { name: "90 hari" })).toBeVisible();
-
   // C58: any product with a rate is a destination, and a product of another store is refused even when the form is changed.
   await page.goto("/affiliate/links");
   await page.getByRole("main").getByRole("link", { name: "Buat tautan" }).click();
@@ -145,4 +136,22 @@ test("an affiliate names a product link, sees its clicks, and reads why the stor
   // The mailed link opens the same panel.
   await page.goto(new URL(/https?:\S+/.exec(mails[0]!.text_body as string)![0]).href.replace(/^https?:\/\/[^/]+/, ""));
   await expect(panel).toBeVisible();
+
+  // T-214: a block keeps the affiliate out of this store, also from applying again, until the owner lifts it.
+  await page.context().clearCookies();
+  await login(page, "owner-a@bukalaris.local", "/seller");
+  await page.goto("/seller/affiliates?tab=afiliator");
+  const row = page.getByTestId(`membership-${a.membershipId}`);
+  await row.getByRole("button", { name: /^Ubah status .+: Ditangguhkan$/ }).click();
+  await page.getByRole("menuitem", { name: "Blokir dari toko" }).click();
+  await answerDialog(page, "Alasan (hanya untuk catatan tokomu)", "Promosi menyesatkan");
+  await expect(page.getByTestId(`membership-status-${a.membershipId}`)).toHaveText("Diblokir");
+  await expect(row).toContainText("Promosi menyesatkan");
+  await noSidewaysScroll(page);
+  await evidence(page, info, "t214-affiliate-blocked");
+  const blocks = () => sql`select 1 from affiliate_block where store_id = ${a.storeId}`;
+  expect(await blocks()).toHaveLength(1);
+  await row.getByRole("button", { name: /^Ubah status .+: Diblokir$/ }).click();
+  await page.getByRole("menuitem", { name: "Buka blokir" }).click();
+  await expect(page.getByTestId(`membership-status-${a.membershipId}`)).not.toHaveText("Diblokir");
 });

@@ -101,7 +101,10 @@ test("a recruiting link leads a new visitor to an application with the store cho
   await expect(page.getByTestId("join-status")).toHaveText("Menunggu persetujuan");
   // The same link again (back button, bookmark): that store is taken, and no other store is chosen in its place.
   await page.goto("/affiliate?panel=ajukan&toko=toko-a");
-  await expect(page.getByLabel("Pilih toko yang membuka program")).toHaveValue("");
+  // Without any store left the form gives way to a note (T-214); another spec may have opened one.
+  const choice = page.getByLabel("Pilih toko yang membuka program");
+  await expect(choice.or(page.getByText("Belum ada toko baru di daftar"))).toBeVisible();
+  if (await choice.count()) await expect(choice).toHaveValue("");
 
   // A page of the portal opened while signed out comes back after sign-in, with its filter.
   await page.context().clearCookies();

@@ -128,7 +128,7 @@ Phase naming: "Phase 1" in this section is the seller-commerce foundation. "Phas
 - Acceptance: Cross-tenant reads and writes are denied server-side; a product
   cannot become sellable without required price, status, and inventory policy.
 - Constraints: DATA-1, TEN-1, IAM-2, SEC-2, UX-2.
-- Evidence: Implemented on `main`: products, variants, media, inventory, collections, CMS pages, settings and themes, members and catalog audit (T-21, T-24, T-25, T-28, T-31, T-17/T-22); cross-tenant denial is proven by `test/tenant-isolation.test.ts` and `test/rls.test.ts` (T-27). Menus (SC-09) and domains (SC-18) are not built. The owner accepted the requirement on 2026-10-28 (D-21); that acceptance does not make the unbuilt parts implemented.
+- Evidence: Implemented on `main`: products, variants, media, inventory, collections, CMS pages, settings and themes, members and catalog audit (T-21, T-24, T-25, T-28, T-31, T-17/T-22); cross-tenant denial is proven by `test/tenant-isolation.test.ts` and `test/rls.test.ts` (T-27). Menus (SC-09, T-170) and domains (SC-18, T-15) are built; seller domains stay off until `CUSTOM_DOMAIN_PROVIDER` is set. The owner accepted the requirement on 2026-10-28 (D-21); that acceptance does not make the unbuilt parts implemented.
 
 ### PR-3 — Tenant storefront
 - Decision (D-28, 2026-11-14, ADR-0014): the native storefront host is `<store-slug>.bukalaris.id`; platform surfaces stay on `bukalaris.com`; platform labels are reserved on the store domain as well. Cart, checkout, confirmation and order status are served on the store host. Implemented locally on `main` (T-102, T-103; DNS/TLS not provisioned).
@@ -139,7 +139,7 @@ Phase naming: "Phase 1" in this section is the seller-commerce foundation. "Phas
 - Acceptance: Unknown, disabled, and mismatched hosts fail safely; a request
   cannot render another store's data.
 - Constraints: DOM-1, TEN-2, SEC-3, UX-3, DATA-1, TD-2.
-- Evidence: Implemented locally on `main` for `<slug>.<STORE_ROOT_DOMAIN>` host resolution, reserved platform-label enforcement on both roots and store-host checkout/order status with database row security (T-2, T-27, T-70, T-102, T-103; `test/tenant-isolation.test.ts`, `test/host.test.ts`, `e2e/content.spec.ts`, `e2e/host-mode-two-root.spec.ts`). Known gaps: custom domains (T-15) and live DNS/TLS provisioning. Status stays Proposed until the owner accepts the evidence.
+- Evidence: Implemented locally on `main` for `<slug>.<STORE_ROOT_DOMAIN>` host resolution, reserved platform-label enforcement on both roots and store-host checkout/order status with database row security (T-2, T-27, T-70, T-102, T-103; `test/tenant-isolation.test.ts`, `test/host.test.ts`, `e2e/content.spec.ts`, `e2e/host-mode-two-root.spec.ts`). Custom domains are built (T-15, `e2e/t15-domains.spec.ts`). Known gap: live DNS and TLS. Status stays Proposed until the owner accepts the evidence.
 
 ### PR-4 — Single-store checkout
 - Decision (D-27, D-30, 2026-11-14): checkout runs on the store host (ADR-0014). Delivery and payment eligibility come from one server function that applies the seller's courier, COD, province and payment-channel filters and is called again at submit (ADR-0013 section 4). Shipping is computed from physical lines only; an order without a physical line has no address, courier or shipping fee; any digital line makes the order prepaid and requires an e-mail (ADR-0016). Implemented locally on `main` (T-103, T-105, T-106, T-111, T-113).
@@ -303,7 +303,7 @@ Phase naming: "Phase 1" in this section is the seller-commerce foundation. "Phas
   tenant. Domain changes preserve product/LP identity and content. The default
   store subdomain remains available under the primary-domain redirect policy.
 - Constraints: DOM-1, DOM-2, DOM-3, UX-11, TEN-2, SEC-3.
-- Evidence: Requirement only; no DNS change or provisioning executed.
+- Evidence: Built locally (T-15, `e2e/t15-domains.spec.ts`); no DNS change executed and no live hostname proven.
 - Change history: 2026-09-18 — confirmed custom domains as supported seller scope.
 
 ### PR-14 — Headless foundation and initial delivery scope
@@ -619,7 +619,7 @@ docs and a test-event code before claiming it works.
 
 | ID | Decision | Owner | Gate |
 |---|---|---|---|
-| Q-12 | Decided 2026-10-27 and amended 2026-11-14 (D-27, D-31): one all-feature plan (Rp175.000/store/month DPP then, Rp125.000 since T-197, 2026-12-25) paid via the platform AutoLaris account is Bukalaris's sole revenue stream (T-50 implemented locally). Earlier shipping-margin, payment-fee-margin, cashback-share and affiliate-fee ideas are superseded by D-27/D-29/D-31 | Product + finance owner | PR-18/BILL-7; first-month promo OPEN; live AutoLaris billing gated on T-49 evidence |
+| Q-12 | Decided 2026-10-27 and amended 2026-11-14 (D-27, D-31): one all-feature plan (Rp175.000/store/month DPP then, Rp125.000 since T-197, 2026-12-25) paid by bank transfer while the gateway is on hold (D-79, T-195; the platform AutoLaris account before) is Bukalaris's sole revenue stream (T-50 implemented locally). Earlier shipping-margin, payment-fee-margin, cashback-share and affiliate-fee ideas are superseded by D-27/D-29/D-31 | Product + finance owner | PR-18/BILL-7; first-month promo OPEN; live AutoLaris billing gated on T-49 evidence |
 | Q-13 | Decided: COD sellers across Indonesia; store-scoped COD controls are P0 | Product owner | PR-19; provider coverage and live COD gates remain |
 | Q-14 | Whether COD risk signals may be shared across stores, and on which legal basis | Privacy + product owner | Before cross-store PR-19 features |
 | Q-15 | TokoΦ/AdsBookCMS direction and PR-20 event definitions accepted; provider receipts and consent/legal review remain open | Integration + privacy owner | T-38 simulation does not establish live event acceptance |
@@ -688,7 +688,7 @@ implementation. The PR-18 deferral recorded then is superseded by the
 - Acceptance: Flash-sale prices override variant prices server-side only while `now` is within `[starts_at, ends_at]` and `stock_cap` is available without mutating base variant prices; checkout enforces voucher dates, minimum purchase, usage limits, and per-store isolation atomically; `order_financials` records `goods_discount` and `shipping_discount` separately so seller proceeds and platform shipping margin remain exact.
 - Constraints: PR-2, PR-4, BILL-4, DATA-2, DATA-8, TEN-1, NFR-2, UX-16.
 - Evidence: Implemented locally on `main` by T-46 (`test/t46-promotions.test.ts`, `test/t46-allocation.test.ts`, `e2e/t46.spec.ts`). Nothing is deployed.
-- Change history: 2026-10-26 — specified unified promo system and checkout discount split.
+- Change history: 2026-10-26 — specified unified promo system and checkout discount split. 2026-12-29 — quantity price per variant (T-213, D-112) and the flash price on landing pages (T-212).
 
 ### Owner decisions — 2026-10-27 (Paduka Ongki)
 

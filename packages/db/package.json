@@ -6,6 +6,7 @@
   "exports": {
     ".": "./src/index.ts",
     "./schema": "./src/schema.ts",
+    "./quantity-price": "./src/seller/commerce/quantity-price.ts",
     "./host": "./src/platform/host.ts",
     "./custom-host": "./src/platform/custom-host.ts"
   },

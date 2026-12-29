@@ -213,5 +213,5 @@ test("a staff member can read the shipping account but not manage the pickup", a
   await login(page, "staff-a@bukalaris.local");
   await page.goto("/seller/shipping");
   await expect(page.getByTestId("shipping-account")).toBeVisible();
-  await expect(page.getByLabel("Alamat lengkap pickup")).toHaveCount(0);
+  await expect(page.getByLabel("Alamat jemput lengkap")).toHaveCount(0);
 });

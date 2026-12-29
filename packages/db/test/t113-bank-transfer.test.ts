@@ -192,7 +192,7 @@ describe("T-113 proof of transfer and the paid rule (decisions 37 to 39)", () =>
     expect(await code(confirmBankTransfer(s.me, { orderId, reason: "konfirmasi kedua" }))).toBe("already_confirmed");
     expect(await admin.select().from(bankTransferConfirmation).where(eq(bankTransferConfirmation.orderId, orderId))).toHaveLength(1);
     expect(await pgCode(admin.execute(sql`update bank_transfer_confirmation set reason = 'diubah sekali' where order_id = ${orderId}`))).toBe("42501");
-    expect((await buyerBankTransfer(db, ref(s, orderId)))!).toMatchObject({ confirmed: true, canUpload: false });
+    expect((await buyerBankTransfer(db, ref(s, orderId)))!).toMatchObject({ confirmed: true, canUpload: false, expired: false });
   });
 
   it("a non-image, an oversized file, more than three files, a second upload while one waits and a burst over RL-PROOF-UPLOAD are refused and store nothing; a rejected proof allows a new upload", async () => {
@@ -209,7 +209,7 @@ describe("T-113 proof of transfer and the paid rule (decisions 37 to 39)", () =>
     await rejectPaymentProof(s.me, { orderId, proofId: first, reason: "nominal tidak sesuai mutasi" });
     const view = (await buyerBankTransfer(db, ref(s, orderId)))!;
     expect(view.proofs[0]).toMatchObject({ status: "rejected", rejectReason: "nominal tidak sesuai mutasi" });
-    expect(view.canUpload).toBe(true);
+    expect(view).toMatchObject({ canUpload: true, expired: false });
     await uploadPaymentProof(db, ref(s, orderId), [PNG], write);
     expect((await orderOf(orderId)).status).toBe("awaiting_payment");
     // RL-PROOF-UPLOAD per order: the attempts above already count; the window refuses once the limit is passed.
@@ -287,7 +287,7 @@ describe("T-113 review fixes (independent review 2026-11-23)", () => {
     await withoutGuard("order_bank_transfer", "order_bank_transfer_append_only", () => admin.execute(sql`update order_bank_transfer set expires_at = created_at + interval '1 second' where order_id = ${late}`));
     await new Promise((r) => setTimeout(r, 1100));
     expect(await code(uploadPaymentProof(db, ref(s, late), [PNG], write))).toBe("window_closed");
-    expect((await buyerBankTransfer(db, ref(s, late)))!.canUpload).toBe(false);
+    expect((await buyerBankTransfer(db, ref(s, late)))!).toMatchObject({ canUpload: false, expired: true });
     const paid = await submit(s);
     const { id: proofId } = await uploadPaymentProof(db, ref(s, paid), [PNG], write);
     await confirmBankTransfer(s.me, { orderId: paid, reason: "dana masuk tanpa memilih bukti" });

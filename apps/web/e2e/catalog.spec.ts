@@ -152,7 +152,7 @@ test("catalog ids are shown and copyable, slug renames redirect without chains, 
   await page.getByLabel("Harga (Rp)").fill("1000");
   await page.getByLabel("Berat (gram)").fill("500");
   await page.getByRole("button", { name: "Simpan produk" }).click();
-  await expect(page.getByRole("alert").filter({ hasText: "Slug sudah dipakai" })).toBeVisible();
+  await expect(page.getByRole("alert").filter({ hasText: "Alamat link sudah dipakai" })).toBeVisible();
 
   // --- Price change → history panel row with before/after, actor and time.
   await page.goto(editor);

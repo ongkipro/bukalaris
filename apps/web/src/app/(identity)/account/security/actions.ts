@@ -26,7 +26,7 @@ async function secondFactor(kind: "regenerate" | "disable", f: FormData): Promis
   const surface = authForHost(h.get("host"));
   if (!surface || !user.twoFactorEnabled) return "Verifikasi dua langkah belum aktif.";
   if (kind === "disable" && (await isStaffIdentity(user.id)))
-    return "Akun staf Owner console tidak dapat menonaktifkan verifikasi dua langkah. Minta reset MFA lewat pengelola staf.";
+    return "Akun staf Owner console tidak dapat menonaktifkan verifikasi dua langkah. Minta atur ulang verifikasi dua langkah lewat pengelola staf.";
   const password = String(f.get("password") ?? "");
   const code = String(f.get("code") ?? "").replace(/\s/g, "");
   if (!password || !code) return "Isi kata sandi dan kode verifikasi.";

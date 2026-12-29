@@ -93,7 +93,7 @@ export function SecurityEnrol({ email, next }: { email: string; next: string }) 
           <CopyButton value={secret} label="kunci rahasia" />
         </div>
         <details className="text-xs text-muted-foreground">
-          <summary className="cursor-pointer py-1">Tautan otpauth untuk aplikasi yang mendukung tempel</summary>
+          <summary className="cursor-pointer py-1">Tautan pengaturan untuk aplikasi autentikator</summary>
           <p className="mt-1 break-all font-mono" data-testid="totp-uri">{enrolment.totpURI}</p>
         </details>
         {error && (
@@ -109,7 +109,7 @@ export function SecurityEnrol({ email, next }: { email: string; next: string }) 
 
   return (
     <form method="post" onSubmit={start} className="grid gap-4">
-      <p className="text-sm">Aktifkan verifikasi dua langkah (TOTP). Konfirmasi kata sandimu untuk mulai.</p>
+      <p className="text-sm">Aktifkan verifikasi dua langkah. Konfirmasi kata sandimu untuk mulai.</p>
       {error && (
         <NoticeMessage tone="error" id="pw-error">{error}</NoticeMessage>
       )}

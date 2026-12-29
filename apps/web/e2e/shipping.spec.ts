@@ -31,24 +31,24 @@ test("owner searches an area, picks it, saves the pickup address; staff can only
   await page.goto("/seller/shipping");
   await expect(page.getByRole("heading", { name: "Pengiriman" })).toBeVisible();
   // The seeded store has no pickup area until the first project of this run sets one; once set, the change form starts folded.
-  const changePickup = page.getByText("Ubah alamat pickup");
+  const changePickup = page.getByText("Ubah alamat jemput");
   if (await changePickup.isVisible()) await changePickup.click();
   if (await page.getByTestId("pickup-area").getByText("Belum diatur").isVisible()) {
-    await expect(page.getByLabel("Alamat lengkap pickup")).toBeDisabled();
+    await expect(page.getByLabel("Alamat jemput lengkap")).toBeDisabled();
   }
 
   await page.getByLabel(/Cari area/).fill("bandung");
   await page.getByRole("button", { name: "Cari", exact: true }).click();
   const results = page.getByRole("list", { name: "Hasil pencarian area" }).getByRole("listitem");
-  await expect(results).toHaveCount(2);
+  await expect(results).toHaveCount(4);
   await evidence(page, info, "42-seller-shipping-search");
 
   await page.getByRole("button", { name: /^Pilih Braga/ }).click();
   await expect(page.getByRole("status")).toHaveText("Tersimpan.");
   await expect(page.getByTestId("pickup-area")).toContainText("Braga, Sumur Bandung, Bandung, Jawa Barat 40111");
 
-  if (await changePickup.isVisible() && !(await page.getByLabel("Alamat lengkap pickup").isVisible())) await changePickup.click();
-  await page.getByLabel("Alamat lengkap pickup").fill(`Jl. Braga No. 10, samping toko roti (${info.project.name})`);
+  if (await changePickup.isVisible() && !(await page.getByLabel("Alamat jemput lengkap").isVisible())) await changePickup.click();
+  await page.getByLabel("Alamat jemput lengkap").fill(`Jl. Braga No. 10, samping toko roti (${info.project.name})`);
   await page.getByRole("button", { name: "Simpan alamat" }).click();
   await expect(page.getByRole("status")).toHaveText("Tersimpan.");
   await expect(page.getByTestId("pickup-area")).toContainText(`Jl. Braga No. 10, samping toko roti (${info.project.name})`);
@@ -60,7 +60,7 @@ test("owner searches an area, picks it, saves the pickup address; staff can only
   await page.goto("/seller/shipping");
   await expect(page.getByTestId("pickup-area")).toContainText("Braga, Sumur Bandung");
   await expect(page.getByRole("button", { name: "Cari", exact: true })).toHaveCount(0);
-  await expect(page.getByLabel("Alamat lengkap pickup")).toHaveCount(0);
+  await expect(page.getByLabel("Alamat jemput lengkap")).toHaveCount(0);
 
   // Another store's owner does not see store A's pickup area (TEN-1, browser path).
   await page.context().clearCookies();

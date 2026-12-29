@@ -86,7 +86,7 @@ test("the owner's accent and logo restyle the storefront; checkout shows the log
   expect(box.width, "and never wider than 240 px").toBeLessThanOrEqual(240);
   await page.keyboard.press("Tab");
   await page.keyboard.press("Tab");
-  const menuButton = page.getByRole("button", { name: "Buka menu" });
+  const menuButton = page.locator("header").getByRole("button", { name: "Buka menu" }); // on a phone page with the bottom bar it stands there (D-114)
   if (await menuButton.isVisible()) {
     // On a phone, in a store with a menu, its button stands before the logo.
     await expect(menuButton).toBeFocused();

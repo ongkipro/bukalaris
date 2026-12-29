@@ -13,7 +13,7 @@ const COMPANY_LINKS = [
   { href: "/kontak", label: "Kontak" },
 ] as const;
 
-export function SiteFooter({ loginUrl }: { loginUrl: string }) {
+export function SiteFooter({ loginUrl, affiliateUrl }: { loginUrl: string; affiliateUrl: string }) {
   return (
     <footer className="mt-auto border-t border-border bg-white py-10 sm:py-12">
       <div className="mx-auto grid w-full max-w-6xl gap-8 px-4 sm:px-8 md:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)_minmax(0,1fr)]">
@@ -49,6 +49,12 @@ export function SiteFooter({ loginUrl }: { loginUrl: string }) {
             className="inline-flex min-h-9 w-fit items-center text-sm text-foreground transition-colors hover:text-primary"
           >
             Masuk penjual
+          </a>
+          <a
+            href={affiliateUrl}
+            className="inline-flex min-h-9 w-fit items-center text-sm text-foreground transition-colors hover:text-primary"
+          >
+            Masuk afiliator
           </a>
         </nav>
 

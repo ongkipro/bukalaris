@@ -31,6 +31,7 @@ import { angka, rupiah, tanggal } from "@/lib/format";
 import {
   affiliateSettings,
   can,
+  listBlocks,
   listMemberships,
   listOffers,
   listProducts,
@@ -45,11 +46,13 @@ import Link from "next/link";
 import { Disclosure } from "@/components/disclosure";
 import {
   acceptAffiliateTermsAction,
+  blockAffiliateAction,
   decideMembershipAction,
   optInOfferAction,
   saveAffiliatePolicyAction,
   setOfferRateAction,
   setOfferStatusAction,
+  unblockAffiliateAction,
 } from "./actions";
 
 export const metadata = { title: "Afiliasi — Bukalaris" };
@@ -63,6 +66,8 @@ const SAVED_LABEL: Record<string, string> = {
   member_active: "Keanggotaan afiliator diaktifkan.",
   member_rejected: "Pengajuan afiliator ditolak.",
   member_suspended: "Keanggotaan afiliator ditangguhkan.",
+  member_blocked: "Afiliator diblokir dari tokomu.",
+  member_unblocked: "Blokir dibuka.",
 };
 
 type Tab = "program" | "afiliator" | "tagihan";
@@ -71,17 +76,17 @@ const parseTab = (raw: string | string[] | undefined): Tab =>
 
 const MEMBER_ORDER: Record<string, number> = { pending: 0, active: 1, suspended: 2, rejected: 3 };
 
-/** The badge of one member; for an active or suspended one it is the menu that changes it (D-92). An application is answered with its two buttons. */
-function MemberStatus({ m, write }: { m: Awaited<ReturnType<typeof listMemberships>>[number]; write: boolean }) {
-  const label = membershipStatusLabel[m.status] ?? m.status;
-  const badge = <StatusBadge label={label} tone={membershipStatusTone[m.status] ?? "outline"} data-testid={`membership-status-${m.membershipId}`} />;
-  if (!write || (m.status !== "active" && m.status !== "suspended")) return badge;
+/** The badge of one member; for the owner it is the menu that changes it (D-92). An application is answered with its two buttons; blocking is here for every status. */
+function MemberStatus({ m, write, blocked }: { m: Awaited<ReturnType<typeof listMemberships>>[number]; write: boolean; blocked: boolean }) {
+  const label = blocked ? "Diblokir" : (membershipStatusLabel[m.status] ?? m.status);
+  const badge = <StatusBadge label={label} tone={blocked ? "destructive" : (membershipStatusTone[m.status] ?? "outline")} data-testid={`membership-status-${m.membershipId}`} />;
+  if (!write) return badge;
   return (
     <RowMenu
       label={`Ubah status ${m.displayName}: ${label}`}
       status={badge}
-      items={[
-        m.status === "suspended"
+      items={blocked ? [{ label: "Buka blokir", icon: <UserCheckIcon />, action: unblockAffiliateAction.bind(null, m.affiliateId) }] : [
+        ...(m.status !== "active" && m.status !== "suspended" ? [] : [m.status === "suspended"
           ? { label: "Aktifkan kembali", icon: <UserCheckIcon />, action: decideMembershipAction.bind(null, m.membershipId, "active") }
           : {
               label: "Tangguhkan",
@@ -93,7 +98,18 @@ function MemberStatus({ m, write }: { m: Awaited<ReturnType<typeof listMembershi
                 message: "Komisi dari pesanan baru berhenti; yang sudah tercatat tetap harus dibayar.",
                 ask: { name: "reason", label: "Alasan penangguhan (dibaca afiliator)", placeholder: "Alasan singkat", minLength: 1, maxLength: 300 },
               },
-            },
+            }]),
+        {
+          label: "Blokir dari toko",
+          icon: <BanIcon />,
+          danger: true,
+          action: blockAffiliateAction.bind(null, m.affiliateId),
+          confirm: {
+            title: `Blokir ${m.displayName} dari tokomu?`,
+            message: "Tautan dan kodenya berhenti di tokomu dan ia tidak bisa mengajukan lagi. Komisi yang sudah tercatat tetap harus dibayar.",
+            ask: { name: "reason", label: "Alasan (hanya untuk catatan tokomu)", placeholder: "Alasan singkat", minLength: 1, maxLength: 300 },
+          },
+        },
       ]}
     />
   );
@@ -129,14 +145,16 @@ async function programme(scope: SellerScope, settings: Awaited<ReturnType<typeof
   const canMembers = can(scope, "affiliate.blocks.manage");
   const canPay = can(scope, "affiliate.payments.manage");
 
-  const [terms, freeze, offers, products, rawMemberships, statement] = await Promise.all([
+  const [terms, freeze, offers, products, rawMemberships, statement, blocks] = await Promise.all([
     sellerAffiliateTermsStatus(scope),
     sellerAffiliateFreezeStatus(scope),
     listOffers(scope),
     listProducts(scope),
     listMemberships(scope),
     sellerAffiliateStatement(scope),
+    listBlocks(scope),
   ]);
+  const blocked = new Map(blocks.map((b) => [b.affiliateId, b]));
 
   const memberships = [...rawMemberships].sort((a, b) => (MEMBER_ORDER[a.status] ?? 9) - (MEMBER_ORDER[b.status] ?? 9) || a.membershipId - b.membershipId);
   const members = pageOf(memberships, parsePage(rawPage));
@@ -403,7 +421,7 @@ async function programme(scope: SellerScope, settings: Awaited<ReturnType<typeof
                 <li key={m.membershipId} className="grid gap-3 py-4 text-sm first:pt-0 last:pb-0" data-testid={`membership-${m.membershipId}`}>
                   <div className="flex min-w-0 flex-wrap items-center gap-2">
                     <Link href={`/seller/affiliates/${m.affiliateId}`} className="inline-flex min-h-6 min-w-0 items-center font-semibold underline-offset-4 [overflow-wrap:anywhere] hover:underline max-sm:min-h-11">{m.displayName}</Link>
-                    <MemberStatus m={m} write={canMembers} />
+                    <MemberStatus m={m} write={canMembers} blocked={blocked.has(m.affiliateId)} />
                   </div>
                   <Facts
                     columns={2}
@@ -412,9 +430,10 @@ async function programme(scope: SellerScope, settings: Awaited<ReturnType<typeof
                       m.applicationNote ? ["Catatan pengajuan", m.applicationNote] : null,
                       ["Diajukan", `${tanggal(m.appliedAt)}${m.reviewedAt ? ` · ditinjau ${tanggal(m.reviewedAt)}` : ""}`],
                       m.statusReason ? ["Alasan status", m.statusReason] : null,
+                      blocked.has(m.affiliateId) && ["Alasan blokir", `${blocked.get(m.affiliateId)!.reason} (${tanggal(blocked.get(m.affiliateId)!.blockedAt)})`],
                     ]}
                   />
-                  {canMembers && m.status === "pending" && (
+                  {canMembers && m.status === "pending" && !blocked.has(m.affiliateId) && (
                     <div className="flex flex-wrap items-center gap-2">
                       <form action={decideMembershipAction.bind(null, m.membershipId, "active")} aria-label={`Setujui ${m.displayName}`}>
                         <CsrfField />
@@ -428,7 +447,7 @@ async function programme(scope: SellerScope, settings: Awaited<ReturnType<typeof
                         label="Tolak"
                         icon={<BanIcon />}
                         title={`Tolak pengajuan ${m.displayName}?`}
-                        message="Afiliator bisa mengajukan ulang nanti."
+                        message="Afiliator bisa mengajukan ulang nanti. Supaya tidak bisa, pakai Blokir di menu statusnya."
                         ask={{ name: "reason", label: "Alasan penolakan (dibaca afiliator)", placeholder: "Alasan singkat", minLength: 1, maxLength: 300 }}
                       />
                     </div>

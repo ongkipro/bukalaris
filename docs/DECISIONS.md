@@ -1486,7 +1486,7 @@ The owner asked to have the recommended configuration checked, completed and bui
 
 ## D-79 — The payment gateway is on hold: launch with COD and bank transfer (2026-12-23, owner; pauses the AutoLaris parts of D-31 and ADR-0013)
 
-The owner decided that AutoLaris cannot be used yet and that the gateway waits. The next one is not chosen.
+The owner decided that AutoLaris cannot be used yet and that the gateway waits. The next one is not chosen. The owner confirmed on 2026-12-28 that the launch uses bank transfer, with no new date for the gateway.
 
 1. **One setting names the gateway:** `PAYMENT_GATEWAY`. Absent or `none` means no gateway. `autolaris` keeps the paused integration working for its tests. Any other name stops the start, because no adapter exists.
 2. **Without a gateway nothing mentions one.** Checkout, order status, Seller Admin, the setup checklist and the Owner console neither offer nor ask for QRIS, virtual accounts or AutoLaris. The callback route answers 404, the gateway jobs do nothing, and production needs none of its settings.
@@ -1824,3 +1824,58 @@ Revisit when: an accountant answers `docs/legal/README.md` section 5, or there a
 9. **A store closed for a holiday is out of stock** in both product feeds and in the product page's structured data until it opens again (T-209; the owner asked for it on 2026-12-26). Stock itself does not change.
 
 10. **Time already paid for, and the grace, are not given back after a suspension** (the owner, 2026-12-26). The owner decides any exception case by case; nothing is built for it.
+
+## D-111 — A landing page may show a YouTube video, loaded only after a tap (2026-12-29, T-212)
+
+1. The only new outside address of the content security policy is `https://www.youtube-nocookie.com`, for frames. No script of YouTube runs on our pages.
+2. Nothing is requested from Google before the buyer taps the video; without JavaScript it is a plain link. The privacy page names YouTube for this case.
+3. The seller pastes a link; only the video id is stored. Any other address is refused, so the block cannot frame another site.
+4. Uploading video files is not offered: storage and bandwidth would grow with the ads of one store.
+
+## D-112 — Quantity price: one step per variant, and the lowest price wins (2026-12-29, T-213)
+
+The owner asked to complete validated gaps from research. This rule was chosen while building; the owner confirmed it on 2026-12-29.
+
+1. A variant may have one step: from N pieces (2 to 99) every piece costs the lower price. It counts the pieces of that variant in one cart line, not a mix of variants.
+2. It never stacks with a flash sale: the buyer pays the lower of the two. A voucher works on what remains.
+3. The server decides the price from the quantity, at checkout as in the cart. A step that is not lower than the normal price is ignored, for example after the normal price was cut.
+4. Correcting an order to another variant compares the price at the ordered quantity, in the service and in the database.
+
+Ceiling: one step. Move it to a table when a seller needs more steps.
+
+## D-113 — No affiliate code at checkout, and a checkout with less text (owner, 2026-12-29, T-215)
+
+The owner found the checkout too wordy and said the affiliate code does not belong there.
+
+1. Commission comes from affiliate links only. The checkout has no code field and ignores a code posted by hand; the portal no longer makes or shows codes. This replaces "a valid typed code wins" in ADR-0009 and ADR-0015.
+2. The window, self-referral, blocks and the frozen commission stay as they were. The table and the services for codes stay too, unused, so nothing recorded before is lost.
+3. Every line on the checkout must change what the buyer does. What stays: the total with the COD fee, what to hand the courier, who is paid, that a courier does not take COD, and how long unfinished data is kept.
+4. The address is asked as on the owner's other shop: the kecamatan is searched, its kelurahan are picked from a list, and the postal code follows from the kelurahan and cannot be typed. A kecamatan with one kelurahan, or a search for one kelurahan or postal code, fills all three at once. Typing another kecamatan drops the earlier choice and its couriers.
+5. The courier's search answers at most 50 rows and has no next page. When the list of a kecamatan may be cut off, a second search on the postal prefix completes it, and one single row is never chosen for the buyer.
+
+## D-114 — The phone view follows the owner's other shop, in a calm look (owner, 2026-12-29, T-216; extends D-93, D-95 and D-89)
+
+The owner asked for the mobile layout of their other shop with the visual calm of Shopify's Dawn theme. The patterns are taken, not its colours, texts or decoration. It applies to the theme Etalase and to the checkout below the two-column width; Butik keeps its own header, and a wide screen stays as it was.
+
+1. A bar at the bottom leads to Beranda, Kategori, Promo (when the promo page is on) and Menu. A page with a bar of its own (buy, cart, order) shows that one instead: never two bars. A store with an empty header menu has none.
+2. The home page shows the search field in the header. Elsewhere the icon stays.
+3. "Kategori" is the search page without a word searched for: the collections, then the newest products.
+4. A product page starts with the photo; the way back lies on it.
+5. The variants carry no price, in both themes. The price and the flash sale above them follow the chosen variant, and the cheapest available one is chosen at the start, because the product's card names its price. Without JavaScript each variant names its own price.
+6. In the cart the total and "Checkout" share one line. In the checkout the total and "Buat pesanan" stay at the bottom of the screen for the whole form, and "Rincian pembayaran" lists the parts of the total.
+
+Left out on purpose: WhatsApp in the bar (D-95), a cart button on the product cards and a sheet for the variant choice.
+
+## D-115 — Landing pages have no FAQ and follow a selling order (owner, 2026-12-29, T-217; extends D-111)
+
+The owner wants landing pages without a FAQ and pointed to another shop's pages as the pattern. The order of the sections is taken, not its texts, colours or decoration.
+
+1. "Tambah blok" no longer offers a FAQ. A page that already has one still opens, saves and renders: nothing a seller wrote is removed.
+2. Three blocks are new: the signs of the problem, steps to use the product, and a guarantee strip of at most four. They hold the same data as the benefits.
+3. The blocks are offered in the usual order of a selling page: opening, problem, benefits, picture, video, steps, testimonials, guarantee, order.
+4. Left out on purpose: notices of other people's purchases, "verified" marks and stars without a review behind them, and invented chats (D-93).
+5. A new testimonial starts with "Tulis kata pembeli di sini." instead of a made-up quote.
+6. The opening has no button under its subheadline (owner, 2026-12-30). "Pesan" in the header and the block "Tombol ajakan" lead to the order section.
+7. Pictures and the video cover run edge to edge (owner, 2026-12-30). The page is one column of at most 44rem on a tinted ground, so on a wide screen a picture fills the column: a 4:3 photo across 1280 px would be 960 px high. A portrait video stops at 26rem.
+8. Sections alternate white and neutral grey; the seller's accent marks the buttons, the ticks and the chosen variant only. The order section has no box around it.
+9. The landing page asks for the variant and the quantity. Address, courier and payment are asked on `/checkout`, the same page the store uses (owner, 2026-12-30).

@@ -81,20 +81,20 @@ test("a booking names a pickup time and a vehicle, a courier that only collects 
 
   // Anteraja collects only: no drop-off to choose, and the form says why.
   await page.goto(`/seller/orders/${anteraja}`);
-  await expect(book.getByLabel("Dijemput kurir di alamat pickup")).toBeChecked();
+  await expect(book.getByLabel("Dijemput kurir di alamat jemput")).toBeChecked();
   await expect(book.getByLabel("Antar sendiri ke agen kurir")).toHaveCount(0);
   await expect(book).toContainText("Anteraja tidak menerima paket yang diantar sendiri");
 
   // JNE takes a drop-off only when the provider switched it on for the account, so the pickup is preselected; its fields hide with a drop-off.
   const order = `/seller/orders/${jne}`;
   await page.goto(order);
-  await expect(book.getByLabel("Dijemput kurir di alamat pickup")).toBeChecked();
+  await expect(book.getByLabel("Dijemput kurir di alamat jemput")).toBeChecked();
   await evidence(page, info, "t162-booking-form");
   await book.getByLabel("Antar sendiri ke agen kurir").check();
   await expect(book.getByLabel("Jadwal jemput (WIB)")).toBeHidden();
   await expect(book.getByText("JNE Express: antar sendiri hanya bisa kalau sudah diaktifkan Mengantar")).toBeVisible();
   await evidence(page, info, "t162-booking-drop-off");
-  await book.getByLabel("Dijemput kurir di alamat pickup").check();
+  await book.getByLabel("Dijemput kurir di alamat jemput").check();
   const at = book.getByLabel("Jadwal jemput (WIB)");
   const chosen = (await at.locator("option").nth(3).textContent())!;
   await at.selectOption({ label: chosen });
@@ -147,7 +147,7 @@ test("one hand-over for a batch: the order whose courier cannot follow it is nam
   await expect(page.getByTestId("bulk-bar")).toContainText("4 dipilih");
   await page.getByTestId("bulk-bar").getByRole("button", { name: "Booking" }).click();
   const bar = page.getByRole("dialog", { name: "Booking 4 pesanan" });
-  await expect(bar.getByLabel("Dijemput kurir di alamat pickup")).toBeChecked();
+  await expect(bar.getByLabel("Dijemput kurir di alamat jemput")).toBeChecked();
   await bar.getByLabel("Antar sendiri ke agen kurir").check();
   await expect(bar.getByText("Anteraja: tidak menerima paket yang diantar sendiri, jadi tidak dibooking.")).toBeVisible();
   await bar.getByRole("button", { name: "Booking sekarang" }).click();

@@ -15,7 +15,7 @@ export function generateMetadata(): Metadata {
   return siteMetadata({
     path: "/harga",
     title: "Harga — Bukalaris",
-    description: `Satu paket semua fitur mulai Rp125.000/bulan (${VAT_NOTE}), masa coba ${PLAN_TRIAL_DAYS} hari, tanpa potongan penjualan.`,
+    description: `Satu paket semua fitur mulai Rp125.000/bulan per toko (${VAT_NOTE}), masa coba ${PLAN_TRIAL_DAYS} hari, tanpa potongan penjualan.`,
   });
 }
 
@@ -45,7 +45,7 @@ const FAQ = [
   },
   {
     q: "Kenapa ada PPN 11% di luar harga dasar?",
-    a: `Harga dasar langganan ${VAT_NOTE}. Pajak pertambahan nilai sebesar ${PLAN_VAT_PERCENT}% ditambahkan di atas harga dasar dan ditanggung oleh penjual, seperti total yang tertera di tabel di atas.`,
+    a: `Harga dasar langganan ${VAT_NOTE}. Pajak pertambahan nilai sebesar ${PLAN_VAT_PERCENT}% ditambahkan di atas harga dasar dan ditanggung oleh penjual, seperti total yang tertera di tabel di atas. Pengelola Bukalaris (CV Teknologi Memakmurkan Negeri) berstatus PKP. Pemilik toko dapat mengisi data pajak di halaman Langganan Seller Admin agar faktur pajak dapat diterbitkan.`,
   },
 ] as const;
 
@@ -68,7 +68,7 @@ export default function HargaPage() {
             Pilihan durasi langganan
           </h2>
           <p className="text-sm text-muted-foreground">
-            Semua harga dasar {VAT_NOTE}. PPN {PLAN_VAT_PERCENT}% ditanggung penjual.
+            Semua harga dasar per toko, {VAT_NOTE}. PPN {PLAN_VAT_PERCENT}% ditanggung penjual.
           </p>
         </div>
 

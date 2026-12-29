@@ -43,6 +43,7 @@ const SHOP_GROUPS = [
     title: "Produk fisik & digital",
     points: [
       "Kelola produk, varian, foto, stok, koleksi, dan nomor katalog yang tetap stabil.",
+      "Pasang harga grosir per varian: makin banyak yang dibeli, makin murah harga satuannya.",
       "Produk digital prabayar dikirim lewat tautan akses atau catatan akses setelah bayar, tanpa simpan file di Bukalaris.",
       "Pesanan campuran otomatis menghitung ongkir hanya untuk barang fisik.",
     ],
@@ -64,7 +65,7 @@ const GROWTH_GROUPS = [
     title: "Promosi & landing page",
     points: [
       "Atur voucher, diskon, flash sale, syarat gratis ongkir, dan halaman promo toko.",
-      "Buat landing page khusus iklan yang tampil mandiri dari tema toko dan terhubung ke checkout.",
+      "Buat landing page khusus iklan yang tampil mandiri dari tema toko dan terhubung ke checkout, lengkap dengan video YouTube dan harga flash sale.",
       "Pengingat keranjang tertinggal yang kamu kirim sendiri via WhatsApp, piksel iklan (Meta, TikTok, Google), dan feed katalog.",
     ],
   },
@@ -227,7 +228,7 @@ export default function FiturPage() {
               className="h-auto w-full rounded-lg border border-border"
             />
             <figcaption className="text-xs text-muted-foreground">
-              Ringkasan Seller Admin: antrean konfirmasi COD, cek transfer, siap kirim, dan penjualan harian.
+              Ringkasan Seller Admin: alur pesanan dari konfirmasi sampai selesai, dan pesanan yang perlu ditangani lebih dulu.
             </figcaption>
           </figure>
 

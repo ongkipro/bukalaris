@@ -13,6 +13,7 @@ import { sellerNotices } from "@/lib/seller-notices";
 import { roleLabel } from "@/lib/status";
 import { storefrontUrl } from "@/lib/storefront";
 import { gatewayEnabled, sellerWaiting } from "@bukalaris/db";
+import { surfaceOriginsFromEnv } from "@bukalaris/db/host";
 import { CreditCardIcon, ExternalLinkIcon, ShieldCheckIcon } from "lucide-react";
 import Link from "next/link";
 import { switchStore } from "./actions";
@@ -109,7 +110,7 @@ export default async function SellerLayout({ children }: LayoutProps<"/seller">)
       ) : ctx.reason === "identity_suspended" ? (
         <ShellNotice title="Akun ini sedang ditangguhkan">Akses ke Seller Admin dinonaktifkan. Hubungi tim Bukalaris.<SupportContact className="mt-2 justify-center" /></ShellNotice>
       ) : (
-        <ShellNotice title="Akun ini belum terhubung ke toko">Minta pemilik toko atau tim Bukalaris menambahkan akunmu.<SupportContact className="mt-2 justify-center" /></ShellNotice>
+        <ShellNotice title="Akun ini belum terhubung ke toko">Minta pemilik toko atau tim Bukalaris menambahkan akunmu. Kamu afiliator? <a href={`${surfaceOriginsFromEnv().affiliateOrigin}/affiliate/login`} className="font-medium underline underline-offset-4">Masuk ke Portal Afiliasi</a>.<SupportContact className="mt-2 justify-center" /></ShellNotice>
       )}
     </AdminShell>
     </CsrfProvider>

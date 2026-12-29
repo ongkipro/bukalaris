@@ -80,6 +80,9 @@ jobs:
       - run: pnpm exec playwright install --with-deps chromium
         if: matrix.browser
         working-directory: apps/web
+      # `ops:check` proves the offsite backup with the real tool; its tests are skipped where age is missing.
+      - run: sudo apt-get update && sudo apt-get install -y age
+        if: matrix.name == 'static'
       # Test and e2e databases are created by their global setups when missing.
       - run: ${{ matrix.run }}
       # Also on a cancelled job (timeout): a cancelled run must still leave its traces behind.

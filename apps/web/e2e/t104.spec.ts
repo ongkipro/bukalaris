@@ -114,7 +114,7 @@ test("seller connects, replaces, checks and removes the store's own provider key
   const details = page.getByRole("form", { name: "Data akun AutoLaris" });
   await details.getByLabel("ID area asal").fill("AREA-ASAL-1");
   await details.getByLabel("ID area tujuan").fill("AREA-TUJUAN-1");
-  await details.getByLabel("E-mail pengirim").fill(`kirim-${tag}@example.invalid`);
+  await details.getByLabel("Email pengirim").fill(`kirim-${tag}@example.invalid`);
   await details.getByLabel("Alamat pengirim").fill("Jl. Braga No. 10, Bandung 40111");
   await details.getByRole("checkbox").check();
   await details.getByRole("button", { name: "Simpan data" }).click();
@@ -132,7 +132,7 @@ test("seller connects, replaces, checks and removes the store's own provider key
   await expect(status(page)).toContainText("Kunci lolos pengecekan");
   await expect(page.getByTestId("mengantar-status")).toHaveText("Terhubung");
   await expect(page.getByTestId("mengantar-environment")).toHaveCount(0); // only a test account is named
-  await expect(page.getByTestId("readiness-shipping")).toContainText("Alamat pickup belum terdaftar di akun Mengantar ini.");
+  await expect(page.getByTestId("readiness-shipping")).toContainText("Alamat jemput belum terdaftar di akun Mengantar ini.");
   await evidence(page, info, "t104-providers-connected");
 
   // The page itself, fetched as HTML and as an RSC payload, never carries a key.

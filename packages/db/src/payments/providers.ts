@@ -63,14 +63,21 @@ export const FAKE_AREAS: Area[] = [
   { id: "c1c1c1c1c1c1c1c1c1c1c1c1", label: "Gubeng, Gubeng, Surabaya, Jawa Timur 60281" },
   /** No courier offers COD here (every supported courier flags `unsupported_cod`). */
   { id: "d1d1d1d1d1d1d1d1d1d1d1d1", label: "Wamena, Wamena, Jayawijaya, Papua Pegunungan 99511" },
+  /** With Cihapit: one kecamatan with several kelurahan, each with its own postal code. */
+  { id: "a3a3a3a3a3a3a3a3a3a3a3a3", label: "Citarum, Bandung Wetan, Bandung, Jawa Barat 40115" },
+  { id: "a4a4a4a4a4a4a4a4a4a4a4a4", label: "Tamansari, Bandung Wetan, Bandung, Jawa Barat 40116" },
 ];
+/** As the provider does: every word of the keyword appears somewhere in the area. */
+export function fakeAreaSearch(keyword: string): Area[] {
+  const k = keyword.trim().toLowerCase();
+  return k.length < 3 ? [] : FAKE_AREAS.filter((a) => k.split(/\s+/).every((w) => a.label.toLowerCase().includes(w)));
+}
 /** Fake destination where COD is refused by every courier. */
 export const FAKE_NO_COD_AREA = FAKE_AREAS[4]!.id;
 
 export const fakeMengantar: ShippingAdapter = {
   async searchArea(keyword) {
-    const k = keyword.trim().toLowerCase();
-    return k.length < 3 ? [] : FAKE_AREAS.filter((a) => a.label.toLowerCase().includes(k));
+    return fakeAreaSearch(keyword);
   },
   /**
    * Deterministic shape with every gating case: supported, COD-refused and unsupported.

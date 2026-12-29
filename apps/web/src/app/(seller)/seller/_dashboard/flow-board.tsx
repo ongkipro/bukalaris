@@ -52,7 +52,7 @@ export function FlowBoard({ stages, start, empty }: { stages: readonly BoardStag
           const on = s.key === stage.key;
           return (
             <li key={s.key} data-hue={s.hue} data-testid={`flow-${s.key}`} className={cn("@container min-w-0 transition-colors lg:min-w-28 lg:shrink lg:basis-0", GROW[s.orders.length], i < 3 ? "col-span-2" : "col-span-3", on ? "bg-(--hue-soft)" : "hover:bg-muted")}>
-              <Link href={s.href} onClick={pick(s.key, null)} aria-current={on || undefined} className={cn("grid gap-x-2.5 px-3 pt-3 pb-2 -outline-offset-2! lg:px-5 xl:flex xl:items-baseline", i > 2 && "max-lg:flex max-lg:items-baseline")}>
+              <Link href={s.href} onClick={pick(s.key, null)} aria-current={on || undefined} className={cn("grid gap-x-2.5 px-3 pt-3 pb-2 -outline-offset-2! lg:px-5 2xl:flex 2xl:items-baseline", i > 2 && "max-lg:flex max-lg:items-baseline")}>
                 <span className={cn("text-2xl font-bold tracking-tight tabular-nums lg:text-4xl", s.count === 0 && "text-muted-foreground")}>{angka(s.count)}</span>{" "}
                 <span className={cn("truncate text-xs font-medium sm:text-sm", on && "text-(--hue-ink)")}>{s.label}</span>
               </Link>

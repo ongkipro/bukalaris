@@ -28,8 +28,8 @@ const gapText: Partial<Record<ReadinessGap, { text: string; href: string }>> = {
   key: { text: "Kunci Akun Mengantar belum terhubung", href: "/seller/payments#mengantar" },
   check: { text: "Pengecekan kunci terakhir gagal", href: "/seller/payments#mengantar" },
   dedicated: { text: "Akun Mengantar belum dikonfirmasi khusus untuk toko ini", href: "/seller/shipping/account" },
-  pickup_area: { text: "Area pickup belum dipilih", href: "#pickup" },
-  pickup_registered: { text: "Alamat pickup belum terdaftar di Akun Mengantar", href: "#pickup" },
+  pickup_area: { text: "Area jemput belum dipilih", href: "#pickup" },
+  pickup_registered: { text: "Alamat jemput belum terdaftar di Akun Mengantar", href: "#pickup" },
 };
 
 export default async function SellerShippingPage({ searchParams }: PageProps<"/seller/shipping">) {
@@ -106,10 +106,10 @@ async function setup(scope: SellerScope, rules: Awaited<ReturnType<typeof seller
           ))}
         </ul>
       )}
-      <form action={setPickupAddressAction} className="mt-2 grid gap-3" aria-label="Alamat pickup">
+      <form action={setPickupAddressAction} className="mt-2 grid gap-3" aria-label="Alamat jemput">
         <CsrfField />
         <div className="grid gap-2">
-          <Label htmlFor="addressText">Alamat lengkap pickup</Label>
+          <Label htmlFor="addressText">Alamat jemput lengkap</Label>
           <Textarea
             id="addressText"
             name="addressText"
@@ -129,7 +129,7 @@ async function setup(scope: SellerScope, rules: Awaited<ReturnType<typeof seller
         {own && (
           <div className="grid items-start gap-3 sm:grid-cols-2">
             <div className="grid gap-2">
-              <Label htmlFor="contactName">Nama penanggung jawab pickup</Label>
+              <Label htmlFor="contactName">Nama penanggung jawab</Label>
               <Input id="contactName" name="contactName" required minLength={2} maxLength={120} autoComplete="name" disabled={!current} />
             </div>
             <div className="grid gap-2">
@@ -214,7 +214,7 @@ async function setup(scope: SellerScope, rules: Awaited<ReturnType<typeof seller
 
       <ConsoleSection
         id="pickup"
-        title="Alamat pickup"
+        title="Alamat jemput"
         split
         action={<StatusBadge label={current ? "Diatur" : "Belum diatur"} tone={current ? "success" : "warning"} />}
         data-testid="pickup-area"
@@ -227,7 +227,7 @@ async function setup(scope: SellerScope, rules: Awaited<ReturnType<typeof seller
         ) : (
           <p className="text-sm text-muted-foreground" role="note">{unconnected ? "Diisi setelah Akun Mengantar terhubung." : "Pembeli belum bisa melihat ongkir sampai area dipilih."}</p>
         )}
-        {pickupForms && (pickupDone ? <Disclosure title="Ubah alamat pickup" open={Boolean(keyword || searchError)}>{pickupForms}</Disclosure> : pickupForms)}
+        {pickupForms && (pickupDone ? <Disclosure title="Ubah alamat jemput" open={Boolean(keyword || searchError)}>{pickupForms}</Disclosure> : pickupForms)}
       </ConsoleSection>
 
       {own && (

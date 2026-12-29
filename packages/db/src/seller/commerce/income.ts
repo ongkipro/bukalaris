@@ -534,7 +534,7 @@ export async function sellerIncome(
   requireCap(scope, "finance.read");
   const { period, range } = resolveRange(opts.range, now);
   if (opts.cursor !== undefined && (!Number.isSafeInteger(opts.cursor) || opts.cursor <= 0)) {
-    throw new DomainError("invalid_cursor", "Cursor tidak valid.");
+    throw new DomainError("invalid_cursor", "Halaman daftar tidak valid. Muat ulang halaman.");
   }
   const oldest = opts.sort === "oldest";
 

@@ -54,11 +54,12 @@ test("seller builds and publishes a landing page; buyer orders from it in either
   await expect(page.getByTestId("draft-revision")).toHaveText("1");
   expect((await page.request.get(lpUrl)).status()).toBe(404); // a draft is never public
 
-  // --- Blocks: order section (default choice), FAQ; edit hero and bind the order product.
+  // --- Blocks: order section (default choice), steps; edit hero and bind the order product.
   await page.getByLabel("Tambah blok").selectOption("order");
   await page.getByRole("button", { name: "Tambah blok" }).click();
   await atRevision(page, 2);
-  await page.getByLabel("Tambah blok").selectOption("faq");
+  await expect(page.getByLabel("Tambah blok").locator("option", { hasText: /FAQ|Pertanyaan/ })).toHaveCount(0); // D-115
+  await page.getByLabel("Tambah blok").selectOption("steps");
   await page.getByRole("button", { name: "Tambah blok" }).click();
   await atRevision(page, 3);
   // Each block is one line; its fields open in the side panel.
@@ -75,14 +76,14 @@ test("seller builds and publishes a landing page; buyer orders from it in either
   await order.getByLabel("Produk").selectOption({ label: "Kaos Katun Basic" });
   await order.getByRole("button", { name: /Simpan blok/ }).click();
   await atRevision(page, 5);
-  const faq = await openBlock("faq");
-  await faq.getByLabel("Jawaban").first().fill("Dua sampai empat hari kerja untuk Pulau Jawa.");
-  await faq.getByRole("button", { name: /Simpan blok/ }).click();
+  const steps = await openBlock("steps");
+  await steps.getByLabel("Langkah").first().fill("Cuci dengan air dingin");
+  await steps.getByRole("button", { name: /Simpan blok/ }).click();
   await atRevision(page, 6);
-  // Move FAQ above the order section (button alternative to drag-and-drop).
-  await page.getByTestId("block-faq").getByRole("button", { name: /Naikkan blok/ }).click();
+  // Move the steps above the order section (button alternative to drag-and-drop).
+  await page.getByTestId("block-steps").getByRole("button", { name: /Naikkan blok/ }).click();
   await atRevision(page, 7);
-  await expect(page.getByTestId("block-faq").getByRole("heading", { level: 3 })).toContainText("2.");
+  await expect(page.getByTestId("block-steps").getByRole("heading", { level: 3 })).toContainText("2.");
   // The saved draft stands beside the blocks from 64rem; below that it is one tap away.
   const phone = page.getByTestId("lp-phone");
   if (info.project.name === "desktop") {
@@ -129,9 +130,13 @@ test("seller builds and publishes a landing page; buyer orders from it in either
   await expect(page.locator("p[role=alert]")).toContainText("Duplikat halaman ini");
 
   // --- Public page: own presentation, no storefront shell; identical in both themes.
+  const viewport = page.viewportSize()!;
   await page.goto(lpUrl);
   await expect(page.getByRole("heading", { level: 1, name: `Kaos katun adem ${tag}` })).toBeVisible();
   await expect(page.getByTestId("lp-root")).toHaveAttribute("data-accent", "teal");
+  // D-115: no button in the opening; the header leads to the order section.
+  await expect(page.locator("#lp-main > section").first().locator("a, button")).toHaveCount(0);
+  await expect(page.getByRole("banner").getByRole("link", { name: "Pesan" })).toHaveAttribute("href", "#order");
   const responsiveLook = await lpLook(page);
   expect(responsiveLook.shell).toBe(false);
   await evidence(page, info, "62-landing-public");
@@ -142,6 +147,15 @@ test("seller builds and publishes a landing page; buyer orders from it in either
   await page.goto(lpUrl);
   expect(await lpLook(page)).toEqual(responsiveLook);
   await setTheme(page, "responsive");
+
+  // A failed try to order is explained where the buyer is sent back to; "Pesan" leaves the heading some room.
+  await page.goto(`${lpUrl}?error=stok#order`);
+  await expect(page.locator("#order").getByRole("alert")).toBeInViewport();
+  await page.goto(lpUrl);
+  await page.setViewportSize({ width: page.viewportSize()!.width, height: 420 });
+  await page.getByRole("banner").getByRole("link", { name: "Pesan" }).click();
+  await expect.poll(() => page.locator("#order h2").evaluate((el) => el.getBoundingClientRect().top)).toBeGreaterThanOrEqual(16);
+  await page.setViewportSize(viewport);
 
   // --- Order section → store cart → hosted checkout (no buyer fields on the LP).
   await page.goto(lpUrl);

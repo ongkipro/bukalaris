@@ -134,8 +134,8 @@ describe("token sealing (SEC-11)", () => {
   it("validates the key material", () => {
     expect(tokenKey(KEY)).toHaveLength(32);
     expect(tokenKey("ff".repeat(32))).toHaveLength(32);
-    expect(() => tokenKey("short")).toThrow(/32 byte/);
-    expect(() => tokenKey("")).toThrow(/belum diatur/);
+    expect(() => tokenKey("short")).toThrow(expect.objectContaining({ code: "bad_token_key" }));
+    expect(() => tokenKey("")).toThrow(expect.objectContaining({ code: "no_token_key" }));
   });
 });
 

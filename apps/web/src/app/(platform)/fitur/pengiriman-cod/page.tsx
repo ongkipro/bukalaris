@@ -43,7 +43,7 @@ const FLOW = [
     step: "04",
     icon: DirectMoneyIcon,
     title: "Status terpantau, uang COD langsung ke kamu",
-    body: "Pembaruan status pengiriman masuk lewat webhook dan sinkronisasi berkala. Pembeli melacak paket di tautan pesanannya, dan pencairan COD masuk ke akun pengirimanmu sendiri.",
+    body: "Pembaruan status pengiriman masuk otomatis dan disinkronkan berkala. Pembeli melacak paket di tautan pesanannya, dan pencairan COD masuk ke akun pengirimanmu sendiri.",
   },
 ] as const;
 

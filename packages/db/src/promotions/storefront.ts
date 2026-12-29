@@ -1,5 +1,6 @@
 import { and, asc, eq, inArray, isNull, min, or, sql, type SQL } from "drizzle-orm";
 import { collection, collectionProduct, media, product, variant } from "../schema.ts";
+import type { Executor } from "../client.ts";
 import type { Cover } from "../storefront/content.ts";
 import type { SellerScope, StorefrontScope } from "../platform/scoped.ts";
 import { withStore } from "../platform/tenant.ts";
@@ -71,25 +72,27 @@ export type FlashPrice = { variantId: number; productId: number; basePrice: numb
  */
 export async function flashPrices(scope: StorefrontScope, productIds?: readonly number[]): Promise<Map<number, FlashPrice>> {
   if (productIds?.length === 0) return new Map();
-  const rows = await withStore(scope.exec, scope.storeId, (tx) =>
-    tx
-      .select({ variantId: variant.id, productId: variant.productId, basePrice: variant.price, salePrice: flashSaleItem.salePriceIdr, startsAt: flashSale.startsAt, endsAt: flashSale.endsAt, stockCap: flashSaleItem.stockCap, soldCount: flashSaleItem.soldCount, inStock: sql<boolean>`(not ${variant.trackStock} or ${variant.stock} > 0)` })
-      .from(flashSaleItem)
-      .innerJoin(flashSale, and(eq(flashSale.storeId, flashSaleItem.storeId), eq(flashSale.id, flashSaleItem.flashSaleId)))
-      .innerJoin(variant, and(eq(variant.storeId, flashSaleItem.storeId), eq(variant.id, flashSaleItem.variantId)))
-      .where(
-        and(
-          eq(flashSaleItem.storeId, scope.storeId),
-          productIds && inArray(variant.productId, [...productIds]),
-          eq(flashSale.status, "active"),
-          eq(variant.hidden, false),
-          sql`clock_timestamp() between ${flashSale.startsAt} and ${flashSale.endsAt}`,
-          sql`(${flashSaleItem.stockCap} is null or ${flashSaleItem.soldCount} < ${flashSaleItem.stockCap})`,
-          sql`${flashSaleItem.salePriceIdr} < ${variant.price}`,
-        ),
-      )
-      .orderBy(asc(flashSale.createdAt), asc(flashSale.id), asc(flashSaleItem.id)),
-  );
+  return withStore(scope.exec, scope.storeId, (tx) => flashPricesIn(tx, scope.storeId, productIds));
+}
+/** `flashPrices` inside a store context that is already open. */
+export async function flashPricesIn(tx: Executor, storeId: number, productIds?: readonly number[]): Promise<Map<number, FlashPrice>> {
+  const rows = await tx
+    .select({ variantId: variant.id, productId: variant.productId, basePrice: variant.price, salePrice: flashSaleItem.salePriceIdr, startsAt: flashSale.startsAt, endsAt: flashSale.endsAt, stockCap: flashSaleItem.stockCap, soldCount: flashSaleItem.soldCount, inStock: sql<boolean>`(not ${variant.trackStock} or ${variant.stock} > 0)` })
+    .from(flashSaleItem)
+    .innerJoin(flashSale, and(eq(flashSale.storeId, flashSaleItem.storeId), eq(flashSale.id, flashSaleItem.flashSaleId)))
+    .innerJoin(variant, and(eq(variant.storeId, flashSaleItem.storeId), eq(variant.id, flashSaleItem.variantId)))
+    .where(
+      and(
+        eq(flashSaleItem.storeId, storeId),
+        productIds && inArray(variant.productId, [...productIds]),
+        eq(flashSale.status, "active"),
+        eq(variant.hidden, false),
+        sql`clock_timestamp() between ${flashSale.startsAt} and ${flashSale.endsAt}`,
+        sql`(${flashSaleItem.stockCap} is null or ${flashSaleItem.soldCount} < ${flashSaleItem.stockCap})`,
+        sql`${flashSaleItem.salePriceIdr} < ${variant.price}`,
+      ),
+    )
+    .orderBy(asc(flashSale.createdAt), asc(flashSale.id), asc(flashSaleItem.id));
   const found = new Map<number, FlashPrice>();
   for (const { stockCap, soldCount, ...r } of rows) if (!found.has(r.variantId)) found.set(r.variantId, { ...r, left: stockCap === null ? null : stockCap - soldCount });
   return found;

@@ -8,6 +8,7 @@ import { cart, cartLine, checkoutSession, order, orderLine, orderRedaction, prod
 import { defaultProviders } from "../../shipping/shipping.ts";
 import { CART_MAX_LINES, checkoutInput, lineColumns, placeOrder, previewBasket, type CheckoutTotal } from "./checkout.ts";
 import { REDACTED } from "./privacy.ts";
+import { pricedLine } from "./quantity-price.ts";
 import { productMatching } from "./search.ts";
 
 // C49: an order the buyer placed by chat, entered by a store member. It is a cart of this store handed to `placeOrder`, so price, promotions, shipping,
@@ -69,7 +70,7 @@ export async function chatOrderDraft(scope: SellerScope, items: ChatOrderItems) 
       .where(and(sellable(scope), inArray(variant.id, [...quantity.keys()])))
       .orderBy(asc(variant.id)),
   );
-  const lines = found.map((l) => ({ ...l, quantity: quantity.get(l.variantId)! }));
+  const lines = found.map((l) => pricedLine({ ...l, quantity: quantity.get(l.variantId)! }));
   return {
     lines,
     subtotal: lines.reduce((sum, l) => sum + l.price * l.quantity, 0),

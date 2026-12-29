@@ -114,7 +114,7 @@ function Amounts() {
     <>
       <Row label="Subtotal" extra={`· ${goods.count} barang`} value={rupiah(goods.subtotal)} />
       {goodsDiscount > 0 && <Row label="Diskon barang" value={`−${rupiah(goodsDiscount)}`} good />}
-      <Row label="Ongkir" extra={shown && needsShipping ? choice.courierLabel : ""} value={!needsShipping ? "Tanpa ongkir" : shown ? rupiah(shown.shipping + shown.shippingDiscount) : "Pilih area dulu"} />
+      <Row label="Ongkir" extra={shown && needsShipping ? choice.courierLabel : ""} value={!needsShipping ? "Tanpa ongkir" : shown ? rupiah(shown.shipping + shown.shippingDiscount) : "Pilih alamat dulu"} />
       {shown && shown.shippingDiscount > 0 && <Row label="Diskon ongkir" value={`−${rupiah(shown.shippingDiscount)}`} good />}
       {shown && shown.codFee > 0 && <Row label="Biaya COD" value={rupiah(shown.codFee)} />}
     </>
@@ -127,6 +127,17 @@ function Row({ label, extra, value, good }: { label: string; extra?: string; val
       <dt className="min-w-0 break-words text-muted-foreground">{label} {extra}</dt>
       <dd data-testid={testId} className={`shrink-0 font-medium tabular-nums ${good ? "text-success" : ""}`}>{value}</dd>
     </div>
+  );
+}
+
+/** What a COD buyer hands to the courier, with the fee in it, before the order exists (T-107). Follows the courier and the voucher. */
+export function CodDue({ id, className }: { id: string; className: string }) {
+  const { shown, choice } = useTotals();
+  const due = choice.cod ? shown : null;
+  return (
+    <p id={id} className={className} data-testid="cod-due">
+      {due ? <>Siapkan <span className="font-semibold text-foreground tabular-nums">{rupiah(due.total)}</span> tunai untuk kurir{due.codFee > 0 && <>, termasuk biaya COD {rupiah(due.codFee)}</>}.</> : "Bayar tunai ke kurir saat paket tiba."} Penjual menghubungimu dulu sebelum mengirim.
+    </p>
   );
 }
 
@@ -180,40 +191,45 @@ export function Summary({ items }: { items: ReactNode }) {
                   : code.trim() ? <p className="mt-1.5 text-muted-foreground">{needsShipping ? "Isi nomor HP dan pilih kurir, lalu tekan Terapkan." : "Isi nomor HP, lalu tekan Terapkan."}</p> : null}
               </div>
             </div>
-            <Field form={ORDER_FORM} id="affiliateCode" name="affiliateCode" label="Kode afiliasi" optional autoComplete="off" autoCapitalize="characters" maxLength={64} hint="Isi jika ada yang merekomendasikan toko ini. Tidak mengubah harga." />
           </div>
           <p className="mt-4 flex items-baseline justify-between gap-4 border-t pt-4">
             <span className="font-medium">{shown && choice.cod ? "Bayar ke kurir (COD)" : "Total"}</span>
             <span className="text-2xl font-semibold tabular-nums" data-testid="promo-total">{rupiah(payable(t))}</span>
           </p>
         </div>
-        <p className="mt-2 text-xs text-muted-foreground">{shown ? "" : needsShipping ? "Belum termasuk ongkir. " : ""}Harga dan stok diperiksa lagi saat pesanan dibuat.</p>
+        {!shown && needsShipping && <p className="mt-2 text-xs text-muted-foreground">Belum termasuk ongkir.</p>}
       </div>
     </div>
   );
 }
 
-/** The end of the form: on phones the total once more (it opens to its parts), then the button. `submit`: false when no order can be placed; `form` sends an incomplete order to the area search instead. */
-export function OrderEnd({ thumb, submit, form, cart }: { thumb?: ReactNode; submit: boolean; form?: string; cart?: string }) {
+/**
+ * The end of the form: on phones the parts of the total, and a bar with the total and the button that stays at the bottom of the screen for the whole
+ * form (T-216, D-114). The pieces are items of the form itself, a flex column, so the bar can stick along all of it. `submit`: false when no order can be
+ * placed; `form` sends an incomplete order to the area search instead.
+ */
+export function OrderEnd({ submit, form, cart }: { submit: boolean; form?: string; cart?: string }) {
   const t = useTotals();
+  const cod = t.shown && t.choice.cod;
   return (
-    <div>
-      <details className="group/end mb-4 border-t lg:hidden">
-        <summary className="flex min-h-16 cursor-pointer list-none items-center gap-3 py-3 [&::-webkit-details-marker]:hidden">
-          {thumb}
-          <span className="min-w-0 flex-1">
-            <span className="block text-sm font-semibold">{t.shown && t.choice.cod ? "Bayar ke kurir (COD)" : "Total"}</span>
-            <span className="block text-xs tabular-nums text-muted-foreground">{t.goods.count} barang{t.shown || !t.needsShipping ? "" : " · belum termasuk ongkir"}</span>
-          </span>
-          <span className="text-lg font-semibold tabular-nums">{rupiah(payable(t))}</span>
-          <ChevronDownIcon aria-hidden className="size-4 shrink-0 text-muted-foreground transition-transform group-open/end:rotate-180" />
-        </summary>
-        <dl className="grid gap-2 border-t py-3 text-sm"><Amounts /></dl>
-      </details>
-      <div aria-live="polite">{t.problem && <p role="alert" className="mb-3 text-sm text-destructive">{t.problem}</p>}</div>
-      {t.code.trim() && !t.hasVoucher && <p className="mb-3 text-sm text-muted-foreground">Kode voucher belum diterapkan, jadi potongannya belum masuk total ini.</p>}
-      <SubmitButton form={form} size="lg" pendingText="Membuat pesanan…" className="h-13 w-full text-base font-semibold" disabled={!submit}>Buat pesanan</SubmitButton>
-      {cart && <a href={cart} className="mx-auto mt-3 flex min-h-11 w-fit items-center text-sm text-muted-foreground underline underline-offset-4 hover:text-primary">Kembali ke keranjang</a>}
-    </div>
+    <>
+      <section aria-labelledby="rincian" className="lg:hidden">
+        <h2 id="rincian" className="mb-4 text-lg font-semibold tracking-tight">Rincian pembayaran</h2>
+        <dl className="grid gap-2 text-sm"><Amounts /></dl>
+      </section>
+      <div data-order-bar className="sticky bottom-0 z-20 -mx-4 border-t bg-background px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:-mx-6 sm:px-6 lg:static lg:mx-0 lg:border-0 lg:p-0">
+        <div aria-live="polite">{t.problem && <p role="alert" className="mb-3 text-sm text-destructive">{t.problem}</p>}</div>
+        {t.code.trim() && !t.hasVoucher && <p className="mb-3 text-sm text-muted-foreground">Kode voucher belum diterapkan, jadi potongannya belum masuk total ini.</p>}
+        <div className="flex items-center gap-4">
+          <p className="min-w-0 flex-1 lg:hidden">
+            <span className="block text-xs text-muted-foreground">{cod ? "Bayar ke kurir (COD)" : `Total (${t.goods.count} barang)`}</span>
+            <span className="block text-lg leading-6 font-semibold tabular-nums">{rupiah(payable(t))}</span>
+            {!t.shown && t.needsShipping && <span className="block text-xs text-muted-foreground">Belum termasuk ongkir</span>}
+          </p>
+          <SubmitButton form={form} size="lg" pendingText="Membuat pesanan…" className="h-12 shrink-0 px-6 text-base font-semibold lg:h-13 lg:w-full" disabled={!submit}>Buat pesanan</SubmitButton>
+        </div>
+      </div>
+      {cart && <a href={cart} className="mx-auto -mt-6 flex min-h-11 w-fit items-center text-sm text-muted-foreground underline underline-offset-4 hover:text-primary">Kembali ke keranjang</a>}
+    </>
   );
 }

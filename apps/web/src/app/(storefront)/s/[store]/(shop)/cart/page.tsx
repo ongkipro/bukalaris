@@ -30,11 +30,12 @@ export default async function CartPage({ params, searchParams }: PageProps<"/s/[
   const cart = await storeCart(store);
   const ids = cart.lines.map((l) => l.productId);
   const [covers, flash, freeFrom] = await Promise.all([coverImages(scope, ids), flashPrices(scope, ids), freeShippingFrom(scope)]);
-  const saleOf = (l: (typeof cart.lines)[number]) => (l.available ? flash.get(l.variantId) : undefined);
+  // The order takes the lowest of the two prices: a flash sale above the price of this quantity (T-213) is no saving.
+  const saleOf = (l: (typeof cart.lines)[number]) => { const f = l.available ? flash.get(l.variantId) : undefined; return f && f.salePrice < l.price ? f : undefined; };
   // Checkout applies the flash price again, or refuses more units than the sale has left.
   const subtotal = cart.lines.reduce((n, l) => n + (saleOf(l)?.salePrice ?? l.price) * l.quantity, 0);
   const freeLeft = freeFrom === null ? null : freeShippingLeft(freeFrom, cart.lines.filter((l) => l.available).map((l) => ({ ...l, price: saleOf(l)?.salePrice ?? l.price })));
-  const freeShipping = freeFrom !== null && freeLeft !== null && <FreeShipping from={freeFrom} left={freeLeft} className={butik ? "" : "col-span-full"} />;
+  const freeShipping = freeFrom !== null && freeLeft !== null && <FreeShipping from={freeFrom} left={freeLeft} className={butik ? "" : "col-span-full @max-3xl:order-first"} />;
   const addedEvent = await addToCartSignal(scope, cart.lines.map((l) => ({ variantId: l.variantId, price: saleOf(l)?.salePrice ?? l.price })), typeof added === "string" ? added : "");
   const addedLine = typeof added === "string" ? cart.lines.find((l) => added.startsWith(`${l.variantId}:`)) : undefined;
   const count = cart.lines.reduce((n, l) => n + l.quantity, 0);
@@ -63,6 +64,8 @@ export default async function CartPage({ params, searchParams }: PageProps<"/s/[
             <ul className={butik ? "divide-y border-y" : "divide-y border-y"}>
               {cart.lines.map((l) => {
                 const sale = saleOf(l);
+                const was = sale || l.price < l.normalPrice ? l.normalPrice : null;
+                const nextStep = l.available && l.bulk && l.quantity < l.bulk.min && l.bulk.price < (sale?.salePrice ?? l.price) ? l.bulk : null;
                 const href = `${base}/products/${canonicalSlug({ catalogId: l.productCatalogId, slug: l.productSlug })}`;
                 const image = <StoreImage base={base} image={covers.get(l.productId)} sizes={butik ? "80px" : "96px"} className={`aspect-square w-full rounded-lg ${butik ? "border border-border/60" : ""}`} />;
                 return (
@@ -73,17 +76,19 @@ export default async function CartPage({ params, searchParams }: PageProps<"/s/[
                       {l.available ? <Link href={href} className="font-medium underline-offset-4 hover:underline">{l.productTitle}</Link> : <span className="font-medium">{l.productTitle}</span>}
                       {l.productKind === "digital" && <span className="ml-1.5 inline-block rounded bg-muted px-1.5 py-0.5 text-xs font-medium text-muted-foreground">Digital</span>}
                       {butik ? (
-                        <p className="mt-0.5 text-sm tabular-nums text-muted-foreground">{l.variantTitle} · {rupiah(sale?.salePrice ?? l.price)}{sale && <> <s className="text-xs"><span className="sr-only">Harga normal </span>{rupiah(sale.basePrice)}</s></>}</p>
+                        <p className="mt-0.5 text-sm tabular-nums text-muted-foreground">{l.variantTitle} · {rupiah(sale?.salePrice ?? l.price)}{was !== null && <> <s className="text-xs"><span className="sr-only">Harga normal </span>{rupiah(was)}</s></>}</p>
                       ) : (
                         <>
                           <p className="mt-0.5 text-sm text-muted-foreground">{l.variantTitle}</p>
                           <p className="mt-1 flex flex-wrap items-baseline gap-x-2 tabular-nums">
                             <strong className={`font-semibold ${sale ? "text-(--sale)" : ""}`}>{rupiah(sale?.salePrice ?? l.price)}</strong>
-                            {sale && <s className="text-sm text-muted-foreground"><span className="sr-only">Harga normal </span>{rupiah(sale.basePrice)}</s>}
+                            {was !== null && <s className="text-sm text-muted-foreground"><span className="sr-only">Harga normal </span>{rupiah(was)}</s>}
                             {l.available && l.trackStock && l.quantity <= l.stock && l.stock <= LOW_STOCK && <span className="text-sm text-muted-foreground">Sisa {l.stock}</span>}
                           </p>
                         </>
                       )}
+                      {!sale && was !== null && <p className="mt-0.5 text-xs text-muted-foreground" data-testid="bulk-applied">Harga grosir</p>}
+                      {nextStep && <p className="mt-0.5 text-xs text-muted-foreground tabular-nums" data-testid="bulk-next">Beli {nextStep.min} pcs atau lebih jadi {rupiah(nextStep.price)}/pcs</p>}
                       {sale && sale.left !== null && l.quantity > sale.left && <p className="mt-2 rounded-lg bg-destructive/10 px-2.5 py-1.5 text-sm text-destructive" role="alert">Harga promo tersisa {sale.left} unit; kurangi jumlah sebelum checkout.</p>}
                       {!l.available && <p className="mt-2 rounded-lg bg-destructive/10 px-2.5 py-1.5 text-sm text-destructive">{l.variantHidden ? "Varian" : "Produk"} ini sedang tidak dijual. Hapus dari keranjang.</p>}
                       {l.available && l.trackStock && l.quantity > l.stock && <p className="mt-2 rounded-lg bg-destructive/10 px-2.5 py-1.5 text-sm text-destructive" role="alert">Stok tersisa {l.stock}; kurangi jumlah sebelum checkout.</p>}
@@ -123,7 +128,7 @@ export default async function CartPage({ params, searchParams }: PageProps<"/s/[
             )}
           </div>
           {/* `top` clears the sticky store header with its navigation row. */}
-          <section aria-labelledby="ringkasan" className={butik
+          <section aria-labelledby="ringkasan" data-bottom-bar className={butik
             ? "grid gap-3 rounded-xl bg-muted/40 p-4 @3xl:sticky @3xl:top-32 @3xl:p-5"
             : "sticky bottom-0 z-10 -mx-4 grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-2 border-t bg-background px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] @3xl:top-[calc(var(--sf-head)+1rem)] @3xl:bottom-auto @3xl:mx-0 @3xl:grid-cols-1 @3xl:gap-4 @3xl:rounded-lg @3xl:border-0 @3xl:bg-muted @3xl:p-5"}>
             <h2 id="ringkasan" className={`text-base font-semibold ${butik ? "" : "@max-3xl:sr-only"}`}>Ringkasan belanja</h2>
@@ -136,7 +141,7 @@ export default async function CartPage({ params, searchParams }: PageProps<"/s/[
             {profile.closedUntil ? (
               <p role="status" className="col-span-full text-sm font-medium" data-testid="paused-buy">{pausedText(profile.closedUntil)}</p>
             ) : cart.lines.every((l) => l.available) ? (
-              <Link href={`/checkout?store=${scope.storeSlug}`} className={buttonVariants({ size: "lg", className: "h-12 text-base font-semibold" })}>Checkout</Link>
+              <Link href={`/checkout?store=${scope.storeSlug}`} className={buttonVariants({ size: "lg", className: `h-12 text-base font-semibold ${butik ? "" : "@max-3xl:px-8"}` })}>Checkout</Link>
             ) : (
               <p className="col-span-full rounded-lg bg-destructive/10 px-3 py-2 text-sm text-destructive">Hapus dulu barang yang sedang tidak dijual untuk melanjutkan ke checkout.</p>
             )}

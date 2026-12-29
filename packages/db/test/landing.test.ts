@@ -4,6 +4,7 @@ import { moduleForRoute } from "../src/ops/ops.ts";
 import { createProduct, updateProduct } from "../src/seller/commerce/catalog.ts";
 import { addProductMedia } from "../src/storefront/content.ts";
 import {
+  ADDABLE_BLOCKS,
   appendBlock,
   createLandingPage,
   createLandingPageFromProduct,
@@ -22,8 +23,10 @@ import {
   saveDraft,
   unpublishLandingPage,
   updateLandingPageMeta,
+  youtubeId,
   type LandingDocument,
 } from "../src/storefront/landing.ts";
+import { saveFlashSale } from "../src/promotions/manage.ts";
 import { db, makeStore, platform } from "./helpers.ts";
 import { image } from "./images.ts";
 
@@ -206,6 +209,20 @@ describe("landing: publish pointer, visibility and isolation", () => {
 });
 
 describe("landing: block helpers", () => {
+  it("D-115: a FAQ is no longer offered but an old page with one still parses; the new lists keep their limits", () => {
+    expect(ADDABLE_BLOCKS).not.toContain("faq");
+    for (const type of ["faq", ...ADDABLE_BLOCKS.filter((t) => t !== "order")] as const) {
+      expect(() => landingDocument.parse({ ...defaultDocument("x"), blocks: [newBlock(type)] }), type).not.toThrow();
+    }
+    // A page saved while the opening still had a button.
+    expect(() => landingDocument.parse({ ...defaultDocument("x"), blocks: [{ ...newBlock("hero"), ctaLabel: "Pesan sekarang" }] })).not.toThrow();
+    const points = (type: string, n: number) => ({ ...defaultDocument("x"), blocks: [{ id: "abcd1234", type, items: Array.from({ length: n }, () => ({ title: "a" })) }] });
+    expect(() => landingDocument.parse(points("steps", 8))).not.toThrow();
+    expect(() => landingDocument.parse(points("steps", 9))).toThrow();
+    expect(() => landingDocument.parse(points("guarantee", 5))).toThrow();
+    expect(() => landingDocument.parse(points("signs", 0))).toThrow();
+  });
+
   it("move up/down, remove and replace keep ids unique and order stable", () => {
     const doc = ["hero", "text", "faq"].reduce((d, t, i) => appendBlock(d, { ...newBlock(t as never), id: `blok000${i}` }), { ...defaultDocument("x"), blocks: [] } as LandingDocument);
     const ids = (d: LandingDocument) => d.blocks.map((b) => b.id);
@@ -256,5 +273,36 @@ describe("landing: start from a product (C25)", () => {
 
     await expect(createLandingPageFromProduct(b.owner, productId), "another store's product").rejects.toMatchObject({ code: "not_found" });
     await expect(createLandingPageFromProduct(a.owner, "")).rejects.toThrow("Pilih produk dulu.");
+  });
+});
+
+describe("landing: flash price and video (T-212)", () => {
+  it("shows the running flash price of the order product, and only that store's", async () => {
+    const a = await makeStore("toko-a", { price: 100_000, stock: 5 });
+    const b = await makeStore("toko-b", { price: 100_000, stock: 5 });
+    const window = { startsAt: new Date(Date.now() - 60_000), endsAt: new Date(Date.now() + 3_600_000) };
+    await saveFlashSale(b.owner, { title: "Toko lain", ...window, items: [{ variantId: b.variantId, salePriceIdr: 10_000, stockCap: null }] });
+    const id = await createLandingPageFromProduct(a.owner, a.productId);
+    const page = (await getLandingPage(a.owner, id))!;
+    await publishLandingPage(a.owner, id, page.draftRevisionId);
+    const shown = async () => (await getPublishedLandingPage(a.sf, page.slug))!.product!.variants.find((v) => v.id === a.variantId)!;
+    expect(await shown()).toMatchObject({ price: 100_000, sale: null });
+    await saveFlashSale(a.owner, { title: "Kilat", ...window, items: [{ variantId: a.variantId, salePriceIdr: 60_000, stockCap: 2 }] });
+    expect(await shown()).toMatchObject({ price: 100_000, sale: { price: 60_000, left: 2 } });
+    // The seller's preview says the same as the page.
+    expect((await getDraftLandingPage(a.owner, id))!.product!.variants[0]!.sale?.price).toBe(60_000);
+    // Sold out: the sale is not advertised.
+    await platform.execute(sql`update variant set stock = 0 where id = ${a.variantId}`);
+    expect(await shown()).toMatchObject({ sale: null });
+  });
+
+  it("keeps the video id of a YouTube link and refuses every other address", () => {
+    const id = "aqz-KE-bpKQ";
+    for (const link of [id, `https://youtu.be/${id}?si=x`, `https://www.youtube.com/watch?v=${id}&t=3`, `m.youtube.com/shorts/${id}`, `https://youtube.com/embed/${id}`, `https://www.youtube-nocookie.com/embed/${id}`]) expect(youtubeId(link), link).toBe(id);
+    for (const link of ["", "https://evil.example/watch?v=aqz-KE-bpKQ", `https://youtube.com.evil.example/embed/${id}`, "https://youtu.be/short", "https://youtube.com/watch?v=\"><script>", "javascript:alert(1)"]) expect(youtubeId(link), link).toBeNull();
+    const doc = (videoId: string) => appendBlock(defaultDocument("x"), { ...newBlock("video"), videoId } as never);
+    expect(landingDocument.parse(doc(`https://youtu.be/${id}`)).blocks.at(-1)).toMatchObject({ type: "video", videoId: id });
+    expect(landingDocument.parse(doc("")).blocks.at(-1)).toMatchObject({ videoId: "" });
+    expect(() => landingDocument.parse(doc("https://vimeo.com/1"))).toThrow(/YouTube/);
   });
 });

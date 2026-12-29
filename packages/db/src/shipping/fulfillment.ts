@@ -559,7 +559,7 @@ async function refuseCourierCod(db: Db, s: ShipmentView): Promise<void> {
 }
 
 export const WRITE_DISABLED_MESSAGE = "Booking Bukalaris Kirim dinonaktifkan di server ini (perlu persetujuan pemilik).";
-export const UNPAID_MESSAGE = "Saldo akun Bukalaris Kirim tidak cukup: order dibuat sebagai unpaid tanpa resi. Tambah saldo, lalu klik Coba lagi.";
+export const UNPAID_MESSAGE = "Saldo akun Bukalaris Kirim tidak cukup: pengiriman dibuat belum dibayar tanpa resi. Tambah saldo, lalu klik Coba lagi.";
 export const UNCERTAIN_MESSAGE = "Hasil booking tidak pasti (Bukalaris Kirim tidak menjawab). Hubungi Bukalaris sebelum mencoba lagi agar tidak terbit dua order.";
 /** T-105: the same outcome on the store's own account, where the seller can check the account and release or link. */
 export const OWN_UNCERTAIN_MESSAGE = "Hasil booking tidak pasti: penyedia tidak menjawab dengan jelas, jadi order mungkin sudah terbit. Periksa daftar order di akun kurir, lalu lepaskan booking ini bila tidak ada order, atau tautkan order yang terbit. Booking ulang dikunci sampai itu dilakukan agar tidak terbit dua order.";
@@ -579,7 +579,7 @@ export const RELEASED_BY_PROVIDER_MESSAGE = "Paket ini dibatalkan di akun kurir 
 export const CANCELLED_OWN_WAYBILL_MESSAGE = "Booking sudah dibatalkan di akun kurir. Pesanan tetap dikirim dengan resi yang kamu isi sendiri.";
 export const RELEASED_MESSAGE = "Booking dilepas penjual setelah memeriksa akun kurir: tidak ada order yang terbit. Booking boleh diulang.";
 export const COD_REFUSED_MESSAGE = "Penyedia menolak COD untuk akunmu pada kurir ini. COD kurir ini sudah dimatikan di pengaturan pengiriman toko; hanya kamu yang bisa menyalakannya lagi. Kirim pesanan ini dengan resi manual atau hubungi pembeli.";
-export const NO_PICKUP_MESSAGE = "Alamat pickup toko belum terdaftar di akun kurir toko. Simpan alamat pickup di halaman Pengiriman, lalu coba lagi.";
+export const NO_PICKUP_MESSAGE = "Alamat jemput toko belum terdaftar di akun kurir toko. Simpan alamat jemput di halaman Pengiriman, lalu coba lagi.";
 export const PLATFORM_BOOKING_CLOSED_MESSAGE = "Pesanan ini dibayar ke akun milik toko, jadi tidak dibooking lewat akun Bukalaris. Hubungkan akun kurir toko di Akun & rekening, atau kirim dengan resimu sendiri.";
 export const REFUSED_MESSAGE = "Penyedia kurir menolak booking ini, jadi tidak ada order yang terbit.";
 /** Documented for 403 `Not allowed`: an unknown or inactive key, a key without the `Create order` permission, or a server address that is not allowed. */
@@ -594,7 +594,7 @@ export const PICKUP_TIME_REFUSED_MESSAGE = "Akun kurir toko menolak jadwal jempu
 export const PICKUP_TIME_WAIT_MESSAGE = "Jadwal jemput belum bisa dibuat di akun kurir toko, jadi belum ada order yang terbit.";
 /** The hand-over is the part of a refused booking the seller can change here. */
 export const PICKUP_SLOT_NOTE = "Bila alasannya jadwal jemput, pilih hari atau jam lain, lalu klik Coba lagi.";
-export const PICKUP_PIN_NOTE = "Kurir ini hanya menjemput bila titik peta alamat pickup sudah diisi di akun kurir toko.";
+export const PICKUP_PIN_NOTE = "Kurir ini hanya menjemput bila titik peta alamat jemput sudah diisi di akun kurir toko.";
 export const DROP_OFF_NOTE = "Antar sendiri untuk kurir ini hanya diterima bila sudah diaktifkan untuk akun kurir toko. Bila itu alasannya, minta aktivasi ke penyedia atau pilih dijemput kurir, lalu klik Coba lagi.";
 const handOverNote = (s: ShipmentView): string =>
   s.pickupType === "drop_off" ? (dropOffSupport(s.courierCode) === "account" ? `${DROP_OFF_NOTE} ` : "") : `${pickupNeedsPin(s.courierCode) ? `${PICKUP_PIN_NOTE} ` : ""}${PICKUP_SLOT_NOTE} `;
@@ -611,7 +611,7 @@ export const RESERVE_MESSAGES = {
   insufficient_balance: "Saldo tersedia toko tidak cukup menutup selisih ongkir kurir. Booking dibatalkan sebelum dikirim ke kurir; tunggu dana pesanan lain cair, lalu coba lagi.",
   reservation_reversed: "Pemesanan kurir untuk pesanan ini sudah pernah ditolak dan potongannya dikembalikan; booking ulang belum didukung. Hubungi Bukalaris.",
   not_bookable: "Pesanan tidak bisa dibooking dalam status ini.",
-  cod_amount_mismatch: "Nilai COD yang dikirim berbeda dari total pesanan (cod_amount_mismatch). Booking dibatalkan sebelum ke kurir.",
+  cod_amount_mismatch: "Nilai COD yang dikirim berbeda dari total pesanan. Booking dibatalkan sebelum ke kurir.",
   quote_unavailable: "Kurir tidak lagi melayani rute ini; booking dibatalkan sebelum ke penyedia.",
 } as const;
 /** What the provider answered, for whoever helps the seller: its code where it sends one (the sentence beside a code is English, written for programmers). */

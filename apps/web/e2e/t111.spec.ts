@@ -93,7 +93,7 @@ test("digital-only and mixed checkout flows at 320 px and desktop", async ({ pag
   await expect(bp.getByTestId("pdp-digital-delivery")).toBeVisible();
   await bp.getByRole("button", { name: "Tambah ke keranjang" }).click();
   await bp.getByRole("link", { name: "Checkout" }).click();
-  await expect(bp.getByLabel(/Cari kelurahan/)).toHaveCount(0);
+  await expect(bp.getByLabel("Kecamatan tujuan")).toHaveCount(0);
   await expect(bp.getByLabel("Alamat lengkap")).toHaveCount(0);
   await expect(bp.getByTestId("cod-disabled-digital")).toBeVisible();
   await expect(bp.getByLabel("Email")).toHaveAttribute("required", "");
@@ -135,7 +135,7 @@ test("digital-only and mixed checkout flows at 320 px and desktop", async ({ pag
   await bp.getByRole("button", { name: "Tambah ke keranjang" }).click();
   await expect(bp).toHaveURL(/\/cart/);
   await bp.getByRole("link", { name: "Checkout" }).click();
-  await expect(bp.getByLabel(/Cari kelurahan/)).toBeVisible();
+  await expect(bp.getByLabel("Kecamatan tujuan")).toBeVisible();
   await chooseDestination(bp);
   await expect(bp.getByTestId("cod-disabled-digital")).toBeVisible();
   await expect(bp.locator('input[name="paymentMethod"][value="cod"]')).toHaveCount(0);

@@ -6,7 +6,7 @@ const TOPICS: { id: string; title: string; answers: Answer[] }[] = [
   { id: "mulai", title: "Memulai", answers: [
     { id: "tanya-syarat", q: "Apa saja yang wajib sebelum toko bisa menerima pesanan?", a: "Setujui syarat penjual, siapkan pengiriman, dan aktifkan satu cara bayar. COD saja cukup.", href: "/seller", go: "Buka Ringkasan" },
     { id: "tanya-logo", q: "Bagaimana mengganti logo dan warna toko?", a: "Unggah logo, lalu pilih warna dan tata letak di Tema.", href: "/seller/theme", go: "Buka Tema" },
-    { id: "tanya-anggota", q: "Bagaimana mengajak orang lain mengelola toko?", a: "Undang lewat e-mail. Staf mengurus pesanan dan produk, bukan keuangan dan rekening.", href: "/seller/members", go: "Buka Anggota", cap: "members.manage" },
+    { id: "tanya-anggota", q: "Bagaimana mengajak orang lain mengelola toko?", a: "Undang lewat email. Staf mengurus pesanan dan produk, bukan keuangan dan rekening.", href: "/seller/members", go: "Buka Anggota", cap: "members.manage" },
     { id: "tanya-hp-hilang", q: "HP untuk verifikasi dua langkah hilang, bagaimana masuk?", a: "Masuk dengan satu kode cadangan. Lalu di Keamanan akun, nonaktifkan verifikasinya dengan kode cadangan lain dan aktifkan lagi di HP baru. Kode cadangan juga hilang? Hubungi Bukalaris. Mengganti kata sandi tidak mematikan verifikasi.", href: "/account/security", go: "Buka Keamanan akun" },
   ] },
   { id: "pesanan", title: "Pesanan", answers: [
@@ -37,7 +37,7 @@ const TOPICS: { id: string; title: string; answers: Answer[] }[] = [
   ] },
   { id: "langganan", title: "Langganan Bukalaris", answers: [
     { id: "tanya-bayar-langganan", q: "Bagaimana membayar langganan toko?", a: "Pilih lama langganan, lalu ikuti cara bayar di tagihannya.", href: "/seller/billing", go: "Buka Langganan" },
-    { id: "tanya-tagihan-lunas", q: "Kapan tagihan langganan tercatat lunas?", a: "Setelah pembayaranmu masuk dan tercatat. Untuk transfer, tim Bukalaris yang mencatatnya, lalu pemilik toko dapat e-mail.", href: "/seller/billing", go: "Lihat tagihan" },
+    { id: "tanya-tagihan-lunas", q: "Kapan tagihan langganan tercatat lunas?", a: "Setelah pembayaranmu masuk dan tercatat. Untuk transfer, tim Bukalaris yang mencatatnya, lalu pemilik toko dapat email.", href: "/seller/billing", go: "Lihat tagihan" },
     { id: "tanya-langganan-habis", q: "Apa yang terjadi kalau langganan habis?", a: "Tokomu tetap buka dan pesanan tetap masuk, tapi Seller Admin hanya bisa dibaca sampai diperpanjang.", href: "/seller/billing", go: "Buka Langganan" },
   ] },
 ];

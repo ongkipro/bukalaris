@@ -102,13 +102,13 @@ export const pickupAreaInput = z.strictObject({
   areaLabel: z.string().trim().min(3, "Label area wajib diisi.").max(200),
 });
 export const pickupAddressInput = z.strictObject({
-  addressText: z.string().trim().min(10, "Alamat pickup terlalu pendek.").max(500),
+  addressText: z.string().trim().min(10, "Alamat jemput terlalu pendek.").max(500),
   // T-105: the person the courier asks for at pickup, required by the provider when the address is registered with the store's own account.
   contactName: z.string().trim().max(120).optional(),
   contactPhone: z.string().trim().max(20).optional(),
 });
 const pickupContact = z.strictObject({
-  contactName: z.string().trim().min(2, "Isi nama penanggung jawab pickup.").max(120),
+  contactName: z.string().trim().min(2, "Isi nama penanggung jawab.").max(120),
   contactPhone: z.string().trim().regex(/^\+?[0-9]{10,15}$/, "Nomor HP penanggung jawab 10–15 digit."),
 });
 
@@ -158,7 +158,7 @@ export async function setPickupAddress(scope: SellerScope, raw: unknown): Promis
   const input = pickupAddressInput.parse(raw);
   const { addressText } = input;
   const [own, [pickup]] = await inStore(scope, ({ exec }) => Promise.all([sellerAccount(exec, scope.storeId), exec.select({ areaId: storePickupArea.areaId }).from(storePickupArea).where(eq(storePickupArea.storeId, scope.storeId))]));
-  if (!pickup) throw new DomainError("no_pickup_area", "Pilih area pickup terlebih dahulu.");
+  if (!pickup) throw new DomainError("no_pickup_area", "Pilih area jemput dulu.");
   let registered: { id: string; accountId: number; revision: number } | null = null;
   if (own?.status === "active") {
     const contact = pickupContact.parse({ contactName: input.contactName ?? "", contactPhone: input.contactPhone ?? "" });
@@ -175,7 +175,7 @@ export async function setPickupAddress(scope: SellerScope, raw: unknown): Promis
       const e = new DomainError("pickup_registration_failed", p?.status === 401 || p?.status === 403
         ? "Akun kurir menolak kunci toko ini, jadi tidak ada yang diubah. Pastikan kuncinya aktif, punya izin Create order, dan alamat IP server Bukalaris diizinkan di akun itu, lalu simpan alamat lagi."
         : silent ? "Akun kurir belum menjawab, jadi belum pasti apakah alamat di sana sudah berubah. Simpan alamat sekali lagi."
-          : "Alamat pickup tidak bisa didaftarkan ke akun kurir tokomu. Tidak ada yang diubah; periksa alamat dan nomor HP lalu coba lagi.");
+          : "Alamat jemput tidak bisa didaftarkan ke akun kurir tokomu. Tidak ada yang diubah; periksa alamat dan nomor HP lalu coba lagi.");
       e.cause = err;
       throw e;
     }
@@ -187,7 +187,7 @@ export async function setPickupAddress(scope: SellerScope, raw: unknown): Promis
       .set({ addressText, updatedBy: scope.userId, updatedAt: new Date() })
       .where(and(eq(storePickupArea.storeId, scope.storeId), eq(storePickupArea.areaId, pickup.areaId)))
       .returning({ storeId: storePickupArea.storeId });
-    if (updated.length === 0) throw new DomainError("conflict", "Area pickup baru saja diubah. Muat ulang halaman lalu simpan lagi.");
+    if (updated.length === 0) throw new DomainError("conflict", "Area jemput baru saja diubah. Muat ulang halaman lalu simpan lagi.");
     if (!registered) return;
     // The account must still be the one the address was registered with (a key replaced meanwhile is another account).
     const done = await exec
@@ -238,7 +238,7 @@ export async function shippingOptions(
   const [origin] = await inStore(scope, (scope) =>
     scope.exec.select({ areaId: storePickupArea.areaId }).from(storePickupArea).where(eq(storePickupArea.storeId, scope.storeId)),
   );
-  if (!origin) throw new DomainError("no_pickup_area", "Toko belum mengatur area pickup.");
+  if (!origin) throw new DomainError("no_pickup_area", "Toko belum mengatur alamat jemput.");
   const account = await selectShippingAccount(scope);
   const weightKg = parcelWeightKg(cart.lines);
   if (account.kind === "seller_owned") {

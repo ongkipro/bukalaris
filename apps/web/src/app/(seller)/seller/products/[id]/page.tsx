@@ -23,6 +23,7 @@ import { angka, rupiah } from "@/lib/format";
 import { productStatusLabel, productStatusTone } from "@/lib/status";
 import {
   ACCESS_LINKS_MAX,
+  bulkOffer,
   can,
   canonicalSlug,
   getProduct,
@@ -201,6 +202,7 @@ export default async function ProductPage({ params, searchParams }: PageProps<"/
                             <span className="min-w-0 truncate">{[v.color, v.size, v.sku && `SKU ${v.sku}`].filter(Boolean).map((t) => `${t} · `)}<span className="tabular-nums" data-testid="variant-catalog-id">{v.catalogId}</span></span>
                             <CopyButton value={v.catalogId} label={`ID varian ${v.title}`} />
                           </span>
+                          {bulkOffer(v) && <span className="block text-xs text-muted-foreground tabular-nums" data-testid="variant-bulk">Grosir {bulkOffer(v)!.min}+ pcs: {rupiah(bulkOffer(v)!.price)}/pcs</span>}
                           {v.hidden && <StatusBadge label="Disembunyikan" tone="secondary" className="mt-1" />}
                         </TableCell>
                         <TableCell place="amount" numeric>{write ? <CellEdit field="price" name={name} productId={p.id} variantId={v.id} value={v.price} /> : rupiah(v.price)}</TableCell>

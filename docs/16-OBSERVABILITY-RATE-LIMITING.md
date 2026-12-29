@@ -118,7 +118,7 @@ deployment document records the chosen topology and the trusted-proxy list.
 | RL-AFF-SIGNUP | Affiliate application (AF-11 `/affiliate/apply`) | IP → email fingerprint → day | 429; no account-existence hint | 5 / hour per IP, 3 / day per email (implemented locally, T-110) |
 | RL-AFF-LOGIN | Affiliate sign-in and recovery | as RL-LOGIN on the affiliate audience | as RL-LOGIN | as RL-LOGIN |
 | RL-CLICK | Referral click `GET /r/[token]` (HTTP-27) | IP → link token → affiliate → IP + link | **Redirect without capturing a click** (the buyer is never blocked) | per IP 120 / 10 min; per link 600 / 10 min |
-| RL-CODE | Affiliate code resolution at checkout | IP → cart → store; invalid guesses counted separately | Same "unknown code" result and checkout continues (a code never fails checkout) | 10 invalid / 10 min per cart |
+| RL-CODE (not reached since D-113: the checkout takes no code) | Affiliate code resolution at checkout | IP → cart → store; invalid guesses counted separately | Same "unknown code" result and checkout continues (a code never fails checkout) | 10 invalid / 10 min per cart |
 | RL-ACCT-SEARCH | Owner console account search (SA-23) | Staff → case → global | 429 "rate limited"; counted without query text | 30 / 10 min per staff |
 | RL-ISSUE | "Lapor masalah" submit (SA-50) | Staff → page id | Refusal creates no record, text kept for retry | 10 / hour, burst 3 / min (UX-22) |
 | RL-PUBLIC-REPORT | Public content report (SF-13, HTTP-20, Phase 2) | IP → target store/product → day, plus challenge | 429 or challenge; never an automatic takedown | OPEN until activation |

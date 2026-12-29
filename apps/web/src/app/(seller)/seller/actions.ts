@@ -43,6 +43,8 @@ const variantFields = (f: FormData, prefix = "") => ({
   price: text(f, `${prefix}price`),
   weightGrams: text(f, `${prefix}weightGrams`),
   trackStock: f.get(`${prefix}trackStock`) === "on",
+  // T-213: absent where a form has no quantity price; the stored one stays.
+  ...(f.has(`${prefix}bulkPrice`) ? { bulkMinQuantity: text(f, `${prefix}bulkMinQuantity`), bulkPrice: text(f, `${prefix}bulkPrice`) } : {}),
   // T-44: only physical variant forms carry colour and size; an absent field keeps the stored value.
   ...(f.has(`${prefix}color`) ? { color: text(f, `${prefix}color`), size: text(f, `${prefix}size`) } : {}),
 });

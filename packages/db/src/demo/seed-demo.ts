@@ -26,7 +26,7 @@ import { and, asc, count, countDistinct, eq, inArray, like, sql } from "drizzle-
 import { addVariant, createProduct, getProduct } from "../seller/commerce/catalog.ts";
 import { checkoutShippingOptions, placeOrder, searchDestinationAreas } from "../seller/commerce/checkout.ts";
 import { createDb, platformDb, type Db } from "../client.ts";
-import { addProductMedia, createCollection, createPage, setStoreLogo, updateStoreSettings } from "../storefront/content.ts";
+import { addProductMedia, addStoreImage, createCollection, createPage, setStoreLogo, updateStoreSettings } from "../storefront/content.ts";
 import { runOnce } from "../ops/jobs/jobs.ts";
 import "../ops/jobs/notify.ts"; // registers the order e-mail handler
 import { checkReturn } from "../seller/commerce/order-endings.ts";
@@ -59,7 +59,7 @@ import { answerReview, listReviews, setReviewStatus, submitReview } from "../sto
 import { setCartLine } from "../storefront/storefront.ts";
 import { DEMO_AFFILIATE, demoAffiliate, demoClick, joinDemoProgramme, settleDemoCommissions } from "./affiliate.ts";
 import { HISTORY_ORDERS, pickOrigin, planHistory, planTraffic, type Origin } from "./history.ts";
-import { DEMO_ADMIN, DEMO_BUYERS, DEMO_EMAIL_DOMAIN, DEMO_PASSWORD, DEMO_SLUG_PREFIX, DEMO_STORES, demoPages, INCOMPLETE_ADDRESS_BUYER, NO_COD_AREA_INDEX, type DemoStore } from "./data.ts";
+import { DEMO_ADMIN, DEMO_BUYERS, DEMO_EMAIL_DOMAIN, DEMO_PASSWORD, DEMO_SLUG_PREFIX, DEMO_STORES, DEMO_VIDEO_ID, demoPages, INCOMPLETE_ADDRESS_BUYER, NO_COD_AREA_INDEX, type DemoStore } from "./data.ts";
 import { initialsOf, placeholderPng } from "./png.ts";
 
 export type SeedDemoOptions = {
@@ -446,11 +446,16 @@ export async function seedDemo(db: Db, opts: SeedDemoOptions = {}): Promise<Seed
       // Published landing page tailored to the store's flagship product, using the store's accent and hero photo.
       const lpProduct = catalog.find((p) => p.active)!;
       const lpId = await createLandingPage(owner, { title: s.landing.title, slug: s.landing.slug });
+      const lpImage = async (name: string, alt: string) => (await addStoreImage(owner, await loadDemoImage(s.slug, `${name}.webp`, () => placeholderPng({ hue: s.hue + 30, initials: initialsOf(s.name), size: placeholderSize }), forcePlaceholder), alt, persist)).id;
       const lpBlocks: LandingBlock[] = [
-        { ...(newBlock("hero", "demohero") as Extract<LandingBlock, { type: "hero" }>), headline: s.landing.headline, subheadline: s.landing.subheadline, mediaId: lpProduct.coverMediaId, ctaLabel: s.landing.ctaLabel },
+        { ...(newBlock("hero", "demohero") as Extract<LandingBlock, { type: "hero" }>), headline: s.landing.headline, subheadline: s.landing.subheadline, mediaId: await lpImage("lp-hero", s.landing.headline) },
+        { ...(newBlock("signs", "demosgn1") as Extract<LandingBlock, { type: "signs" }>), title: s.landing.signsTitle, items: s.landing.signs },
         { ...(newBlock("benefits", "demoben1") as Extract<LandingBlock, { type: "benefits" }>), title: s.landing.benefitsTitle, items: s.landing.benefits },
+        { ...(newBlock("image", "demoimg1") as Extract<LandingBlock, { type: "image" }>), mediaId: await lpImage("lp-detail", s.landing.detailCaption), caption: s.landing.detailCaption },
+        { ...(newBlock("video", "demovid1") as Extract<LandingBlock, { type: "video" }>), videoId: DEMO_VIDEO_ID, title: "Contoh video produk", mediaId: await lpImage("lp-video", "Sampul contoh video produk") },
+        { ...(newBlock("steps", "demostp1") as Extract<LandingBlock, { type: "steps" }>), title: s.landing.stepsTitle, items: s.landing.steps },
         { ...(newBlock("testimonials", "demotes1") as Extract<LandingBlock, { type: "testimonials" }>), title: s.landing.testimonialsTitle, items: s.landing.testimonials },
-        { ...(newBlock("faq", "demofaq1") as Extract<LandingBlock, { type: "faq" }>), title: s.landing.faqTitle, items: s.landing.faq },
+        { ...(newBlock("guarantee", "demogua1") as Extract<LandingBlock, { type: "guarantee" }>), title: "", items: s.landing.guarantee },
         { ...(newBlock("order", "demoord1") as Extract<LandingBlock, { type: "order" }>), productId: lpProduct.productId, title: s.landing.orderTitle, note: s.landing.orderNote },
       ];
       const lp = (await getLandingPage(owner, lpId))!;
@@ -470,7 +475,7 @@ export async function seedDemo(db: Db, opts: SeedDemoOptions = {}): Promise<Seed
       for (const kw of ["bandung", "jakarta", "surabaya", "wamena"]) await searchDestinationAreas(kw, fakeProviders.shipping, sf);
       const sellable = catalog.filter((p) => p.active);
       const affiliateLinks = await joinDemoProgramme(appDb, owner, affiliateId, s.slug, sellable[0]!.productId);
-      let referred = 0; // every other order of the affiliate comes through a link, the rest by its typed code
+      let referred = 0; // the affiliate's links take turns
       const byAffiliate = prng(9000 + storeIndex); // apart from both others
       const origins = prng(5000 + storeIndex); // apart from `rng`, whose sequence decides the plan below
       // Promotions: the public voucher is old enough for the past orders that used it; the running flash sale is made after the orders.
@@ -527,7 +532,7 @@ export async function seedDemo(db: Db, opts: SeedDemoOptions = {}): Promise<Seed
         const courier = isCod || rng() < 0.5 ? "JNE" : "SiCepat";
         const quote = await checkoutShippingOptions(sf, area.id, { lines: o.lines.map((l) => ({ quantity: l.quantity, weightGrams: l.p.weightGrams[l.vi]! })), subtotal }, fakeProviders.shipping);
         const affiliateOrder = affiliateLinks !== null && createdAt.getTime() > Date.now() - 75 * DAY_MS && byAffiliate() < 0.25;
-        const viaLink = affiliateOrder && referred++ % 2 === 0 ? affiliateLinks[(referred >> 1) % affiliateLinks.length] : undefined;
+        const viaLink = affiliateOrder ? affiliateLinks[referred++ % affiliateLinks.length] : undefined;
         const { orderId } = await placeOrder(
           appDb,
           cartId,
@@ -543,7 +548,6 @@ export async function seedDemo(db: Db, opts: SeedDemoOptions = {}): Promise<Seed
             paymentMethod: isCod ? "cod" : "bank_transfer",
             shippingQuote: formatShippingQuote(quote.options),
             ...(useVoucher ? { voucherCode: voucher.code } : {}),
-            ...(affiliateOrder && !viaLink ? { affiliateCode: DEMO_AFFILIATE.code } : {}),
           },
           fakeProviders,
           viaLink ? { referral: { clickIds: [await demoClick(appDb, viaLink)] } } : {},

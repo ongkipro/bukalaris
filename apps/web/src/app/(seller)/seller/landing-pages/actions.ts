@@ -4,8 +4,8 @@ import { requirePortalCsrf } from "@/lib/auth-csrf";
 import { sellerScope } from "@/lib/context";
 import { savedAt } from "@/lib/errors";
 import {
+  ADDABLE_BLOCKS,
   appendBlock,
-  BLOCK_TYPES,
   createLandingPage,
   createLandingPageFromProduct,
   DomainError,
@@ -78,9 +78,9 @@ export async function updateSettingsAction(pageId: number, f: FormData) {
 
 export async function addBlockAction(pageId: number, f: FormData) {
   await requirePortalCsrf(f, editor(pageId));
-  const type = text(f, "type") as BlockType;
   await edit(pageId, f, async (doc, scope) => {
-    if (!BLOCK_TYPES.includes(type)) throw new DomainError("bad_block", "Jenis blok tidak dikenal.");
+    const type = ADDABLE_BLOCKS.find((t) => t === text(f, "type"));
+    if (!type) throw new DomainError("bad_block", "Jenis blok tidak dikenal.");
     const block = newBlock(type);
     if (block.type === "order") {
       const products = await listOrderableProducts(scope);
@@ -111,10 +111,14 @@ function blockFromForm(type: BlockType, id: string, f: FormData): unknown {
   const rows = (max: number, keys: string[], first: string) =>
     Array.from({ length: max }, (_, i) => Object.fromEntries(keys.map((k) => [k, t(`items.${i}.${k}`)]))).filter((r) => r[first]!.trim() !== "");
   switch (type) {
-    case "hero": return { id, type, headline: t("headline"), subheadline: t("subheadline"), mediaId: nullableId(t("mediaId")), ctaLabel: t("ctaLabel") };
+    case "hero": return { id, type, headline: t("headline"), subheadline: t("subheadline"), mediaId: nullableId(t("mediaId")) };
     case "text": return { id, type, body: t("body") };
     case "image": return { id, type, mediaId: nullableId(t("mediaId")), caption: t("caption") };
-    case "benefits": return { id, type, title: t("title"), items: rows(8, ["title", "body"], "title") };
+    case "video": return { id, type, videoId: t("videoId"), title: t("title"), portrait: t("portrait") === "1", mediaId: nullableId(t("mediaId")) };
+    case "signs":
+    case "benefits":
+    case "steps":
+    case "guarantee": return { id, type, title: t("title"), items: rows(8, ["title", "body"], "title") };
     case "testimonials": return { id, type, title: t("title"), items: rows(8, ["quote", "name", "note"], "quote") };
     case "faq": return { id, type, title: t("title"), items: rows(12, ["q", "a"], "q") };
     case "cta": return { id, type, label: t("label"), note: t("note") };

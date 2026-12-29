@@ -42,9 +42,9 @@ test("sandbox: connect a seller test key, register a Jakarta pickup, quote, orde
   await page.getByRole("list", { name: "Hasil pencarian area" }).getByRole("button").first().click();
   await expect(page.getByRole("main").getByRole("status")).toHaveText("Tersimpan.");
   await page.goto("/seller/shipping");
-  const pickup = page.getByRole("form", { name: "Alamat pickup" });
-  await pickup.getByLabel("Alamat lengkap pickup").fill("Jl. Medan Merdeka Barat No. 1 (uji sandbox)");
-  await pickup.getByLabel("Nama penanggung jawab pickup").fill("Uji Sandbox");
+  const pickup = page.getByRole("form", { name: "Alamat jemput" });
+  await pickup.getByLabel("Alamat jemput lengkap").fill("Jl. Medan Merdeka Barat No. 1 (uji sandbox)");
+  await pickup.getByLabel("Nama penanggung jawab").fill("Uji Sandbox");
   await pickup.getByLabel("Nomor HP penanggung jawab").fill("081234567890");
   await pickup.getByRole("button", { name: "Simpan dan daftarkan alamat" }).click();
   // T-115 (decision 41): the account is confirmed as new and dedicated (its order list is read on the key) before shipping is ready.

@@ -2,7 +2,7 @@ import { angka } from "@/lib/format";
 import { StoreLogo } from "@/components/store-logo";
 import type { LogoImage } from "@/lib/media";
 import { socialUrl, type MenuEntry, type MenuId, type StoreContact, type Template } from "@bukalaris/db";
-import { ChevronDownIcon, MenuIcon, MessageCircleIcon, SearchIcon, ShoppingBagIcon, XIcon } from "lucide-react";
+import { ChevronDownIcon, HouseIcon, LayoutGridIcon, MenuIcon, MessageCircleIcon, SearchIcon, ShoppingBagIcon, TagIcon, XIcon } from "lucide-react";
 import Link from "next/link";
 import { waLink } from "../_lib";
 import { HeaderSearch } from "./header-search";
@@ -37,8 +37,8 @@ function fitsOneLine(storeName: string, logo: LogoImage | null, menu: MenuEntry[
 
 /**
  * Header (store name, search, cart, navigation) of the storefront shell; shared by the `(shop)` layout and the seller theme preview (D-56).
- * Etalase has three shapes, chosen by its own width (globals.css). Narrow: menu button, name, search icon and cart, and the menu is a native
- * popover drawer, which needs no script. From 48rem: two lines with a search field. From 67rem: one line.
+ * Etalase has three shapes, chosen by its own width (globals.css). Narrow: menu button (in the bottom bar where that shows, {@link ShellTabs}), name,
+ * search icon and cart; the home page has the search field in a line of its own instead of the icon. The menu is a native popover drawer, which needs no script. From 48rem: two lines with a search field. From 67rem: one line.
  * `cartCount`: pieces in the buyer's cart; the preview has no buyer and passes none. Butik draws the word "Keranjang" from a 24rem container on;
  * elsewhere the icon stands alone and the word stays in the accessible name.
  */
@@ -61,7 +61,7 @@ export function ShellHeader({ storeName, base, template, menus: { header }, logo
         <HeaderSearch base={base} keepQuery={template === "etalase"} />
       </div>
       <Link
-        href={`${base}/search`}
+        href={`${base}/search?q=`}
         aria-label="Cari produk"
         className="sf-search-link inline-flex size-11 shrink-0 items-center justify-center rounded-full outline-none hover:bg-muted focus-visible:ring-3 focus-visible:ring-ring/50"
       >
@@ -122,6 +122,26 @@ export function ShellHeader({ storeName, base, template, menus: { header }, logo
     )}
     </div>
   </header>
+  );
+}
+
+const TAB = "flex min-h-14 w-full flex-col items-center justify-center gap-1 text-xs text-muted-foreground -outline-offset-2! aria-[current]:font-semibold aria-[current]:text-foreground [&_svg]:size-5";
+
+/**
+ * T-216 (D-114): Etalase's bar at the bottom of a phone, with the places a buyer goes back to. globals.css hides it on a wide page and on a page with a
+ * bar of its own (`data-bottom-bar`: buy, checkout), where the header keeps the menu button. "Menu" opens the header's drawer.
+ */
+export function ShellTabs({ base, menus: { header }, categories, promo }: Pick<ShellData, "base" | "menus"> & { categories: boolean; promo: boolean }) {
+  if (header.length === 0) return null;
+  return (
+    <nav aria-label="Pintasan toko" className="sf-tabs sticky bottom-0 z-20 border-t bg-background pb-[env(safe-area-inset-bottom)]">
+      <ul className="flex">
+        <li className="flex-1"><MenuLink base={base} href="" className={TAB}><HouseIcon aria-hidden />Beranda</MenuLink></li>
+        <li className="flex-1"><MenuLink base={base} href="/search" className={TAB}>{categories ? <><LayoutGridIcon aria-hidden />Kategori</> : <><SearchIcon aria-hidden />Cari</>}</MenuLink></li>
+        {promo && <li className="flex-1"><MenuLink base={base} href="/promo" className={TAB}><TagIcon aria-hidden />Promo</MenuLink></li>}
+        <li className="flex-1"><button type="button" popoverTarget={MENU_ID} aria-label="Buka menu" className={TAB}><MenuIcon aria-hidden />Menu</button></li>
+      </ul>
+    </nav>
   );
 }
 

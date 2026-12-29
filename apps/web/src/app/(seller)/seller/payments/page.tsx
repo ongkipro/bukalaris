@@ -260,7 +260,7 @@ function DetailsForm({ details, failed }: { details: PaymentAccountDetails | nul
           <Input id="destinationAreaId" name="destinationAreaId" defaultValue={details?.destinationAreaId ?? ""} required maxLength={64} pattern="[A-Za-z0-9_\-]{1,64}" autoComplete="off" />
         </div>
         <div className="grid gap-2 sm:col-span-2">
-          <Label htmlFor="shipperEmail">E-mail pengirim</Label>
+          <Label htmlFor="shipperEmail">Email pengirim</Label>
           <Input id="shipperEmail" name="shipperEmail" type="email" defaultValue={details?.shipperEmail ?? ""} required maxLength={254} />
         </div>
         <div className="grid gap-2 sm:col-span-2">

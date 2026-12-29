@@ -9,14 +9,12 @@ import { listReturn } from "@/lib/paging";
 import { verifyAffiliateStepUp } from "@/lib/step-up";
 import {
   applyToStore,
-  createCode,
   createLink,
   db,
   DomainError,
   listOwnMemberships,
   renameLink,
   respondToAffiliatePayment,
-  revokeCode,
   revokeLink,
   setOwnBankDetails,
 } from "@bukalaris/db";
@@ -57,7 +55,7 @@ async function keep(targetPage: string, section: string, op: () => Promise<strin
 }
 
 /** The list a step was taken from, with its filter and page. */
-const linksFrom = (back: unknown) => listReturn(back, LINKS, ["hari", "urut", "q", "toko", "tautan", "kode"]);
+const linksFrom = (back: unknown) => listReturn(back, LINKS, ["hari", "urut", "q", "toko", "tautan"]);
 /** After an answer to a payment: the commission list it was given from, else the home. */
 const answeredFrom = (back: unknown): [page: string, section: string] =>
   typeof back === "string" && back.startsWith(LEDGER) ? [listReturn(back, LEDGER, ["status", "toko", "bulan", "sebelum"]), "main"] : [HOME, "aff-history"];
@@ -160,25 +158,6 @@ export async function revokeLinkAction(f: FormData) {
     const linkId = posInt(text(f, "linkId"), "Tautan tidak valid.");
     await revokeLink(db(), affiliate.id, linkId);
     return "link_revoked";
-  });
-}
-
-export async function createCodeAction(_: KeepFormState, f: FormData): Promise<KeepFormState> {
-  const { affiliate } = await requireAffiliate();
-  return keep(LINKS, "codes-heading", async () => {
-    await requirePortalCsrf(f);
-    await createCode(db(), affiliate.id, { code: text(f, "code") });
-    return "code_created";
-  });
-}
-
-export async function revokeCodeAction(f: FormData) {
-  await requirePortalCsrf(f, LINKS);
-  const { affiliate } = await requireAffiliate();
-  await run(linksFrom(f.get("back")), "codes-heading", async () => {
-    const codeId = posInt(text(f, "codeId"), "Kode tidak valid.");
-    await revokeCode(db(), affiliate.id, codeId);
-    return "code_revoked";
   });
 }
 

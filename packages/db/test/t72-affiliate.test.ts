@@ -109,6 +109,13 @@ describe("SA-11: masked list and diagnostic view", () => {
     expect(d).toMatchObject({ id: a.affiliateId, userId: a.userId, maskedName: "R*** K***", maskedEmail: maskEmail(a.email), maskedPhone: "***5432", status: "active", identitySuspended: false, activeSessions: 2 });
     expect(d.memberships).toEqual([expect.objectContaining({ storeId: s.storeId, status: "active" })]);
     expect(d.openCases.map((x) => x.caseNumber)).toEqual([c.caseNumber]);
+    expect(d.risk).toEqual({ clicks: 0, orders: 0, voided: 0, selfReferral: 0, refused: 0, nonNavigation: 0 });
+    // Only this account's own counts, and only those of the last 30 days (T-214).
+    const other = await affiliateAccount("081298765433");
+    await admin.execute(sql`insert into affiliate_counter (day, kind, affiliate_id, n) values
+      ((now() at time zone 'UTC')::date, 'click_captured', ${a.affiliateId}, 7), ((now() at time zone 'UTC')::date - 40, 'click_captured', ${a.affiliateId}, 90),
+      ((now() at time zone 'UTC')::date, 'self_referral_suppressed', ${a.affiliateId}, 2), ((now() at time zone 'UTC')::date, 'click_captured', ${other.affiliateId}, 50)`);
+    expect((await affiliateAccountDiagnostics(op, String(a.affiliateId))).risk).toMatchObject({ clicks: 7, selfReferral: 2 });
     const json = JSON.stringify(d);
     for (const raw of [a.email, "Rina", "Kartika", "6281298765432"]) expect(json).not.toContain(raw);
     for (const bad of ["999999", "1e3", "01", "-1", "abc", ""]) expect(await code(affiliateAccountDiagnostics(op, bad))).toBe("not_found");

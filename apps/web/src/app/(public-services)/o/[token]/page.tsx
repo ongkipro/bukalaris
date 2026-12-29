@@ -88,7 +88,7 @@ export default async function OrderStatusPage({ params, searchParams }: PageProp
       <h2 id="payment-heading" className="font-semibold">Pembayaran</h2>
       {paySaved && <Notice saved={paySaved} savedText={paymentSavedText[paySaved]} />}
       {!refund && <Notice error={typeof error === "string" ? error : undefined} />}
-      {p.environment === "sandbox" && <p className="text-xs text-muted-foreground" data-testid="test-order">Pesanan uji (akun pembayaran sandbox): tidak ada uang sungguhan yang ditagih.</p>}
+      {p.environment === "sandbox" && <p className="text-xs text-muted-foreground" data-testid="test-order">Pesanan uji coba: tidak ada uang sungguhan yang ditagih.</p>}
       <dl className="grid grid-cols-[1fr_auto] gap-x-4 gap-y-1 tabular-nums">
         <dt>Metode</dt><dd className="text-right font-mono">{p.channelCode}</dd>
         <dt>Biaya layanan pembayaran</dt><dd className="text-right">{rupiah(p.adminFeeIdr)}</dd>
@@ -336,7 +336,7 @@ export default async function OrderStatusPage({ params, searchParams }: PageProp
       {!awaited && transferSection}
       {own && own.refunds.length > 0 && (
         <section aria-labelledby="seller-refund-heading" className={CARD} data-testid="seller-refunds">
-          <h2 id="seller-refund-heading" className="font-semibold">Refund dari penjual</h2>
+          <h2 id="seller-refund-heading" className="font-semibold">Pengembalian dana dari penjual</h2>
           <p className="text-muted-foreground">Dibayar langsung oleh {o.storeName} dan dicatat pada pesanan ini. Hubungi penjual bila belum kamu terima.</p>
           <ul className="divide-y rounded-lg border">
             {own.refunds.map((r) => (

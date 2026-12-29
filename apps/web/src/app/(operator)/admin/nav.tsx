@@ -46,10 +46,9 @@ export async function adminNav(op: OperatorScope, caps: readonly PlatformCapabil
 
 /** Single settings by name, found by Ctrl/⌘ K. */
 const SETTINGS: (PaletteSetting & { cap: PlatformCapability })[] = [
-  { href: "/admin/settings#perusahaan", label: "Data perusahaan", note: "Pengaturan platform", words: "npwp pkp alamat rekening faktur pajak", cap: "tax.manage" },
   { href: "/admin/settings#terms", label: "Syarat penjual", note: "Pengaturan platform", words: "versi tinjauan penasihat", cap: "settings.manage" },
   { href: "/admin/settings#referensi", label: "Referensi teknis", note: "Pengaturan platform", words: "host domain label alamat dicadangkan subdomain batas laju rate limit", cap: "settings.manage" },
-  { href: "/admin/settings/providers#gates", label: "Saklar live", note: "Kesehatan provider", words: "produksi autolaris", cap: "providers.read" },
+  { href: "/admin/settings/providers#gates", label: "Saklar live", note: "Kesehatan penyedia", words: "produksi autolaris", cap: "providers.read" },
   { href: "/admin/shipping?tab=tarif#margin", label: "Margin ongkir", note: "Kurir dan ongkir", cap: "shipping.manage" },
   { href: "/admin/shipping?tab=tarif#kebijakan", label: "Diskon ongkir dan rute akun", note: "Kurir dan ongkir", cap: "shipping.manage" },
   { href: "/admin/shipping?tab=kurir#layanan", label: "Layanan kurir", note: "Kurir dan ongkir", words: "ekspedisi", cap: "shipping.manage" },
@@ -63,6 +62,11 @@ const outOfMenu = (caps: readonly PlatformCapability[]): PaletteSetting[] => {
   return consoleNavigation(caps).flatMap((g) => g.items.filter((i) => !shown.has(i.href)).map((i) => ({ href: i.href, label: i.label, note: g.label })));
 };
 export const adminSettings = (caps: readonly PlatformCapability[]): PaletteSetting[] => [
+  ...(caps.includes("tax.manage") && caps.includes("billing.read")
+    ? [caps.includes("settings.manage")
+      ? { href: "/admin/settings#perusahaan", label: "Data perusahaan", note: "Pengaturan platform", words: "npwp pkp alamat rekening faktur pajak" }
+      : { href: "/admin/billing?tab=paket#perusahaan", label: "Data perusahaan", note: "Langganan", words: "npwp pkp alamat rekening faktur pajak" }]
+    : []),
   ...SETTINGS.filter((s) => caps.includes(s.cap)).map(({ href, label, note, words }) => ({ href, label, note, words })),
   ...outOfMenu(caps),
   { href: "/account/security", label: "Kata sandi dan verifikasi dua langkah", note: "Keamanan akun", words: "2fa totp password" },

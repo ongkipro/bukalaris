@@ -104,9 +104,9 @@ test("a store's own Mengantar account: a used account is refused, the dedicated 
   await page.goto("/seller/shipping");
   await expect(page.getByTestId("shipping-ready")).toHaveText("Belum siap");
   await expect(page.getByTestId("shipping-gaps")).toContainText("belum dikonfirmasi khusus untuk toko ini");
-  const pickup = page.getByRole("form", { name: "Alamat pickup" });
-  await pickup.getByLabel("Alamat lengkap pickup").fill("Jl. Braga No. 10, samping toko roti");
-  await pickup.getByLabel("Nama penanggung jawab pickup").fill("Budi Pemilik");
+  const pickup = page.getByRole("form", { name: "Alamat jemput" });
+  await pickup.getByLabel("Alamat jemput lengkap").fill("Jl. Braga No. 10, samping toko roti");
+  await pickup.getByLabel("Nama penanggung jawab").fill("Budi Pemilik");
   await pickup.getByLabel("Nomor HP penanggung jawab").fill("081234567890");
   await pickup.getByRole("button", { name: "Simpan dan daftarkan alamat" }).click();
   await expect(status(page)).toBeVisible();

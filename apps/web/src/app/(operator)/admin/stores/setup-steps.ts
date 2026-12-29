@@ -4,7 +4,7 @@ import type { SellingBlocker } from "@bukalaris/db";
 export const SETUP_STEP_LABEL: Record<SellingBlocker, string> = {
   terms: "Setujui Ketentuan Penjual",
   mengantar_account: "Hubungkan akun Mengantar khusus toko ini",
-  pickup: "Isi alamat pickup",
+  pickup: "Isi alamat jemput",
   couriers: "Nyalakan kurir dan COD",
   webhook: "Pasang webhook Mengantar",
   autolaris: "Hubungkan akun AutoLaris",

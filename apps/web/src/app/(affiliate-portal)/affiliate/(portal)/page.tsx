@@ -22,6 +22,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { NativeSelect } from "@/components/ui/native-select";
+import { SupportContact } from "@/components/support-contact";
 import { Table, TableBody, TableCell, TableFooter, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Textarea } from "@/components/ui/textarea";
 import { SELLER_PAYS_DISCLOSURE,
@@ -229,9 +230,11 @@ export default async function AffiliateOverviewPage({ searchParams }: PageProps<
         title={`Halo, ${affiliate.displayName}`}
         note={<>{DAY.format(new Date())}{open.length > 0 ? <> · <strong className="font-semibold text-foreground">{angka(open.length)} pembayaran perlu ditanggapi</strong></> : rows.length > 0 && tiles.length === 0 && " · beres, tidak ada yang menunggu"}</>}
         shortcuts={[
-          { href: "/affiliate/links?panel=baru", label: "Buat tautan", icon: <LinkIcon /> },
-          { href: "/affiliate/links?panel=kode", label: "Buat kode", icon: <TicketIcon /> },
-          ...(affiliate.status === "active" ? [{ href: "/affiliate?panel=ajukan", label: "Ajukan ke toko", icon: <StoreIcon /> }] : []),
+          ...(affiliate.status === "active" ? [
+            { href: "/affiliate/links?panel=baru", label: "Buat tautan", icon: <LinkIcon /> },
+            { href: "/affiliate/links?panel=kode", label: "Buat kode", icon: <TicketIcon /> },
+            { href: "/affiliate?panel=ajukan", label: "Ajukan ke toko", icon: <StoreIcon /> },
+          ] : []),
           { href: bank && affiliate.twoFactorEnabled ? "/affiliate/profile?panel=rekening" : "/affiliate/profile#profile-bank-heading", label: bank ? "Ganti rekening" : "Isi rekening", icon: <LandmarkIcon /> },
         ]}
       />
@@ -241,7 +244,8 @@ export default async function AffiliateOverviewPage({ searchParams }: PageProps<
         <aside role="alert" className="grid gap-1 rounded-lg bg-danger-soft px-4 py-3 text-sm text-destructive">
           <p className="font-semibold">Status akun afiliasi: {affiliateAccountStatusLabel[affiliate.status] ?? affiliate.status}.</p>
           {affiliate.statusReason && <p>Alasan: {affiliate.statusReason}</p>}
-          <p className="text-xs">Tautan, kode, dan pengajuan baru berhenti sementara. Komisi yang sudah tercatat tetap ada.</p>
+          <p className="text-xs">Tautan dan pengajuan baru berhenti sementara. Komisi yang sudah tercatat tetap ada.</p>
+          <SupportContact className="mt-1" />
         </aside>
       )}
 
@@ -282,13 +286,18 @@ export default async function AffiliateOverviewPage({ searchParams }: PageProps<
         className="text-sm"
         action={affiliate.status === "active" && (
           <SidePanel name="ajukan" title="Ajukan ke toko" wide trigger={<><PlusIcon data-icon="inline-start" aria-hidden />Ajukan ke toko</>}>
+            {eligibleStores.length === 0 ? (
+              <PanelBody>
+                <EmptyState title="Belum ada toko baru di daftar">Kamu sudah terdaftar di semua toko yang membuka program, atau belum ada toko yang membuka pendaftaran afiliasi.</EmptyState>
+              </PanelBody>
+            ) : (
             <KeepForm action={applyToStoreAction} className={keepPanelClass} aria-label="Ajukan bergabung ke toko" data-testid="apply-store-form">
               <PanelBody>
                 <input type="hidden" name="noticeVersion" value={notice.version} />
                 <div className="grid content-start gap-2">
                   <Label htmlFor="apply-store-select">Pilih toko yang membuka program</Label>
                   <NativeSelect id="apply-store-select" name="storeId" required defaultValue={String(preselected?.storeId ?? "")}>
-                    <option value="">{eligibleStores.length > 0 ? "— Pilih toko —" : "Tidak ada toko baru di daftar"}</option>
+                    <option value="">— Pilih toko —</option>
                     {eligibleStores.map((st) => (
                       <option key={st.storeId} value={st.storeId}>
                         {st.name} ({st.slug}) · standar {rateLabel(st.defaultRateBps)}
@@ -321,12 +330,13 @@ export default async function AffiliateOverviewPage({ searchParams }: PageProps<
               </PanelBody>
               <PanelFooter><SubmitButton pendingText="Mengajukan…">Ajukan bergabung ke toko</SubmitButton></PanelFooter>
             </KeepForm>
+            )}
           </SidePanel>
         )}
         data-testid="affiliate-memberships-section"
       >
         {rows.length === 0 ? (
-          <EmptyState pose="money" title="Belum bergabung ke toko mana pun">Ajukan ke toko, lalu bagikan tautan atau kodemu.</EmptyState>
+          <EmptyState pose="money" title="Belum bergabung ke toko mana pun">Ajukan ke toko, lalu bagikan tautanmu.</EmptyState>
         ) : (
           <Table cards aria-label="Toko dan komisinya">
             <TableHeader>

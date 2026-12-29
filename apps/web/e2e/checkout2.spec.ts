@@ -41,14 +41,23 @@ test("checkout quotes couriers per destination area; COD gating and the server r
   await expect(courierRadios(page)).toHaveCount(0);
   await expect(page.locator("input[name=paymentMethod]")).toHaveCount(0);
   await page.getByRole("button", { name: "Buat pesanan" }).click();
-  await expect(page.getByLabel(/Cari kelurahan/)).toBeFocused();
-  await page.getByLabel(/Cari kelurahan/).fill("bandung");
-  await page.getByRole("button", { name: "Cari area" }).click();
-  await expect(page.getByRole("list", { name: "Hasil pencarian area" }).getByRole("listitem")).toHaveCount(2);
+  await expect(page.getByLabel("Kecamatan tujuan")).toBeFocused();
+  await page.getByLabel("Kecamatan tujuan").fill("bandung");
+  await page.getByRole("button", { name: "Cari kecamatan" }).click();
+  await expect(page.getByRole("list", { name: "Hasil pencarian kecamatan" }).getByRole("listitem")).toHaveCount(2);
   await evidence(page, info, "60-checkout-area-search");
 
-  await page.getByRole("link", { name: /^Pilih Cihapit/ }).click();
-  await expect(page.getByTestId("destination-area")).toContainText("Cihapit, Bandung Wetan");
+  // The kecamatan has three kelurahan: none is chosen for the buyer, and no courier is quoted before one is.
+  await page.getByRole("link", { name: /^Pilih Bandung Wetan/ }).click();
+  const village = page.getByLabel("Kelurahan / desa");
+  await expect(village.getByRole("option")).toHaveText(["Pilih kelurahan", "Cihapit", "Citarum", "Tamansari"]);
+  await expect(page.getByLabel("Kecamatan tujuan")).toHaveValue("Bandung Wetan, Bandung");
+  await expect(village).toBeFocused();
+  await expect(courierRadios(page)).toHaveCount(0);
+  await village.selectOption("Citarum");
+  await expect(page.getByLabel("Kode pos")).toHaveValue("40115");
+  await village.selectOption("Cihapit");
+  await expect(page.getByLabel("Kode pos")).toHaveValue("40114");
   // Unsupported POS is hidden; SiCepat refuses COD; JNE (supports COD) is preselected.
   await expect(courierRadios(page)).toHaveCount(2);
   await expect(page.getByText(/POS Indonesia/)).toHaveCount(0);
@@ -62,7 +71,8 @@ test("checkout quotes couriers per destination area; COD gating and the server r
   await forceSiCepat(page);
   await fillRecipient(page);
   await expect(await submitExpectingError(page)).toContainText("tidak melayani COD");
-  await expect(page.getByTestId("destination-area")).toContainText("Cihapit, Bandung Wetan");
+  await expect(page.getByLabel("Kelurahan / desa").locator("option:checked")).toHaveText("Cihapit");
+  await expect(page.getByLabel("Kode pos")).toHaveValue("40114");
   await expect(page.getByLabel("Alamat lengkap")).not.toHaveValue(""); // nothing has to be typed twice
 
   // JNE COD is fine: 89.000 + COD ongkir 17.500 -> 106.500.
@@ -77,6 +87,23 @@ test("checkout quotes couriers per destination area; COD gating and the server r
   await evidence(page, info, "62-checkout-confirmation-cod");
 });
 
+test("typing another kecamatan drops the chosen one; a kelurahan or postal code finds its place at once", async ({ page }) => {
+  await cartWithKaos(page);
+  await chooseDestination(page, "menteng");
+  await expect(page.getByLabel("Kode pos")).toHaveValue("10310"); // the only kelurahan of that kecamatan is filled in
+  await expect(courierRadios(page)).toHaveCount(2);
+  await page.getByLabel("Kecamatan tujuan").pressSequentially(" x");
+  await expect(courierRadios(page)).toHaveCount(0);
+  await expect(page.locator("input[name=destinationAreaId]")).toHaveCount(0);
+  await expect(page.getByLabel("Kelurahan / desa")).toBeDisabled();
+  for (const [keyword, name] of [["tamansari", "Tamansari"], ["40115", "Citarum"]] as const) {
+    await page.getByLabel("Kecamatan tujuan").fill(keyword);
+    await page.getByRole("link", { name: new RegExp(`^Pilih ${name}, Bandung Wetan`) }).click();
+    await expect(page.getByLabel("Kelurahan / desa").locator("option:checked")).toHaveText(name);
+    await expect(courierRadios(page)).toHaveCount(2);
+  }
+});
+
 test("a store without a pickup area cannot be checked out; an area without COD hides COD", async ({ page }, info) => {
   // Toko B (seed) has no pickup area: the buyer is told before filling anything.
   await page.goto("/s/toko-b");
@@ -84,8 +111,9 @@ test("a store without a pickup area cannot be checked out; an area without COD h
   await page.getByRole("button", { name: "Tambah ke keranjang" }).click();
   await page.getByRole("link", { name: "Checkout" }).click();
   await expectCheckout(page, "Toko Bima");
-  await expect(page.getByRole("main").getByRole("alert")).toContainText("belum mengatur area pickup");
-  await expect(page.getByLabel(/Cari kelurahan/)).toHaveCount(0);
+  await expect(page.getByRole("main").getByRole("alert")).toContainText("belum mengatur alamat jemput");
+  await expect(page.getByTestId("store-way-out").getByRole("link", { name: "Kembali ke toko" })).toHaveAttribute("href", /\/s\/toko-b$/);
+  await expect(page.getByLabel("Kecamatan tujuan")).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Buat pesanan" })).toHaveCount(0);
   await evidence(page, info, "63-checkout-no-pickup-area");
 

@@ -11,13 +11,13 @@ import { buttonVariants } from "@/components/ui/button";
 const TITLE: Record<SetupStepId, string> = {
   terms: "Setujui Ketentuan Penjual",
   mengantar_account: "Hubungkan akun Mengantar khusus toko ini",
-  pickup: "Isi alamat pickup",
+  pickup: "Isi alamat jemput",
   couriers: "Nyalakan kurir dan COD",
-  webhook: "Pasang webhook Mengantar",
+  webhook: "Aktifkan pembaruan status paket Mengantar",
   autolaris: "Hubungkan akun AutoLaris",
   bank_account: "Isi rekening bank",
 };
-const WEBHOOK_NOTE = "Tanpa webhook, status paket telat diperbarui.";
+const WEBHOOK_NOTE = "Tanpa pembaruan otomatis, status paket telat diperbarui.";
 /** What a seller needs to know about a step that is still open. */
 const NOTE: Partial<Record<SetupStepId, string>> = {
   couriers: "COD dinyalakan per kurir.",
@@ -48,7 +48,7 @@ export function SetupChecklistCard({ checklist }: { checklist: SetupChecklist })
         empty={
           <span className="flex flex-wrap gap-x-6 gap-y-1">
             {!checklist.productOnSale && <span data-testid="setup-product-note">Toko sudah siap, tinggal pasang produk. <Link href="/seller/products" className={TEXT_LINK}>Buka Produk</Link></span>}
-            {!webhookStep.done && <span data-testid="setup-webhook-note">{WEBHOOK_NOTE} <Link href={webhookStep.href} className={TEXT_LINK}>Pasang webhook</Link></span>}
+            {!webhookStep.done && <span data-testid="setup-webhook-note">{WEBHOOK_NOTE} <Link href={webhookStep.href} className={TEXT_LINK}>Aktifkan pembaruan</Link></span>}
           </span>
         }
       />

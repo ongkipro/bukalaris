@@ -80,10 +80,10 @@ test("a store on its own courier account: pickup registered, couriers and COD fi
   // 2. Shipping page: not ready until the pickup address is registered with that account.
   await page.goto("/seller/shipping");
   await expect(page.getByTestId("shipping-ready")).toHaveText("Belum siap");
-  await expect(page.getByTestId("shipping-gaps")).toContainText("Alamat pickup belum terdaftar");
-  const pickup = page.getByRole("form", { name: "Alamat pickup" });
-  await pickup.getByLabel("Alamat lengkap pickup").fill("Jl. Braga No. 10, samping toko roti");
-  await pickup.getByLabel("Nama penanggung jawab pickup").fill("Budi Pemilik");
+  await expect(page.getByTestId("shipping-gaps")).toContainText("Alamat jemput belum terdaftar");
+  const pickup = page.getByRole("form", { name: "Alamat jemput" });
+  await pickup.getByLabel("Alamat jemput lengkap").fill("Jl. Braga No. 10, samping toko roti");
+  await pickup.getByLabel("Nama penanggung jawab").fill("Budi Pemilik");
   await pickup.getByLabel("Nomor HP penanggung jawab").fill("081234567890");
   await saveAndReload(page, pickup, "Simpan dan daftarkan alamat", "/seller/shipping");
   // T-115 (ADR-0013 decision 41): shipping is ready only once the owner confirmed the account as new and dedicated to this store.
@@ -131,7 +131,6 @@ test("a store on its own courier account: pickup registered, couriers and COD fi
   await evidence(buyerPage, info, "t105-checkout-no-cod");
 
   // Another province: COD on JNE only (SiCepat refuses COD on the route). The buyer orders COD with JNE.
-  await buyerPage.getByRole("link", { name: "Ubah" }).click();
   await chooseDestination(buyerPage, "gubeng", /^Pilih Gubeng/);
   await expect(buyerPage.locator('input[name="paymentMethod"][value="cod"]')).toHaveCount(1);
   await buyerPage.locator('input[name="courier"][value="JNE"]').check();

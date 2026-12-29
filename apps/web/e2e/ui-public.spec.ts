@@ -148,7 +148,7 @@ test("buyer pages: the store leads checkout and its tab; fields have a 3:1 bound
   await page.goto("/s/toko-a");
   await page.keyboard.press("Tab");
   await page.keyboard.press("Tab");
-  const menuButton = page.getByRole("button", { name: "Buka menu" });
+  const menuButton = page.locator("header").getByRole("button", { name: "Buka menu" }); // on a phone page with the bottom bar it stands there (D-114)
   if (await menuButton.isVisible()) {
     await expect(menuButton).toBeFocused(); // on a phone the menu button stands before the name (D-95)
     await page.keyboard.press("Tab");

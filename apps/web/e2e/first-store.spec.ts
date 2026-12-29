@@ -118,7 +118,7 @@ async function orderByCod(buyer: Page, onCheckout?: () => Promise<void>): Promis
   // Only the courier the seller switched on; the exact amount to hand over is known before ordering.
   await expect(buyer.locator('input[name="courier"]')).toHaveCount(1);
   await expect(main(buyer)).toContainText("JNE Express");
-  await expect(buyer.getByTestId("cod-fee-JNE")).toHaveText(rp(bill.courierCollects));
+  await expect(buyer.getByTestId("cod-due")).toContainText(rp(bill.courierCollects));
   await buyer.locator('input[name="paymentMethod"][value="cod"]').check();
   const estimate = buyer.getByTestId("checkout-estimate");
   await expect(estimate).toContainText("Bayar ke kurir (COD)");
@@ -243,9 +243,9 @@ test("an invited seller sets the store up from the checklist, sells by COD and s
     await seller.getByRole("button", { name: "Cari", exact: true }).click();
     await seller.getByRole("button", { name: /^Pilih Braga/ }).click();
     await expect(seller.getByTestId("pickup-area")).toContainText("Braga, Sumur Bandung, Bandung");
-    const pickup = seller.getByRole("form", { name: "Alamat pickup" });
-    await pickup.getByLabel("Alamat lengkap pickup").fill("Jl. Braga No. 10, samping toko roti");
-    await pickup.getByLabel("Nama penanggung jawab pickup").fill("Penjual Perdana");
+    const pickup = seller.getByRole("form", { name: "Alamat jemput" });
+    await pickup.getByLabel("Alamat jemput lengkap").fill("Jl. Braga No. 10, samping toko roti");
+    await pickup.getByLabel("Nama penanggung jawab").fill("Penjual Perdana");
     await pickup.getByLabel("Nomor HP penanggung jawab").fill("081234567890");
     await pickup.getByRole("button", { name: "Simpan dan daftarkan alamat" }).click();
     await expect(seller.getByTestId("shipping-ready")).toHaveText("Siap kirim");
@@ -278,7 +278,7 @@ test("an invited seller sets the store up from the checklist, sells by COD and s
   });
 
   await test.step("the courier's status notices, from the note the checklist leaves behind", async () => {
-    await seller.getByTestId("setup-webhook-note").getByRole("link", { name: "Pasang webhook" }).click();
+    await seller.getByTestId("setup-webhook-note").getByRole("link", { name: "Aktifkan pembaruan" }).click();
     const form = seller.getByRole("form", { name: "Simpan Webhook Secret" });
     await form.getByLabel("Webhook Secret").fill(webhookSecret);
     await form.getByLabel(/Kode verifikasi/).fill(await nextCode(seller, secret));

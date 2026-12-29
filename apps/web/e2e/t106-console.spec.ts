@@ -80,7 +80,7 @@ test.describe("Owner console AutoLaris controls (SA-35, T-106)", () => {
 
     await login(page, readerEmail, "/admin");
     await page.goto("/admin/settings/providers");
-    await expect(page.getByRole("heading", { name: "Kesehatan provider", level: 1 })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Kesehatan penyedia", level: 1 })).toBeVisible();
     await expect(page.getByTestId("autolaris-production-state")).toHaveText("Tertutup");
     await expect(page.getByTestId("fee-schedule-version")).toContainText("Versi");
     await expect(page.getByTestId("providers-readonly-note")).toBeVisible();

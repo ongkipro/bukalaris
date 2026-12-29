@@ -616,6 +616,13 @@ main:has(.awning) {
   }
 }
 
+/* D-114: below the two-column width the order button sticks to the bottom; what gets the focus stops above it. */
+@media (width < 64rem) {
+  [data-buyer-checkout] form :is(a, button, input, select, summary, textarea) {
+    scroll-margin-bottom: 7rem;
+  }
+}
+
 /* A floating message stands above the save bar or the bulk bar, which has two lines on a phone. */
 .admin-ui:has([data-save-bar].sticky, [data-bulk-bar]) {
   --above-bar: 4.5rem;
@@ -1128,7 +1135,8 @@ main:has(.awning) {
 }
 [data-template="etalase"] .sf-header-search,
 .sf-menu-button,
-.sf-nav-title {
+.sf-nav-title,
+.sf-tabs {
   display: none;
 }
 [data-template="etalase"] .sf-search-link {
@@ -1195,6 +1203,32 @@ main:has(.awning) {
     display: inline-flex;
     margin-inline: -0.75rem -0.25rem;
   }
+  /* D-114: the bottom bar, on every page without a bar of its own. The menu button is in one of the two places, never in both. */
+  .sf-shell:not(:has([data-bottom-bar])) .sf-tabs {
+    display: block;
+  }
+  [data-template="etalase"] .sf-shell:has(.sf-tabs):not(:has([data-bottom-bar])) .sf-menu-button,
+  [data-template="etalase"] .sf-shell:has([data-home], .sf-search-page) .sf-search-link {
+    display: none;
+  }
+  /* Nothing shines through the header while the page moves under it. */
+  [data-template="etalase"] .sf-header {
+    background: var(--background);
+    backdrop-filter: none;
+  }
+  /* The home page has the search field in the header, in a line of its own. */
+  [data-template="etalase"] .sf-shell:has([data-home]) > * {
+    --sf-head: 6.5rem;
+  }
+  [data-template="etalase"] .sf-shell:has([data-home]) .sf-header-bar {
+    flex-wrap: wrap;
+    row-gap: 0.25rem;
+  }
+  [data-template="etalase"] .sf-shell:has([data-home]) .sf-header-search {
+    display: flex;
+    flex: 1 0 100%;
+    order: 1;
+  }
   /* A browser without popovers drops this rule and shows the menu as a line under the name. */
   [data-template="etalase"] .sf-nav:not(:popover-open) {
     display: none;
@@ -1249,6 +1283,39 @@ main:has(.awning) {
   }
   .sf-nav:popover-open [aria-current] {
     background: color-mix(in srgb, var(--primary) 10%, var(--background));
+  }
+}
+/* A phone's product page starts with the photo; the way back lies on it. */
+@container sf-head (width < 42rem) {
+  [data-template="etalase"] .sf-photo {
+    margin-top: -1.5rem;
+  }
+  [data-template="etalase"] .sf-photo > .sf-back {
+    position: absolute;
+    z-index: 1;
+    top: 0.75rem;
+    left: -0.25rem;
+    margin: 0;
+  }
+  .sf-photo > .sf-back a {
+    width: 2.75rem;
+    height: 2.75rem;
+    justify-content: center;
+    border-radius: 999px;
+    background: rgb(255 255 255 / 0.9);
+    color: var(--foreground);
+  }
+  [data-template="etalase"] .sf-photo > .sf-back svg {
+    width: 1.25rem;
+    height: 1.25rem;
+    margin: 0 0.125rem 0 0;
+  }
+  .sf-photo > .sf-back span {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
   }
 }
 .sf-nav::backdrop {

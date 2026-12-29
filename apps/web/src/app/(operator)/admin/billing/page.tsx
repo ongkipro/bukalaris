@@ -127,7 +127,7 @@ async function InvoicesTab({ op, params }: { op: OperatorScope; params: Record<s
           <Link href="/admin/billing" className={buttonVariants({ variant: "outline", size: "sm" })}>Tagihan semua toko</Link>
         </div>
       )}
-      {(bills.counts.all > 0 || q) && (
+      {(bills.counts.all > 0 || q || status) && (
         <ListToolbar
           key={storeId ?? "all"}
           action="/admin/billing"
@@ -138,7 +138,11 @@ async function InvoicesTab({ op, params }: { op: OperatorScope; params: Record<s
         />
       )}
       {bills.invoices.length === 0 ? (
-        <EmptyState filtered={!!(q || status)} title={q || status ? "Tidak ada tagihan yang cocok" : "Belum ada tagihan"} />
+        <EmptyState
+          filtered={!!(q || status)}
+          title={q || status ? "Tidak ada tagihan yang cocok" : "Belum ada tagihan"}
+          action={(q || status) && <Link href={storeId ? `/admin/billing?store=${storeId}` : "/admin/billing"} className={buttonVariants({ variant: "outline" })}>Lihat semua tagihan</Link>}
+        />
       ) : (
         <Table cards stickyHeader>
           <caption className="sr-only">Tagihan langganan, terbaru di atas</caption>

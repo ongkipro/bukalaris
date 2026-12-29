@@ -17,7 +17,7 @@ All active tasks in the 2026-11-14/15 direction work order (`T-100` to `T-117`, 
 | Group | Tasks |
 |---|---|
 | Specification and contract remainders | T-2, T-3, T-4, T-5, T-6, T-9, T-10, T-16, T-17, T-19, T-33, T-86, T-87 |
-| First launch (D-74), merged, not deployed | T-159 to T-209; what only a person can supply is in `STATUS.md` |
+| First launch (D-74), merged, not deployed | T-159 to T-210; T-211 to T-217 are in review and not merged; what only a person can supply is in `STATUS.md` |
 | Delivered locally with deferred slices, not Done | T-45, T-46, T-49, T-50, T-52, T-57, T-59, T-60, T-62, T-63, T-65, T-68, T-70, T-73, T-74, T-91, T-94 |
 | Planned product work | T-58 (buyer portal), T-66 and T-71 (statements, startup tax UI; re-scope first), T-72 (affiliate and buyer governance; slice A done 2026-12-17, slices B and C wait for T-58), T-69 (Update Log, optional) |
 | Planned runtime and release work | T-79 (local half merged 2026-12-13, PR #42; production half needs hosting, D-23) |
@@ -1000,7 +1000,7 @@ Deferred and outside the order: T-56 (external affiliate sources), T-64 (Complia
 
 ### T-53 — Implement affiliate wallet, commission release and payouts
 - Direction change 2026-11-14 (D-29, ADR-0015): SUPERSEDED in this form. No platform wallet or payout; replaced by T-108 and T-109. Do not start.
-- Status: Planned (Proposed; live release/payout gated on accepted hold/tax/fee policies)
+- Status: Superseded by T-108 and T-109 (D-29, ADR-0015): the seller pays commission outside Bukalaris
 - Primary requirement: PR-28
 - Constraints: BILL-8, DATA-11, IAM-13, PRIV-2, PRIV-4, PRIV-6, PRIV-7, NFR-2, ADR-0006, ADR-0009. Commission is eligible across all opted-in orders (prepaid and COD) only when the order is delivered AND the seller's sale is released (D-14), then after `affiliate_hold_days` (decided default: **3 days**, Owner-configurable in `SA-12`); pending attribution is not wallet cash. Commission platform fee and payout minimum/method remain OPEN. Tax rates are advisor-confirmed, versioned settings, never hard-coded or inferred from unverified secondary summaries.
 - Dependencies: T-52, T-37, T-65, T-60, T-62, T-74
@@ -1016,7 +1016,7 @@ Deferred and outside the order: T-56 (external affiliate sources), T-64 (Complia
 
 ### T-54 — Build affiliate portal, seller opt-in and Owner console affiliate administration
 - Direction change 2026-11-14 (D-29, ADR-0015): re-scoped to T-110 (store membership, shared statement, payment records, arrears queue). Do not start from this block.
-- Status: Planned (Proposed; consumes complete T-52/T-53 services and accepted UX-19/UX-20 screen contracts)
+- Status: Superseded by T-110 (D-29)
 - Primary requirement: PR-28
 - Constraints: DATA-11, BILL-8, IAM-1, IAM-3, IAM-13, PRIV-2, PRIV-6, PRIV-7, UX-19, UX-20, TD-7, ADR-0008, ADR-0009. Separate affiliate account/login/role, server-side authorization, platform ownership, aggregate-only referral outcomes and data-layer masking; no secret dashboard-link login or buyer-account substitute.
 - Dependencies: T-53, T-60, T-70
@@ -1149,7 +1149,7 @@ Owner console = the renamed Owner console (host `owner.bukalaris.com`). Startup 
 - Follow-up 2026-12-16 (`task/g3-risk-rules`, PR #78): SA-18 wires two of the four unavailable rules. `subscription_past_due` counts a store's subscription in `past_due` or `suspended` (the stored state, oldest = `past_due_at`); `shipping_account_unusable` counts shipments in `awaiting_account` while the order's own shipping account (frozen at checkout, never moved, T-48) is not active, because a provider outage or the provider switch also parks shipments there; a store-level test (any active account) would miss an order whose account was switched off while another account of the store is active, since every store keeps an active `platform_master` row. The rule counts only orders whose money the platform holds (`order_financials.money_mode` is not `seller_owned`): the D-27 direction change in 17-UX (SA-18) drops the `awaiting_account` flag for `seller_owned` stores, whose own account readiness is the seller's. `payout_age` (legacy `platform_held` only under D-27) and `affiliate_fraud` (SEC-20) stay unavailable: their thresholds are OPEN owner decisions, and the queue invents no age or ratio. Test: `packages/db/test/t63-governance.test.ts` (both flags, a suspended subscription too, the order's account `needs_key`, `pending` and `disabled`; not flagged: a booked shipment on the same account, the outage case and a `seller_owned` order; acknowledgement; the flags gone once the subscriptions are paid). E2E `apps/web/e2e/t63.spec.ts` now expects the payout-age line among the unavailable rules (the subscription line it expected is wired). Second review (separate agent, batch PR #78): CHANGES NEEDED, fixed: the t63 e2e expectation (High), the test gaps, the D-27 limit and the SA-18 row sources; open for the owner: an unpaid lapsed trial is stored `suspended` and stays flagged (an acknowledgement lasts at most 90 days), which follows the 17-UX contract ("past-due or grace expiry") but may crowd the queue; accepted ceiling: the queue reads `shipment` three times per load (no partial index). Mutations: four, each failing the new test and restored: the subscription line removed, the account rule renamed, the account-status condition dropped (the outage store is flagged too), and the join on any active account of the store instead of the order's own (the parked store is not flagged). Runs: `heavy-run --lock bukalaris-vitest`, `t63-governance`, `rls-contract`, `t50-cycle`, `t50-access` 53/53 (56 s); the platform role keeps SELECT on `order`, `shipment`, `store_shipping_account` and `store_subscription` under the T-59 contract; e2e with the batch. Mutations after the second review, each failing the rewritten test and restored: `seller_owned` orders flagged too (MONEYMODE), the shipment state ignored (NOSTATUS), only a disabled account counted (DISABLEDONLY), a suspended subscription not flagged (SUSPENDED). Runs after the review: `heavy-run --lock bukalaris-vitest`, the 22 affected files (`t52-race`, `t63-governance`, `t110-affiliate-helpers`, the catalog, checkout, digital, taxonomy, promotions, money-boundary, erasure and contract suites) 397/397 (403 s); the full suite and e2e with the batch; the platform role holds SELECT on `order_financials` (T-59 contract).
 
 ### T-72 — Account governance: affiliate and buyer accounts (search, diagnostics, suspension, buyer identifier and merge requests)
-- Status: In progress. Slice A (the affiliate kind) is delivered locally on 2026-12-17 on branch `task/t72-affiliate-governance` (D-72, migration 0042). Slice B (the buyer read side) and slice C (buyer restriction and SA-25) are open. (Proposed 2026-10-27; split from T-63 so that the store and seller-team slice does not wait for the affiliate and buyer portals.)
+- Status: Partial. Slice A (the affiliate kind) merged as #84 (2026-12-17, D-72, migration 0042), not deployed. Slice B (the buyer read side) and slice C (buyer restriction and SA-25) are open. (Proposed 2026-10-27; split from T-63 so that the store and seller-team slice does not wait for the affiliate and buyer portals.)
 - Direction change 2026-11-15 (documents only): re-scope before starting: affiliate membership is per store and managed by the seller (T-108, T-110); the Owner console keeps platform-level suspension plus the arrears queue and programme freeze of T-109.
 - Re-scope (2026-12-17, D-72), following that direction change. The slices of the Done-when below are now cut by account kind:
   - **Slice A, the affiliate kind (delivered).**
@@ -1245,7 +1245,7 @@ Owner console = the renamed Owner console (host `owner.bukalaris.com`). Startup 
 - Follow-up 2026-12-15 (`task/t71-invoice-export`): slice 2, seller half delivered locally. `exportSellerInvoices` (`packages/db/src/billing/export.ts`) returns the store's own subscription invoices created (WIB date) in a range of at most 366 days as CSV with the stored values (IDR integers, period end exclusive, times in WIB), every cell through the T-68 formula neutraliser, audited as `billing.invoices.export` (range and row count); `billing.read`, so staff and a store in arrears keep it. Route HTTP-29 `GET /seller/billing/invoices/export` and screen SC-31 `/seller/billing/export` (T-66 TX-P3), linked from SC-28. The file starts with a UTF-8 byte order mark (Excel); dates from 2000 to 2099; more than 1,000 invoices are refused, never truncated; a HEAD (405) or a navigation from another site or a sibling host (back to the form) does not run it, so it causes no audit row. Tests `test/t71-invoice-export.test.ts`, `e2e/t50.spec.ts` ("invoice CSV export"); 7 mutation checks; independent review (no P1/P2, six P3 fixed, BUILD-LOG). Not done: the Owner invoice-register export, which belongs to the TX-02 register tab (T-66 slice 1, the dormant tax screens; backlog decision on the tax screens).
 
 ### T-66 — Startup tax UI: Owner tax overview, earnings statements, voluntary identity
-- Status: Planned (Proposed; startup UI only; consumes T-65 and T-71 services and accepted UX-23 screens TX-01 to TX-03 and TX-P1 to TX-P3)
+- Status: Planned; the seller's tax-data form was delivered by T-202, the rest is open (Proposed; startup UI only; consumes T-65 and T-71 services and accepted UX-23 screens TX-01 to TX-03 and TX-P1 to TX-P3)
 - Direction change 2026-11-15 (documents only): re-scope before starting: the affiliate earnings statement and affiliate tax identity are deferred (C-A5, T-121), and a `seller_owned` store has no ledger, so seller figures come from order and payment records (T-107).
 - Primary requirement: PR-31
 - Constraints: UX-23, UX-22, UX-19, UX-18, BILL-9, DATA-15, IAM-15, PRIV-9, PRIV-10, ADR-0011, ADR-0012. Data-layer masking, capability-gated controls absent (not disabled) for operators without them, the Phase 2 screens stay out of navigation and return the not-activated page. No tax rate or legal conclusion in UI copy; statement wording is OPEN-T10 and notice wording is OPEN-T9.
@@ -1468,7 +1468,7 @@ Common contract for T-80 to T-94: Allowed Paths are scope ceilings, not instruct
 - Done when: Inventory every remaining U-item, source P2/P3 finding and per-task deferred review item with stable source reference, code recheck, requirement and disposition: covered with evidence, existing task, new atomic task, owner/external gate, duplicate or not applicable. Reconcile source totals; new tasks need one accepted primary and runnable acceptance. Verify search-only claims first. Route legal/consent claims through a current-official-source brief and qualified review, never customer promises. Run docs checks; no silently dropped findings or inferred runtime evidence.
 
 ### T-88 — Bound unpaid stock reservations and release them exactly once
-- Status: Implemented locally (2026-12-23, D-84), independently reviewed. The sweep is off without a gateway (D-79) and in live mode until the provider's paid words are verified. Open for the owner: whether an expired order gives back its voucher use.
+- Status: Merged (#87), not deployed (2026-12-23, D-84), independently reviewed. The sweep is off without a gateway (D-79) and in live mode until the provider's paid words are verified. Open for the owner: whether an expired order gives back its voucher use.
 - Direction change 2026-11-15 (documents only): a digital line with unlimited stock reserves nothing (ADR-0016 decision 19); a `bank_transfer` order expires after the store's payment window (ADR-0013 decision 37, T-113).
 - Primary requirement: PR-4
 - Constraints: D-24; TEN-1, DEL-3; existing live/approval gates stay unchanged
@@ -1480,7 +1480,7 @@ Common contract for T-80 to T-94: Allowed Paths are scope ceilings, not instruct
 - Independent review: two major findings. A key replaced within one environment made "not paid" worthless: fixed. The voucher use is not returned: kept and recorded in D-84. Also fixed after it: the refund limit when two bills were paid, a refund of late money taken out of the collected total, checks that ended without a log line, an import cycle, and a buyer text that asked for a refund already recorded.
 
 ### T-89 — Make seller collected-money and order KPIs unambiguous
-- Status: Implemented locally (2026-12-23, D-82). The definitions in docs/11 follow the recommendation the owner accepted; no independent review.
+- Status: Merged (#87), not deployed (2026-12-23, D-82). The definitions in docs/11 follow the recommendation the owner accepted; no independent review.
 - Direction change 2026-11-15 (documents only): for a `seller_owned` store, collected money is shown by method from order and payment state and labelled as paid to the seller's own accounts (T-107); sandbox test orders never count (ADR-0013 decision 11).
 - Primary requirement: PR-22
 - Constraints: D-24; TEN-1, DEL-3; existing live/approval gates stay unchanged
@@ -1492,7 +1492,7 @@ Common contract for T-80 to T-94: Allowed Paths are scope ceilings, not instruct
 - Evidence: `test/t89-order-money.test.ts` compares each figure with separately written SQL on mixed data (WIB midnight, test orders, a second store); 20 mutations each failed a named test. `e2e/dashboard.spec.ts`.
 
 ### T-90 — Specify and test rate-limit dependency failure behavior
-- Status: Implemented locally (2026-12-23, D-81), independently reviewed. Was gated on the failure policy per bucket.
+- Status: Merged (#87), not deployed (2026-12-23, D-81), independently reviewed. Was gated on the failure policy per bucket.
 - Direction change 2026-11-15 (documents only): the register additions of D-33 (doc 16) are in scope: each new bucket needs its dependency-down behaviour.
 - Primary requirement: PR-14
 - Constraints: D-24; TEN-1, DEL-3; existing live/approval gates stay unchanged
@@ -1505,7 +1505,7 @@ Common contract for T-80 to T-94: Allowed Paths are scope ceilings, not instruct
 - Independent review: no blocker. Fixed after it: a recovery link opened while the counter fails was called dead; the second-factor limiters had no failure test; a missing key ring looked like a failing store in the log; sign-in blamed the user for a store failure.
 
 ### T-91 — Deliver an operator payment-anomaly queue without state overrides
-- Status: Read-only slice implemented locally (2026-12-23, D-82): `/admin/money/anomalies` (SA-56). Open: a resolved state, a detail page with audited evidence, subscription invoices.
+- Status: Partial: read-only slice merged (#87), not deployed (2026-12-23, D-82): `/admin/money/anomalies` (SA-56). Open: a resolved state, a detail page with audited evidence, subscription invoices.
 - Direction change 2026-11-15 (documents only): a second settled attempt on one order raises the anomaly for the seller (ADR-0013 decision 27, T-106); the money is the seller's, so the operator queue shows it without any state override, as already required here.
 - Primary requirement: PR-14
 - Constraints: D-24; TEN-1, DEL-3; existing live/approval gates stay unchanged
@@ -1536,7 +1536,7 @@ Common contract for T-80 to T-94: Allowed Paths are scope ceilings, not instruct
 - Done when: Inspect actual creation/publishing paths; prove suspension and foreign/unknown-host denial over real routes. If no self-service/review entry exists, record not applicable now and explicit onboarding reopen condition, without speculative tables. If reachable, implement only the accepted server-side activation/cache predicate; feed/media/checkout/direct URLs cannot bypass it. Run lifecycle/host/tenant and browser negative tests.
 
 ### T-94 — Define and prove a staged HSTS rollout
-- Status: Local half implemented (2026-12-23, D-81), independently reviewed. The production ramp stays open until the owner approves the host list and its TLS evidence.
+- Status: Partial: local half merged (#87), not deployed (2026-12-23, D-81), independently reviewed. The production ramp stays open until the owner approves the host list and its TLS evidence.
 - Direction change 2026-11-15 (documents only): the host inventory covers both registrable domains and verified custom domains; `includeSubDomains` on `bukalaris.id` covers storefronts only (ADR-0014 decision 6).
 - Primary requirement: PR-14
 - Constraints: D-24; TEN-1, DEL-3; existing live/approval gates stay unchanged
@@ -3368,14 +3368,14 @@ Source: [ADR-0013](adr/ADR-0013-seller-owned-shipping-and-payment-accounts.md), 
 - Review: independent review 2026-12-23 (Gemini Neon High), 26 findings, fixes and refusals in `BUILD-LOG.md`; the fixes have not been reviewed again.
 
 ### T-163 — Fulfilment for many COD parcels: truthful booking errors, bulk booking, packing slip
-- Status: Implemented locally (2026-12-23, D-83)
+- Status: Merged (#87), not deployed (2026-12-23, D-83)
 - Primary requirement: PR-4
 - Risk Level: R3
 - Done: a booking error says whether a shipment exists; up to 20 orders are booked at once with a result per order; packing slips for a selection (SC-36).
 - Evidence: `test/t163-batch-fulfilment.test.ts` (refusals, unknown outcomes, partial failure, replay and parallel submit, another store, capability, billing gate, slips), `test/fulfillment.test.ts`, `e2e/fulfillment.spec.ts`.
 
 ### T-164 — First store journey: from an invitation to a delivered COD order, and a checklist that fits a COD-only store
-- Status: In progress (2026-12-23)
+- Status: Merged (#87), not deployed (2026-12-23); `e2e/first-store.spec.ts`, `docs/RUNBOOK.md` "Opening the first store"
 - Primary requirement: PR-2
 - Risk Level: R2
 
@@ -3387,7 +3387,7 @@ Source: [ADR-0013](adr/ADR-0013-seller-owned-shipping-and-payment-accounts.md), 
 - Upkeep: after moving or adding files run `codemap --changed <base>`, fix the named entries and check again.
 
 ### T-170 — Store menus and product reviews (SC-09, SC-46)
-- Status: Implemented locally (2026-12-23)
+- Status: Merged (#87), not deployed (2026-12-23)
 - Primary requirement: PR-3
 - Risk Level: R3 (public text from buyers, erasure)
 - Done: the store's own header and footer menus with one sub-level, automatic until edited; one review per line of a completed order through the order link, approved, hidden and answered by the seller, average and structured data only from shown reviews. Migration 0045.
@@ -3479,19 +3479,19 @@ Source: [ADR-0013](adr/ADR-0013-seller-owned-shipping-and-payment-accounts.md), 
 - Done when: seller, Owner and affiliate homes have no empty halves at 1024 to 1920 px; statuses pass contrast; "Buat" offers only permitted pages; list keys are covered by `e2e/t177-console-look.spec.ts`; no console page scrolls sideways at 320 px.
 
 ### T-180 — Own visit counting, and a seller home and analytics that answer a seller's questions (D-96)
-- Status: Implemented locally (2026-12-24); evidence in `BUILD-LOG.md`, 2026-12-23 and 2026-12-24
+- Status: Merged (#87), not deployed (2026-12-24); evidence in `BUILD-LOG.md`, 2026-12-23 and 2026-12-24
 - Primary requirement: PR-22
 - Risk Level: R3 (migration 0047, a public counting endpoint, a column on the order; no money or permission rule changes)
 - Done when: a tab session counts one visit and a reload none; two stores never see each other's figures; the sums by day, hour, source and payment equal the period's total; home and analytics read at 320, 390, 768 and 1440 px without sideways scroll, by mouse, touch and keyboard.
 
 ### T-181 — Voucher codes chosen by the seller (D-97)
-- Status: Implemented locally (2026-12-24); evidence in `BUILD-LOG.md`, 2026-12-23 and 2026-12-24
+- Status: Merged (#87), not deployed (2026-12-24); evidence in `BUILD-LOG.md`, 2026-12-23 and 2026-12-24
 - Primary requirement: PR-26
 - Risk Level: R3 (migration 0048, a discount that can be guessed)
 - Done when: a store holds a code once whatever its letter case; a used code cannot change; the attempt limits hold for one IPv6 /64.
 
 ### T-182 — Close the confirmed gaps against the reference product, two rounds (D-98 to D-102)
-- Status: Implemented locally (2026-12-24); evidence in `BUILD-LOG.md`, 2026-12-23 and 2026-12-24
+- Status: Merged (#87), not deployed (2026-12-24); evidence in `BUILD-LOG.md`, 2026-12-23 and 2026-12-24
 - Primary requirement: PR-2, PR-3, PR-15, PR-28, PR-30
 - Risk Level: R3 (prices, sign-in, personal data, free periods)
 - Done when: every gap of the round is built, reviewed by an agent that did not write it, and its flow passes in a browser at 320 px and on a desktop.
@@ -3499,13 +3499,13 @@ Source: [ADR-0013](adr/ADR-0013-seller-owned-shipping-and-payment-accounts.md), 
 - Left for later: SPX pickup windows, backup age in the console, affiliate erasure and click retention (owner decision), legal pages (owner and adviser).
 
 ### T-184 — The homes of the three consoles: the way of an order, a store and a commission (D-105)
-- Status: Implemented locally (2026-12-24); evidence in `BUILD-LOG.md`, 2026-12-24
+- Status: Merged (#87), not deployed (2026-12-24); evidence in `BUILD-LOG.md`, 2026-12-24
 - Primary requirement: PR-15
 - Risk Level: R2 (reads and layout; no migration, no new write)
 - Done when: the three homes, the Owner store detail and the seller affiliate detail have no empty half and no sideways scroll at 320 px, and the browser suite passes on one build.
 
 ### T-183 — The three consoles against one UI contract (D-103, D-104)
-- Status: Implemented locally (2026-12-24); A-01 followed in T-184; evidence in `BUILD-LOG.md`, 2026-12-24
+- Status: Merged (#87), not deployed (2026-12-24); A-01 followed in T-184; evidence in `BUILD-LOG.md`, 2026-12-24
 - Primary requirement: PR-15, PR-30
 - Risk Level: R3 (four-eyes steps, payout freeze, staff permissions; no migration)
 - Done when: every item of `docs/design/ADMIN-UI.md` that does not wait for the owner is built, the full database and browser suites pass on one build, and no console page scrolls sideways at 320 px.
@@ -3688,8 +3688,70 @@ Source: [ADR-0013](adr/ADR-0013-seller-owned-shipping-and-payment-accounts.md), 
 - Not in any review packet: `console-invoices.ts` in `billing/`; `buyer-contact.ts`, `orders-export.ts`, `privacy.ts`, `search.ts`, `ship-queue.ts` and the two schema files in `seller/commerce/`; pages and components without a server action. The fixes after the second review had no third pass.
 
 ### T-210 — UI review of the screens of #93
-- Status: In review (#94, CI passed on 2026-12-27), not merged, not deployed; no migration. Evidence in `BUILD-LOG.md`
+- Status: Merged (#94, 2026-12-28), not deployed; no migration. Evidence in `BUILD-LOG.md`
 - Primary requirement: PR-18
 - Risk Level: R1 (presentation; one read in seller billing follows the gateway switch)
 - Done when: no amount is cut at 320 px, every changed screen passes its browser specs at desktop and 320 px, and the affiliate link test no longer depends on row order.
 - Not taken from the review: a link on the whole COD payout row (a click beside a tick would leave the page and lose the ticks), `role="status"` on the warning lists (it hides the list from a screen reader), and dropping "Belum ada data" per landing page (the line above says it only when no page has data).
+
+### T-211 — Backups that leave the server, and documents that match the code
+- Status: Done, in review (branch `task/launch-bank-transfer`), not deployed; no migration. The script never ran against a real R2 bucket
+- Primary requirement: DR-1; no recovery time is claimed until a real restore. Procedure in `docs/RUNBOOK.md` "Offsite copy"
+- Risk Level: R3 (customer data leaves the server, encrypted)
+- Constraints: the server holds the public key only; the private key stays offline with the owner. No bucket, token or key was made.
+- Done when: `pnpm ops:check` proves encrypt, upload, a repeated upload and restore against a fake `age` target; `STATUS.md`, runbook, deploy guide and task statuses say what the code does.
+
+### T-212 — Landing page: running flash price and video
+- Status: Done, in review (branch `task/launch-bank-transfer`), not deployed; no migration
+- Primary requirement: PR-26
+- Risk Level: R2
+- Constraints: D-111. The page shows the price the checkout charges.
+- Done when: a product in a running flash sale shows that price, the old price and the end time on the landing page; the video block refuses every address that is not YouTube and requests nothing before a tap; `landing.test.ts` and `e2e/t212-offers.spec.ts` pass at desktop and 320 px.
+
+### T-213 — Quantity price ("harga grosir")
+- Status: Done, in review (branch `task/launch-bank-transfer`), not deployed; migration `0068`. D-112 confirmed by the owner on 2026-12-29
+- Primary requirement: PR-26
+- Risk Level: R3 (money)
+- Constraints: D-112. Price comes from the server; cart, checkout, chat order, abandoned cart, order correction and ad signals use one function (`seller/commerce/quantity-price.ts`).
+- Done when: `t213-quantity-price.test.ts` passes, and each of its rules fails a named test when it is broken; the migration runs on a filled database without changing a row.
+
+### T-214 — Gaps found by walking every menu and page
+- Status: Done, in review (branch `task/launch-bank-transfer`), not deployed; no migration
+- Primary requirement: PR-18
+- Risk Level: R2
+- Done when: every accepted finding below has its change and the browser specs of the touched screens pass.
+- Changed:
+  - After the transfer window the buyer no longer sees the bank account, but a warning not to transfer.
+  - Dead ends lead somewhere: page not found on the checkout host or an unused name, a checkout without pickup address or payment method, an expired hand-off, an unknown order link.
+  - The owner of a store can block an affiliate from that store and lift it. The service existed without a screen.
+  - The Owner console shows an affiliate's own counts of 30 days (clicks, orders, voided, self-referral, refused). No threshold and no verdict.
+  - A store whose subscription lapsed is not offered shortcuts it cannot use. An affiliate without a store finds the Affiliate Portal from Seller Admin; the portal is linked in the public footer.
+  - Wording: "alamat jemput", "tagihan", "alamat link", "masa coba" and "langganan habis" everywhere a person reads them; no setting names or error codes in messages.
+  - The privacy page names two retention periods the clean-up already applies: 30 days after a sign-in expired, 90 days for the sender's name of a transfer claim.
+- Not changed: `HEAD /r/<token>` answers 404 on purpose (`docs/08-DOMAIN-ROUTING.md`).
+- Waits for the owner: the effective date of the public terms; prices on the public page read from the plan; a support contact when none is set; whether "Payment gateway" stays on the plugin page as "Segera hadir" while D-79 has no date.
+
+### T-215 — Checkout with less text, no affiliate code, and a filled demo
+- Status: Done, in review (branch `task/launch-bank-transfer`), not deployed; no migration
+- Primary requirement: PR-5
+- Risk Level: R3 (commission attribution)
+- Constraints: D-113. Commission through links stays as it was; amounts and the notice about stored data stay on the page.
+- Done when: a code posted by hand earns nothing and a link still does (`e2e/t52.spec.ts`, `e2e/t110.spec.ts`); the checkout specs pass at desktop and 320 px; the demo stores have landing pages with pictures, a video and a quantity price (`demo.test.ts`).
+- Address in three fields (kecamatan, kelurahan, postal code): `t215-address.test.ts` and `e2e/checkout2.spec.ts`.
+- The demo video is a stand-in (Big Buck Bunny, Blender Foundation). The demo pictures were generated; the person in them does not exist.
+
+### T-216 — Phone view of the store and checkout, and variants without a price
+- Status: Done, in review (branch `task/launch-bank-transfer`), not deployed; no migration
+- Primary requirement: PR-5
+- Risk Level: R1 (presentation; amounts still come from the server)
+- Constraints: D-114.
+- Done when: `e2e/t216-mobile.spec.ts` (bars, menu in one place, totals equal, a focused field not covered, no sideways scroll) and the variant test in `e2e/storefront-offers.spec.ts` pass at 320 px and desktop.
+- Not done: the seller's theme preview does not draw the bottom bar.
+
+### T-217 — Landing pages without a FAQ, in a selling order
+- Status: Done, in review (branch `task/launch-bank-transfer`), not deployed; no migration
+- Primary requirement: PR-9
+- Risk Level: R1
+- Constraints: D-115.
+- Done when: `landing.test.ts` (a FAQ is not offered, an old page with one still parses, the limits of the new lists), `demo.test.ts`, and `e2e/landing.spec.ts` at 320 px and desktop pass.
+- Not done: a photo per testimonial; a picture block beside it serves meanwhile.

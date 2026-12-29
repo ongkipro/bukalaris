@@ -9,27 +9,35 @@
   container: lp / inline-size; /* its own width decides the layout, so the editor beside it shows the phone's */
   font-size: calc(1rem * var(--lp-scale));
   line-height: 1.6;
-  background: oklch(1 0 0);
+  background: oklch(0.955 0 0);
   color: oklch(0.17 0 0);
   text-wrap: pretty;
+  overflow-wrap: anywhere;
 }
-.lp[data-accent="teal"] { --lp-accent: oklch(0.52 0.1 200); --lp-accent-soft: oklch(0.96 0.02 200); }
-.lp[data-accent="emerald"] { --lp-accent: oklch(0.52 0.14 155); --lp-accent-soft: oklch(0.96 0.03 155); }
-.lp[data-accent="amber"] { --lp-accent: oklch(0.62 0.15 70); --lp-accent-soft: oklch(0.97 0.04 85); --lp-accent-fg: oklch(0.15 0 0); }
-.lp[data-accent="rose"] { --lp-accent: oklch(0.58 0.19 10); --lp-accent-soft: oklch(0.96 0.03 10); }
-.lp[data-accent="indigo"] { --lp-accent: oklch(0.5 0.17 275); --lp-accent-soft: oklch(0.96 0.02 275); }
+.lp[data-accent="teal"] { --lp-accent: oklch(0.52 0.1 200); --lp-accent-soft: oklch(0.975 0.014 200); }
+.lp[data-accent="emerald"] { --lp-accent: oklch(0.52 0.14 155); --lp-accent-soft: oklch(0.975 0.016 155); }
+.lp[data-accent="amber"] { --lp-accent: oklch(0.62 0.15 70); --lp-accent-soft: oklch(0.975 0.022 85); --lp-accent-fg: oklch(0.15 0 0); }
+.lp[data-accent="rose"] { --lp-accent: oklch(0.58 0.19 10); --lp-accent-soft: oklch(0.975 0.016 10); }
+.lp[data-accent="indigo"] { --lp-accent: oklch(0.5 0.17 275); --lp-accent-soft: oklch(0.975 0.014 275); }
 .lp[data-scale="compact"] { --lp-scale: 0.92; }
 .lp[data-scale="large"] { --lp-scale: 1.12; }
 
-.lp-wrap {
-  width: 100%;
-  max-width: 40rem;
-  margin-inline: auto;
-  padding-inline: 1rem;
+/* The page is one column: pictures run to its edges, words keep a margin. Beside a wide screen's column the ground is tinted. */
+.lp-page { display: flex; flex: 1; flex-direction: column; width: 100%; max-width: 44rem; margin-inline: auto; background: oklch(1 0 0); }
+.lp-wrap { width: 100%; padding-inline: 1rem; }
+@container lp (min-width: 40rem) {
+  .lp-wrap { padding-inline: 2.5rem; }
 }
-@container lp (min-width: 48rem) {
-  .lp-wrap { max-width: 44rem; padding-inline: 1.5rem; }
-}
+
+/* One rhythm: a section brings its own space, two white ones share it, and a picture has none. */
+.lp-sec { padding-block: 2.5rem; }
+.lp-sec:not(.lp-tint, .lp-sec-media) + .lp-sec:not(.lp-tint, .lp-sec-media) { padding-top: 0; }
+.lp-tint { background: oklch(0.97 0 0); }
+.lp-sec-media { padding-top: 2rem; padding-bottom: 0; }
+.lp-sec-media .lp-img { margin-top: 1.5rem; }
+.lp-media figcaption { padding-top: 0.75rem; }
+.lp-media:has(figcaption) + .lp-media { margin-top: 2rem; }
+.lp-media:has(figcaption):is(:last-child, :has(+ .lp-tint)) { padding-bottom: 2rem; }
 
 /* Type scale in em so the document's font scale moves everything together. */
 .lp-h1 { font-size: 2em; line-height: 1.1; letter-spacing: -0.025em; font-weight: 700; text-wrap: balance; }
@@ -50,7 +58,7 @@
   gap: 0.5em;
   min-height: 2.75rem;
   padding: 0.625em 1.5em;
-  border-radius: 999px;
+  border-radius: 0.5rem;
   background: var(--lp-accent);
   color: var(--lp-accent-fg);
   font-weight: 600;
@@ -72,20 +80,30 @@
 .lp-card { border: 1px solid oklch(0.88 0 0); border-radius: 1rem; background: oklch(1 0 0); }
 .lp-soft { background: var(--lp-accent-soft); }
 .lp-accent-text { color: var(--lp-accent); }
-.lp-accent-border { border-color: var(--lp-accent); }
-.lp-img { width: 100%; height: auto; border-radius: 1rem; background: oklch(0.96 0 0); object-fit: cover; }
+.lp-img { width: 100%; height: auto; background: oklch(0.96 0 0); object-fit: cover; }
 .lp-link { color: inherit; text-decoration: underline; text-underline-offset: 0.2em; border-radius: 0.25rem; }
 .lp-brand { color: inherit; text-decoration: none; border-radius: 0.25rem; }
 .lp-brand:hover { text-decoration: underline; text-underline-offset: 0.2em; }
 
+.lp-step { display: grid; place-items: center; width: 2em; height: 2em; flex-shrink: 0; border: 1px solid oklch(0.6 0 0); border-radius: 999px; font-size: 0.875em; font-weight: 600; font-variant-numeric: tabular-nums; }
+/* On a phone one promise a line, what it is beside what it means; on a wide screen side by side. */
+.lp-guarantee li { display: grid; grid-template-columns: 2fr 3fr; gap: 0 1rem; align-items: baseline; padding-block: 0.75rem; }
+.lp-guarantee li + li { border-top: 1px solid oklch(0.9 0 0); }
+@container lp (min-width: 40rem) {
+  .lp-guarantee { display: grid; grid-template-columns: repeat(auto-fit, minmax(8rem, 1fr)); gap: 1.5rem; }
+  .lp-guarantee li { display: block; padding-block: 0; }
+  .lp-guarantee li + li { border-top: 0; }
+}
+
 /* Platform order component. */
 .lp-option {
   display: flex;
+  flex-wrap: wrap; /* enlarged text: the price goes below the name */
   align-items: center;
-  gap: 0.75em;
+  gap: 0.25em 0.75em;
   padding: 0.875em 1em;
   border: 1px solid oklch(0.6 0 0);
-  border-radius: 0.75rem;
+  border-radius: 0.5rem;
   cursor: pointer;
 }
 .lp-option:has(:checked) { border-color: var(--lp-accent); background: var(--lp-accent-soft); }

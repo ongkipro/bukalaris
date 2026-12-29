@@ -1,6 +1,6 @@
 # Syarat Penjual Bukalaris (Versi 2 — Draf Menunggu Tinjauan Penasihat Hukum)
 
-> **Catatan internal (jangan dimasukkan ke kolom `body` migrasi):** Dokumen ini adalah draf versi 2 untuk menggantikan versi 1 pada `packages/db/drizzle/0024_t116_seller_terms.sql`. Teks di bawah garis pemisah disusun netral terhadap penyedia gerbang pembayaran (sesuai ADR-0017), mencantumkan entitas pengelola, dan menautkan halaman legal publik. Jangan dibuatkan migrasi sebelum penasihat hukum/privasi meninjau dan menyetujuinya.
+> **Catatan internal (jangan ikut diterbitkan):** Dokumen ini adalah draf versi 2 untuk menggantikan versi 1 pada `packages/db/drizzle/0024_t116_seller_terms.sql`. Teks di bawah garis pemisah disusun netral terhadap penyedia gerbang pembayaran (sesuai ADR-0017), mencantumkan entitas pengelola, dan menautkan halaman legal publik. Terbitkan lewat `/admin/settings` hanya setelah penasihat hukum/privasi meninjau dan menyetujuinya; tidak perlu migrasi.
 
 - **Judul kolom `title`:** `Syarat Penjual Bukalaris (Versi 2)`
 - **Target berlaku:** tanggal peluncuran, setelah tinjauan penasihat hukum; diterbitkan lewat konsol pengelola
