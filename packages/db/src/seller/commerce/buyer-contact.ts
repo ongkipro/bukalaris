@@ -40,6 +40,7 @@ async function reachable(scope: SellerScope, ids: number[]) {
     const rows = await exec
       .select({
         id: order.id, status: order.status, paymentMethod: order.paymentMethod, buyerName: order.buyerName, buyerPhone: order.buyerPhone, courier: order.courier, trackingNumber: order.trackingNumber,
+        address: order.shippingAddress, area: order.destinationAreaLabel, hasPhysical: order.hasPhysical,
         shipmentStatus: shipment.status, providerStatus: shipment.providerStatus,
         /** As frozen when the order was placed: the store may have other accounts by now. */
         accounts: orderBankTransfer.accounts, payBy: bankTransferDeadline(), uniqueCode: UNIQUE_CODE_IDR,
@@ -57,13 +58,13 @@ async function reachable(scope: SellerScope, ids: number[]) {
 }
 
 /** What a parcel on its way needs from the buyer: the courier could not deliver it, or carries it back. */
-function rescue(o: { status: string; shipmentStatus: string | null; providerStatus: string | null }): "undelivered" | "returning" | null {
+export function parcelTrouble(o: { status: string; shipmentStatus: string | null; providerStatus: string | null }): "undelivered" | "returning" | null {
   if (o.status !== "shipped" || !o.providerStatus) return null;
   if (o.shipmentStatus === "problem" && categoryKey(o.providerStatus) === "UNDELIVERED") return "undelivered";
   return o.shipmentStatus === "in_transit" && parcelStateOf(o.providerStatus) === "returning" ? "returning" : null;
 }
 
-/** Per order the WhatsApp link that opens a chat about it: store, order number, items and, while the courier still has to collect it, the COD bill. A parcel to rescue names courier and waybill and asks when the buyer can receive it; an unpaid bank transfer names the amount, the deadline and the accounts the order was placed with. */
+/** Per order the WhatsApp link that opens a chat about it: store, order number, items and, while the courier still has to collect it, the COD bill; while it waits for a confirmation also the address, for the buyer to check. A parcel to rescue names courier and waybill and asks when the buyer can receive it; an unpaid bank transfer names the amount, the deadline and the accounts the order was placed with. */
 export async function buyerChats(scope: SellerScope, ids: number[]): Promise<Map<number, string>> {
   const orders = await reachable(scope, ids);
   if (orders.length === 0) return new Map();
@@ -79,7 +80,7 @@ export async function buyerChats(scope: SellerScope, ids: number[]): Promise<Map
     const items = own.slice(0, ITEMS_MAX).map((l) => `${l.title} · ${l.variant} × ${l.quantity}`).join(", ") + (own.length > ITEMS_MAX ? `, dan ${own.length - ITEMS_MAX} barang lain` : "");
     const waiting = o.status === "awaiting_confirmation" || o.status === "on_hold";
     const cod = o.paymentMethod === "cod" && !["completed", "cancelled", "returned"].includes(o.status) ? ` Total COD ${money(o.bill)}, dibayar ke kurir saat barang tiba.` : "";
-    const trouble = rescue(o);
+    const trouble = parcelTrouble(o);
     if (trouble) {
       const parcel = `kurir${o.courier ? ` ${o.courier}` : ""}${o.trackingNumber ? ` (resi ${o.trackingNumber})` : ""}`;
       const hello = `Halo ${recoveryGreeting(o.buyerName)}, kami dari ${scope.storeName}.`;
@@ -88,8 +89,10 @@ export async function buyerChats(scope: SellerScope, ids: number[]): Promise<Map
         : `${hello} Pesanan #${o.id} sedang dibawa ${parcel} kembali ke toko: ${items}. Apakah Anda masih mau menerimanya? Kalau ya, kapan Anda bisa menerima paketnya?`)!];
     }
     if (o.accounts && remindable(o))
-      return [o.id, waUrl(o.buyerPhone, `Halo ${recoveryGreeting(o.buyerName)}, kami dari ${scope.storeName}. Pesanan #${o.id} belum dibayar: ${items}. ${howToPay(o)} Kalau sudah transfer, abaikan pesan ini atau kirim buktinya.`)!];
-    const text = `Halo ${recoveryGreeting(o.buyerName)}, kami dari ${scope.storeName}${waiting ? ", mau konfirmasi" : " soal"} pesanan #${o.id}: ${items}.${cod}${waiting ? " Apakah pesanan ini jadi dikirim?" : ""}`;
+      return [o.id, waUrl(o.buyerPhone, `Halo ${recoveryGreeting(o.buyerName)}, kami dari ${scope.storeName}. Pesanan #${o.id} belum dibayar: ${items}. ${howToPay(o)} Kalau sudah transfer, kirim buktinya sebelum batas waktu, supaya pesanan tidak batal otomatis.`)!];
+    // The one check before a COD parcel leaves: the buyer reads the address too. In no other message.
+    const to = waiting && o.hasPhysical && o.address ? ` Dikirim ke: ${[o.address, o.area].filter(Boolean).join(", ").replace(/\s+/g, " ").trim()}.` : "";
+    const text = `Halo ${recoveryGreeting(o.buyerName)}, kami dari ${scope.storeName}${waiting ? ", mau konfirmasi" : " soal"} pesanan #${o.id}: ${items}.${cod}${to}${waiting ? (to ? " Apakah pesanan dan alamatnya sudah benar?" : " Apakah pesanan ini jadi dikirim?") : ""}`;
     return [o.id, waUrl(o.buyerPhone, text)!];
   }));
 }

@@ -11,6 +11,14 @@ export const PROOF_STATUS_LABEL = { sent: "Terkirim, menunggu penjual", accepted
  */
 export function BankTransferInstruction({ bank, storeName }: { bank: BuyerBankTransfer; storeName: string }) {
   if (bank.confirmed || bank.orderStatus !== "awaiting_payment") return null;
+  // The buyer has done their part, and the order is not cancelled by itself while the proof waits: nothing here may ask for the money again.
+  if (bank.proofs.some((p) => p.status === "sent"))
+    return (
+      <div className="grid gap-1 rounded-lg bg-muted/60 p-3.5 text-sm" data-testid="proof-waiting">
+        <p className="font-semibold">Bukti sudah terkirim. Jangan transfer lagi.</p>
+        <p className="text-muted-foreground">Penjual sedang mencocokkan dana masuk; pesanan tidak dibatalkan otomatis selama bukti menunggu dicek.</p>
+      </div>
+    );
   // The order is cancelled by the next clean-up run; until then the account numbers must not invite a late transfer.
   if (bank.expired)
     return (

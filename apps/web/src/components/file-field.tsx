@@ -9,27 +9,30 @@ const size = (bytes: number) => (bytes < 1024 * 1024 ? `${Math.max(1, Math.round
 
 /**
  * A native file field with an Indonesian button; the chosen files stand below it with a small picture, name and size. `label` names the field for
- * everybody, `hint` holds the limits in one line. The server decides what it takes. Without JavaScript the browser's own field shows.
+ * everybody, `hint` holds the limits in one line. The server decides what it takes; with `maxFiles` and `maxBytes` the form is not sent with a choice it would refuse. Without JavaScript the browser's own field shows.
  */
-export function FileField({ name, label, button = "Pilih foto", accept = "image/jpeg,image/png,image/webp", multiple = false, required = false, hint, form }: { name: string; label: string; button?: string; accept?: string; multiple?: boolean; required?: boolean; hint?: string; /** The id of the form it belongs to, when it stands inside another one. */ form?: string }) {
+export function FileField({ name, label, button = "Pilih foto", accept = "image/jpeg,image/png,image/webp", multiple = false, required = false, hint, form, maxFiles = Infinity, maxBytes = Infinity }: { name: string; label: string; button?: string; accept?: string; multiple?: boolean; required?: boolean; hint?: string; /** The id of the form it belongs to, when it stands inside another one. */ form?: string; /** Said before a large upload is sent off; the server checks again. */ maxFiles?: number; maxBytes?: number }) {
   const id = useId();
   const input = useRef<HTMLInputElement>(null);
   const [files, setFiles] = useState<File[]>([]);
   useEffect(() => {
     const form = input.current?.form;
-    const empty = () => setFiles([]);
+    const empty = () => { setFiles([]); input.current?.setCustomValidity(""); };
     form?.addEventListener("reset", empty);
     return () => form?.removeEventListener("reset", empty);
   }, []);
+  const refusal = (chosen: File[]) => (chosen.length > maxFiles ? `Maksimal ${maxFiles} foto.` : chosen.some((f) => f.size > maxBytes) ? `Ukuran tiap foto maksimal ${size(maxBytes)}.` : "");
+  const problem = refusal(files);
   return (
     <div className="grid grid-cols-[minmax(0,1fr)] justify-items-start gap-2 text-sm">
       <span id={id} className="font-medium">{label}</span>
       <label className={cn(buttonVariants({ variant: "outline" }), "relative max-w-full cursor-pointer has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-ring noscript:h-auto")}>
-        <input ref={input} type="file" name={name} form={form} accept={accept} multiple={multiple} required={required} aria-labelledby={`${id} ${id}button`} aria-describedby={hint ? `${id}hint` : undefined} onChange={(e) => setFiles([...(e.target.files ?? [])])} className="sr-only noscript:not-sr-only noscript:min-w-0" />
+        <input ref={input} type="file" name={name} form={form} accept={accept} multiple={multiple} required={required} aria-labelledby={`${id} ${id}button`} aria-describedby={[hint && `${id}hint`, problem && `${id}problem`].filter(Boolean).join(" ") || undefined} aria-invalid={!!problem || undefined} onChange={(e) => { const chosen = [...(e.target.files ?? [])]; e.target.setCustomValidity(refusal(chosen)); setFiles(chosen); }} className="sr-only noscript:not-sr-only noscript:min-w-0" />
         <UploadIcon data-icon="inline-start" aria-hidden className="noscript:hidden" />
         <span id={`${id}button`} className="noscript:hidden">{files.length ? "Ganti pilihan" : button}</span>
       </label>
       {hint && <p id={`${id}hint`} className="text-xs text-muted-foreground">{hint}</p>}
+      {problem && <p id={`${id}problem`} role="alert" className="text-destructive">{problem} Pilih lagi.</p>}
       {files.length > 0 && (
         <ul aria-label="File dipilih" className="grid w-full gap-2">
           {files.map((f, i) => (
