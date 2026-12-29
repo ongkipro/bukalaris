@@ -2,7 +2,8 @@
 
 import { requireCartCsrf } from "@/lib/auth-csrf";
 
-import { captureCheckoutSession, checkoutPromotionPreview, db, defaultProviders, DomainError, getBuyerOrder, placeOrder, areaPlace, type AreaPlace, requestPaymentCheck, resolveBuyerOrder, retryOrderPayment, searchDestinationAreas, storefrontScope, type CheckoutTotal } from "@bukalaris/db";
+import { captureCheckoutSession, checkoutPromotionPreview, db, defaultProviders, DomainError, getBuyerOrder, placeOrder, areaPlace, type AreaPlace, requestPaymentCheck, resolveBuyerOrder, retryOrderPayment, storefrontScope, type CheckoutTotal } from "@bukalaris/db";
+import { findAreas } from "@/lib/area-search";
 import { userError, withError } from "@/lib/errors";
 import { log } from "@/lib/log";
 import { referralContext } from "@/lib/referral";
@@ -19,7 +20,7 @@ export async function searchAreas(store: string, q: string): Promise<{ areas: ({
   const ctx = typeof q === "string" ? await checkoutCart(store) : null;
   if (!ctx?.cartId) return { error: "Keranjang tidak ditemukan. Muat ulang halaman ini." };
   try {
-    const areas = await searchDestinationAreas(q.slice(0, 100), undefined, ctx.scope, { clientIp: await clientIp() });
+    const areas = await findAreas(ctx.scope, q.slice(0, 100), { clientIp: await clientIp() });
     return { areas: areas.map(({ id, label }) => ({ id, ...areaPlace(label) })) };
   } catch (err) {
     return { error: userError(err) };

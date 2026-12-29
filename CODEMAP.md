@@ -66,7 +66,7 @@ docs/*
 | `apps/*` | 1 |
 | `apps/web/*` | 12 |
 | `apps/web/src/*` | 6 |
-| `apps/web/src/lib/*` | 38 |
+| `apps/web/src/lib/*` | 39 |
 | `apps/web/src/components/*` | 85 |
 | `apps/web/src/app/(seller)/seller/*` | 40 |
 | `apps/web/src/app/(operator)/admin/*` | 29 |
@@ -74,7 +74,7 @@ docs/*
 | `apps/web/src/app/(affiliate-portal)/affiliate/(portal)/*` | 11 |
 | `apps/web/src/app/(identity)/*` | 4 |
 | `apps/web/src/app/(identity)/account/*` | 3 |
-| `apps/web/src/app/(checkout)/checkout/*` | 13 |
+| `apps/web/src/app/(checkout)/checkout/*` | 14 |
 | `apps/web/src/app/(public-services)/*` | 5 |
 | `apps/web/src/app/(public-services)/api/*` | 2 |
 | `apps/web/src/app/(storefront)/s/*/*` | 6 |
@@ -471,6 +471,7 @@ docs/*
 
 - [apps/web/src/lib](apps/web/src/lib): server and client helpers for Better Auth, CSRF, request context, security headers, media storage, formatting, labels, and logging.
 - [apps/web/src/lib/auth.ts](apps/web/src/lib/auth.ts): per-surface Better Auth instances (`owner`, `seller`, `affiliate`, `buyer`, `local`) with host-bound cookies, TOTP/MFA hooks, and closed secret-leak endpoints.
+- [apps/web/src/lib/area-search.ts](apps/web/src/lib/area-search.ts): `findAreas`, the destination search of the checkout and the hand-entered order; one answer per store and keyword is kept for ten minutes.
 - [apps/web/src/lib/auth-client.ts](apps/web/src/lib/auth-client.ts): browser POST helper routing security-relevant auth actions through `/api/auth/*` so origin, CSRF, and rate checks apply.
 - [apps/web/src/lib/auth-csrf.ts](apps/web/src/lib/auth-csrf.ts): server-side portal and cart CSRF tokens; refuses ambiguous duplicate session or cart cookies. On a store's own domain the store comes from the header the proxy sets, which a client cannot send.
 - [apps/web/src/lib/auth-csrf-token.mts](apps/web/src/lib/auth-csrf-token.mts): pure Node HMAC CSRF token primitive and strict exact-origin validator with no Referer or sibling-host fallback.
@@ -705,6 +706,7 @@ Route-by-route inventory, service links, capabilities, and status live in the co
 - [apps/web/src/app/(checkout)/checkout/forms.ts](apps/web/src/app/%28checkout%29/checkout/forms.ts): ids of the two forms of the page (area search, order), so every step works without JavaScript.
 - [apps/web/src/app/(checkout)/checkout/field.tsx](apps/web/src/app/%28checkout%29/checkout/field.tsx): checkout field with a real label that moves up once the field is used.
 - [apps/web/src/app/(checkout)/checkout/checkout-frame.tsx](apps/web/src/app/%28checkout%29/checkout/checkout-frame.tsx): the checkout page's own frame (D-89): form column beside a recessed summary, a bar on top on phones; the footer links the terms and privacy policy on the platform host, which the checkout host does not serve.
+- [apps/web/src/app/(checkout)/checkout/retry-quote.tsx](apps/web/src/app/%28checkout%29/checkout/retry-quote.tsx): "Coba lagi" beside a failed shipping quote; asks again in place.
 - [apps/web/src/app/(checkout)/checkout/area-picker.tsx](apps/web/src/app/%28checkout%29/checkout/area-picker.tsx): kecamatan search, kelurahan list and postal code; each choice loads the page again in place, so what is typed in the other fields stays.
 - [apps/web/src/app/(checkout)/checkout/confirmation](apps/web/src/app/%28checkout%29/checkout/confirmation): order confirmation page (`SF-08`) displaying payment/bank-transfer instructions, headless return link, and deduplicated Purchase signal.
 - [apps/web/src/app/(checkout)/checkout/h](apps/web/src/app/%28checkout%29/checkout/h): one-use headless handoff exchange (`/checkout/h/[code]`) binding the API cart cookie before redirecting to `/checkout`.

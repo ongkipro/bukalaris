@@ -3,7 +3,6 @@ import { and, asc, count, eq, gte, inArray, lt, ne, sql } from "drizzle-orm";
 import { z } from "zod";
 import type { Executor } from "../../client.ts";
 import "../../payments/jobs.ts"; // registers the payment.* handlers, reconcilers and schedules (T-49)
-import { MengantarError } from "../../shipping/mengantar/client.ts";
 import { enqueueOrderNotifications } from "../../ops/jobs/notify.ts";
 import { queueSoldOutCheck } from "../../ops/jobs/sold-out.ts";
 import { type PaymentAdapter, type Providers, type Area, type ShippingAdapter } from "../../payments/providers.ts";
@@ -32,7 +31,7 @@ import { clientNetwork } from "../../platform/client-ip.ts";
 import { resolveCartStore } from "../../platform/resolvers.ts";
 import { hit, type CounterFailure, type LimitRule } from "../../platform/rate-limit.ts";
 import { DomainError, storefrontScope, type StorefrontScope } from "../../platform/scoped.ts";
-import { defaultProviders, defaultShippingAdapter, SHIPPING_NOT_READY_MESSAGE, shippingOptions, type CartForShipping, type ShippingOption } from "../../shipping/shipping.ts";
+import { defaultProviders, defaultShippingAdapter, providerGuard, SHIPPING_NOT_READY_MESSAGE, shippingOptions, type CartForShipping, type ShippingOption } from "../../shipping/shipping.ts";
 import { chosenShippingFee, searchSellerAreas, sellerAccount, SHIPPING_QUOTE_RE } from "../../shipping/rules.ts";
 import { codFits } from "../../shipping/courier-rules.ts";
 import { withStore } from "../../platform/tenant.ts";
@@ -167,18 +166,6 @@ export async function cleanupIdleCarts(exec: Executor, opts: { idleHours: number
     .where(lt(rateLimit.windowStart, sql`now() - interval '1 day'`))
     .returning({ key: rateLimit.key });
   return { carts: carts.length, counters: counters.length };
-}
-
-/** Provider outages surface as one retryable buyer message; the typed error stays as `cause` for logs. */
-async function providerGuard<T>(fn: () => Promise<T>): Promise<T> {
-  try {
-    return await fn();
-  } catch (err) {
-    if (!(err instanceof MengantarError)) throw err;
-    const e = new DomainError("provider", "Layanan ongkir sedang gangguan. Coba lagi sebentar.");
-    e.cause = err;
-    throw e;
-  }
 }
 
 /**
@@ -346,7 +333,7 @@ export function areaPlace(label: string): AreaPlace {
 }
 
 /** The provider answers a search with at most this many rows and has no next page. */
-const AREA_SEARCH_CAP = 50;
+export const AREA_SEARCH_CAP = 50;
 const DISTRICT_TTL_MS = 10 * 60_000;
 // lazy: per process; move it to a table when several web processes make the repeated searches count.
 const districts = new Map<string, { until: number; areas: Area[] }>();

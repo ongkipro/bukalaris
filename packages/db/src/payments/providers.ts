@@ -89,9 +89,9 @@ export const fakeMengantar: ShippingAdapter = {
     const noCod = destinationAreaId === FAKE_NO_COD_AREA;
     const w = Math.max(0, weightKg - 1) * 5_000;
     return [
-      { courier: "JNE", label: "JNE Express (simulasi)", etd: "1 - 2 days", unsupported: false, unsupportedCod: noCod, providerCost: 10_500 + w, providerCostCod: 15_494 + w },
-      { courier: "SiCepat", label: "SiCepat Ekspres (simulasi)", etd: "2 - 3 days", unsupported: false, unsupportedCod: true, providerCost: 8_000 + w, providerCostCod: 12_994 + w },
-      { courier: "pos", label: "POS Indonesia (simulasi)", etd: "4 days", unsupported: true, unsupportedCod: false, providerCost: 16_150 + w, providerCostCod: 21_144 + w },
+      { courier: "JNE", label: "JNE Express (simulasi)", etd: "1–2 hari", unsupported: false, unsupportedCod: noCod, providerCost: 10_500 + w, providerCostCod: 15_494 + w },
+      { courier: "SiCepat", label: "SiCepat Ekspres (simulasi)", etd: "2–3 hari", unsupported: false, unsupportedCod: true, providerCost: 8_000 + w, providerCostCod: 12_994 + w },
+      { courier: "pos", label: "POS Indonesia (simulasi)", etd: "4 hari", unsupported: true, unsupportedCod: false, providerCost: 16_150 + w, providerCostCod: 21_144 + w },
     ];
   },
 };

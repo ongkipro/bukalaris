@@ -4,12 +4,13 @@ import { PageHeader } from "@/components/page-header";
 import { Thumb } from "@/components/thumb";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { findAreas } from "@/lib/area-search";
 import { sellerScope } from "@/lib/context";
 import { angka, rupiah } from "@/lib/format";
 import { coverThumb } from "@/lib/media-thumb";
 import { clientIp } from "@/lib/storefront";
 import { inlineLinkClass } from "@/lib/ui";
-import { bankTransferOffer, can, CART_MAX_LINES, chatOrderChoices, chatOrderDraft, chatOrderFrom, chatOrderFromCart, chatOrderRefusal, checkoutShippingOptions, checkoutTotals, coverImages, db, DomainError, formatShippingQuote, searchDestinationAreas, storefrontScope, type SellerScope, type StorefrontScope } from "@bukalaris/db";
+import { AREA_SEARCH_CAP, type Area, bankTransferOffer, can, CART_MAX_LINES, chatOrderChoices, chatOrderDraft, chatOrderFrom, chatOrderFromCart, chatOrderRefusal, checkoutShippingOptions, checkoutTotals, coverImages, db, DomainError, formatShippingQuote, storefrontScope, type SellerScope, type StorefrontScope } from "@bukalaris/db";
 import { MinusIcon, PlusIcon } from "lucide-react";
 import Link from "next/link";
 import { randomUUID } from "node:crypto";
@@ -168,11 +169,11 @@ type Recipient = NonNullable<Awaited<ReturnType<typeof chatOrderFrom>>>["recipie
 async function Rest({ recipient, cartSession, scope, store, draft, q, areaId, keep, href }: { recipient: Recipient; cartSession: number | undefined; scope: SellerScope; store: StorefrontScope; draft: Awaited<ReturnType<typeof chatOrderDraft>>; q: string; areaId: string; keep: Record<string, string>; href: (over: Record<string, string | undefined>) => string }) {
   const { lines, hasPhysical, hasDigital } = draft;
   const ctx = { clientIp: await clientIp() };
-  let areas: Awaited<ReturnType<typeof searchDestinationAreas>> = [];
+  let areas: Area[] = [];
   let areaError: string | undefined;
   if (hasPhysical && q)
     try {
-      areas = await searchDestinationAreas(q, undefined, store, ctx);
+      areas = await findAreas(store, q, ctx);
     } catch (err) {
       areaError = said(err);
     }
@@ -209,6 +210,7 @@ async function Rest({ recipient, cartSession, scope, store, draft, q, areaId, ke
           ) : (
             <>
               <ListToolbar action={PATH} keep={keep} search={{ name: "q", value: q, label: "Cari kelurahan atau kecamatan", placeholder: "Cari kelurahan atau kecamatan" }} />
+              {areas.length >= AREA_SEARCH_CAP && <p className="text-sm text-muted-foreground">Hasilnya banyak. Tambahkan nama kota atau kelurahan agar lebih tepat.</p>}
               {areaError ? <p role="alert" className="text-sm text-destructive">{areaError}</p> : q && areas.length === 0 ? <Nothing>Area tidak ditemukan. Coba nama kecamatan atau kota.</Nothing> : areas.length > 0 && (
                 <ul aria-label="Hasil pencarian area" className="-my-3 divide-y text-sm">
                   {areas.map((a) => (

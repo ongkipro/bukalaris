@@ -124,7 +124,7 @@ export function ChatOrderForm({ idempotencyKey, items, area, couriers, shippingQ
                     <span className="text-xs text-muted-foreground">
                       Ongkir {rupiah((c.transfer ?? c.cod)!.shipping)}
                       {!!c.cod?.codFee && ` · biaya COD ${rupiah(c.cod.codFee)}`}
-                      {c.etd && ` · ${c.etd.replace(/\bdays?\b/gi, "hari")}`}
+                      {c.etd && ` · ${c.etd}`}
                     </span>
                   </span>
                   <span className="grid shrink-0 justify-items-end gap-0.5 tabular-nums">

@@ -44,6 +44,14 @@ const reloadUntil = (page: Page, path: string, testId: string, text: string | Re
     )
     .toMatch(text);
 
+/** The kecamatan step alone: its kelurahan are then to be picked. */
+async function chooseKecamatan(page: Page, keyword: string, pick: RegExp) {
+  await page.getByLabel("Kecamatan tujuan").fill(keyword);
+  await page.getByRole("button", { name: "Cari kecamatan" }).click();
+  await page.getByRole("link", { name: pick }).click();
+  await expect(page.getByLabel("Kelurahan / desa")).toBeEnabled();
+}
+
 /** A TOTP code of the next window (the enrolment just spent the current one). */
 const nextCode = (secret: string) => totp(secret, Date.now() + 30_000);
 
@@ -129,6 +137,27 @@ test("a store on its own courier account: pickup registered, couriers and COD fi
   await expect(buyerPage.locator('input[name="paymentMethod"][value="cod"]')).toHaveCount(0);
   await expect(buyerPage.getByText("COD tidak tersedia untuk area ini.")).toBeVisible();
   await evidence(buyerPage, info, "t105-checkout-no-cod");
+
+  // The address steps ask the courier account once per keyword: typing, then the whole kecamatan. Picking a kelurahan and loading the page again ask nothing.
+  const bucket = (kind: "area" | "quote") => `'seller-${kind}:store:' || (select id from store where slug = '${store.slug}')`;
+  const asked = () => q<number>(`const [r] = await admin.$client.unsafe("select coalesce(sum(count), 0)::int as n from rate_limit where key = ${bucket("area")}"); return r.n;`);
+  const before = asked();
+  await chooseKecamatan(buyerPage, "bandung wetan", /^Pilih Bandung Wetan/);
+  await buyerPage.getByLabel("Nama").fill("Budi Santoso");
+  // A quote that fails (here: its limit is used up, in this window and the next) offers to ask again in place.
+  q(`await admin.$client.unsafe("insert into rate_limit (key, window_start, count) select ${bucket("quote")}, to_timestamp((floor(extract(epoch from now()) / 600) + n) * 600), 6000 from generate_series(0, 1) n on conflict (key, window_start) do update set count = excluded.count");`);
+  await buyerPage.getByLabel("Kelurahan / desa").selectOption({ label: "Citarum" });
+  const courierStep = buyerPage.getByTestId("courier-step");
+  await expect(courierStep.getByRole("alert")).toContainText("Terlalu banyak percobaan");
+  const retry = courierStep.getByRole("link", { name: "Coba lagi" });
+  expect(new URL((await retry.getAttribute("href"))!, buyerPage.url()).searchParams.toString()).toBe(new URL(buyerPage.url()).searchParams.toString());
+  await evidence(buyerPage, info, "t105-quote-retry");
+  q(`await admin.$client.unsafe("delete from rate_limit where key = ${bucket("quote")}");`);
+  await retry.click();
+  await expect(courierStep.locator("label").filter({ hasText: "JNE Express" })).toContainText("1–2 hari");
+  await expect(retry).toHaveCount(0);
+  await expect(buyerPage.getByLabel("Nama")).toHaveValue("Budi Santoso");
+  expect(asked() - before).toBe(2);
 
   // Another province: COD on JNE only (SiCepat refuses COD on the route). The buyer orders COD with JNE.
   await chooseDestination(buyerPage, "gubeng", /^Pilih Gubeng/);

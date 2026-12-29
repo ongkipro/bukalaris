@@ -46,6 +46,9 @@ type Sent = { method: string; path: string; key: string | undefined; body: unkno
 const { NOT_ALLOWED, CONCURRENT_BATCH: CONCURRENT, IDEMPOTENCY_REQUEST_IN_PROGRESS: IN_PROGRESS, IDEMPOTENCY_REQUEST_UNRESOLVED: UNRESOLVED, IDEMPOTENCY_KEY_REUSED: KEY_REUSED, IDEMPOTENCY_KEY_INVALID: KEY_INVALID } = CREATE_ERRORS;
 const { IDEMPOTENCY_UNAVAILABLE: KEY_UNAVAILABLE, REPLAYED_ERROR: REPLAYED_500, CLOSED_DESTINATION: CLOSED, ORDER_ERRORS, COURIER_REFUSED } = CREATE_ERRORS;
 const { INSUFFICIENT_BALANCE: BALANCE, NO_UNPAID_ORDERS: NOTHING_UNPAID, PAY_UNPAID_FAILED: PAY_FAILED, BATCH_NOT_FOUND: BATCH_GONE } = PAY_ERRORS;
+/** The documented SiCepat answer for an order that was not made: HTTP 200, no order in `data`, its position and the reason in `errors`. */
+const SICEPAT_ERRORS = [{ error: "The order could not be created. Send it again.", order: 1 }];
+const NOT_CREATED: Answer = { body: { ...documentedBatch().body, courier: "SiCepat", errors: SICEPAT_ERRORS } };
 /** A created order; `over` changes its fields. */
 const created = (over: Record<string, unknown> = {}) => documentedBatch({ ...DOCUMENTED_ORDER, ...over });
 const UNPAID = created({ cnote_no: null, isPaid: false });
@@ -94,6 +97,7 @@ describe("what a provider answer proves (create-order.md, pay-unpaid.md)", () =>
     ["400 for a closed destination", CLOSED, "refused"],
     ["a closed destination in a success without a created order", { body: { ...documentedBatch().body, ordersClosedDestination: [{ ORDER_ID: "not-created", message: "Tujuan tidak dilayani kurir" }] } }, "refused"],
     ["an order the courier refused", COURIER_REFUSED, "refused"],
+    ["a SiCepat order that could not be created, in a 200 answer", NOT_CREATED, "refused"],
     ["an order with an error and a waybill contradicts itself", created({ status: "error", error: "buyer address not support delivery" }), "unknown"],
     ["403 Not allowed", NOT_ALLOWED, "refused"],
     ["a code that proves nothing, in a 200 answer", { body: { success: false, code: "IDEMPOTENCY_REQUEST_UNRESOLVED", message: "unresolved" } }, "unknown"],
@@ -412,6 +416,20 @@ describe("the booking job on the store's own account", () => {
     expect(row.lastError).not.toContain("tidak ada order");
   });
 
+  it("a 200 answer that made no order is a failed booking with the courier's reason; an order it did make is booked, whatever `errors` says of others", async () => {
+    const s = await ownStore("t162-sicepat");
+    const [a, b] = [await codOrder(s), await codOrder(s)];
+    await book(s.me, a, [NOT_CREATED]);
+    expect(await ship(a)).toMatchObject({ status: "failed", providerOrderId: null, trackingNumber: null, bookedAt: null, lastError: expect.stringContaining(`${REFUSED_MESSAGE} Alasan dari penyedia: "The order could not be created. Send it again."`) });
+    // Sent again as a new request, as the documentation asks.
+    const again = await book(s.me, a, [created()]);
+    expect(again.sent[0]!.key).toBe(`bk-${s.storeId}-${a}-1`);
+    expect(await ship(a)).toMatchObject({ status: "booked", trackingNumber: "JJ6000001911" });
+    const partly: Answer = { body: { ...created({ ORDER_ID: "261218QMYWX1", cnote_no: "900000000644" }).body, errors: [{ ...SICEPAT_ERRORS[0], order: 2 }] } };
+    await book(s.me, b, [partly]);
+    expect(await ship(b)).toMatchObject({ status: "booked", providerOrderId: "261218QMYWX1", trackingNumber: "900000000644" });
+  });
+
   it("a refused request shows every reason in Indonesian and advice the seller can follow; a closed destination says so", async () => {
     const s = await ownStore("t162-reasons");
     const [a, b] = [await codOrder(s), await codOrder(s)];
@@ -650,7 +668,7 @@ describe("the pickup the seller chooses, on the store's own account", () => {
   it("trouble while finding the time never leaves an unknown outcome: silence is repeated, a refusal names its cause, ten failures end the booking", async () => {
     const s = await ownStore("t162-slot-error");
     const silent = await codOrder(s);
-    let p = provider(["timeout"]); // every read and its one retry
+    let p = provider(["timeout"]); // every read; the job repeats it, the client does not
     setBookingAdapter(p.adapter);
     await bookShipment(s.me, silent, slot());
     await run();

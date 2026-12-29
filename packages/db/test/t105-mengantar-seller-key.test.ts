@@ -19,7 +19,7 @@ import { decideApproval } from "../src/ops/capabilities-approvals.ts";
 import { MengantarClient, MengantarError } from "../src/shipping/mengantar/client.ts";
 import { areaProvince, chosenShippingFee, formatShippingQuote, rememberAreas, saveCourierRules, saveShippingRules, saveShippingSettings, SELLER_PROVIDER_LIMITS, sellerMethods, sellerShippingRules, type MethodContext } from "../src/shipping/rules.ts";
 import { storeShippingAccount } from "../src/shipping/schema-accounts.ts";
-import { providerLiveSetting, storeCourierRule, storeShippingSetting } from "../src/shipping/schema-shipping.ts";
+import { providerLiveSetting, shippingArea, storeCourierRule, storeShippingSetting } from "../src/shipping/schema-shipping.ts";
 import { fakeSellerMengantar, SellerMengantar, sellerTransport, setSellerMengantarFetch } from "../src/shipping/seller.ts";
 import { confirmDedicatedAccount } from "../src/shipping/sync.ts";
 import { searchPickupAreas, setPickupAddress, setPickupArea, shippingOptions } from "../src/shipping/shipping.ts";
@@ -610,6 +610,15 @@ describe("T-105 review fixes: onboarding order, province per environment, provid
     const areas = await searchPickupAreas(me, "menteng");
     expect(areas[0]).toMatchObject({ id: MENTENG, province: "DKI JAKARTA" });
     expect(calls.at(-1)!.url).toBe(`${keyed}/address/search?keyword=menteng`);
+    // A key the account refuses is named to the seller, not to a buyer; an outage is the same sentence for both.
+    const down = (status: number) => setSellerMengantarFetch((async () => new Response(JSON.stringify({ success: false, message: "Not allowed" }), { status })) as typeof fetch);
+    for (const status of [401, 403]) {
+      down(status);
+      await expect(searchPickupAreas(me, "menteng")).rejects.toMatchObject({ code: "key_refused", message: expect.stringContaining("menolak kunci toko ini") });
+      await expect(searchDestinationAreas("menteng", undefined, s.sf)).rejects.toMatchObject({ code: "provider", message: expect.not.stringContaining("kunci") });
+    }
+    down(502);
+    await expect(searchPickupAreas(me, "menteng")).rejects.toMatchObject({ code: "provider" });
     // A refused key stores nothing (the check is a provider read on that key).
     setSellerMengantarFetch((async () => new Response(JSON.stringify({ success: false, message: "invalid key" }), { status: 401 })) as typeof fetch);
     expect(await code(saveProviderKey(me, { provider: "mengantar", environment: "sandbox", apiKey: `${KEY}-WRONG`, proofId: await issueSellerStepUp(me, { action: "integrations.provider_key", subjectId: "mengantar" }) }))).toBe("check_failed");
@@ -621,6 +630,27 @@ describe("T-105 review fixes: onboarding order, province per environment, provid
     expect(await areaProvince(db, MENTENG, "production")).toBe("dki-jakarta");
     expect(await areaProvince(db, MENTENG, "sandbox")).toBe("papua");
     expect(await areaProvince(db, GUBENG, "production")).toBeNull();
+  });
+
+  it("one search writes its areas in one statement, and only a changed province name is written again", async () => {
+    const id = (n: number) => n.toString(16).padStart(24, "0");
+    const area = (n: number, province: string | null) => ({ id: id(n), label: `Area ${n}`, province });
+    const rows = async () => new Map((await admin.select().from(shippingArea)).map((r) => [r.areaId, r]));
+    const insert = vi.spyOn(db, "insert");
+    try {
+      await rememberAreas(db, [area(1, "BALI"), area(2, "BANTEN"), area(3, null), area(1, "BALI"), { id: "not-an-id", label: "x", province: "BALI" }], "sandbox");
+      expect(insert).toHaveBeenCalledTimes(1);
+      const before = await rows();
+      expect([...before.values()].map((r) => [r.areaId, r.provinceName]).sort()).toEqual([[id(1), "BALI"], [id(2), "BANTEN"], [id(3), null]]);
+      await rememberAreas(db, [area(3, "PAPUA"), area(2, "BANTEN"), area(1, "JAWA BARAT")], "sandbox");
+      const after = await rows();
+      expect([1, 2, 3].map((n) => after.get(id(n))!.provinceName)).toEqual(["JAWA BARAT", "BANTEN", "PAPUA"]);
+      expect([1, 2, 3].map((n) => after.get(id(n))!.updatedAt.getTime() !== before.get(id(n))!.updatedAt.getTime())).toEqual([true, false, true]);
+      await rememberAreas(db, [], "sandbox");
+      expect(insert).toHaveBeenCalledTimes(2);
+    } finally {
+      insert.mockRestore();
+    }
   });
 
   it("buyer-driven provider calls on a seller's key are rate limited per client IP and per store, before any call; the seller's pickup search has its own bucket", async () => {
