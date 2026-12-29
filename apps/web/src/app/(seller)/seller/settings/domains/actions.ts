@@ -4,14 +4,15 @@ import { requirePortalCsrf } from "@/lib/auth-csrf";
 import { sellerScope } from "@/lib/context";
 import { savedAt } from "@/lib/errors";
 import { addDomain, checkDomain, removeDomain, setPrimaryDomain } from "@bukalaris/db";
-import { run, text } from "../../_run";
+import type { KeepFormState } from "@/components/keep-form";
+import { keep, run, text } from "../../_run";
 
 const PAGE = "/seller/settings/domains";
 
-export async function addDomainAction(f: FormData) {
+export async function addDomainAction(_: KeepFormState, f: FormData): Promise<KeepFormState> {
   await requirePortalCsrf(f, PAGE);
   const scope = await sellerScope();
-  await run(`${PAGE}?panel=baru`, () => savedAt(PAGE, "domain", "baru"), () => addDomain(scope, text(f, "host")));
+  return keep(() => savedAt(PAGE, "domain", "baru"), () => addDomain(scope, text(f, "host")));
 }
 
 export async function checkDomainAction(id: number, f: FormData) {

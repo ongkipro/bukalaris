@@ -6,7 +6,9 @@ import { savedAt, userError, withError } from "@/lib/errors";
 import { stepUpWithCode } from "@/lib/step-up";
 import { clientIp } from "@/lib/storefront";
 import { acceptSellerTerms, addBankAccount, BANK_ACCOUNT_STEP_UP, checkProviderNow, confirmPaymentByHand, DomainError, gatewayEnabled, PROVIDERS, removeBankAccount, removeProviderKey, saveProviderKey, sellerRequestPaymentCheck, setBankTransferSettings, setPaymentAccountDetails, setPaymentPreferences, type Provider } from "@bukalaris/db";
+import type { KeepFormState } from "@/components/keep-form";
 import { redirect } from "next/navigation";
+import { keep, text } from "../_run";
 import { checkLabel } from "./labels";
 
 // SC-32 provider accounts (T-104). The store comes from the seller scope, never from the form; the provider is one of two fixed values. A key
@@ -14,7 +16,6 @@ import { checkLabel } from "./labels";
 // consumed by the service in the transaction that writes the key. The key itself never comes back: errors are DomainError messages only.
 
 const PAGE = "/seller/payments";
-const text = (f: FormData, k: string) => String(f.get(k) ?? "");
 function providerOf(f: FormData): Provider {
   const p = text(f, "provider");
   if (!(PROVIDERS as readonly string[]).includes(p)) throw new DomainError("invalid_provider", "Penyedia tidak dikenal.");
@@ -33,15 +34,14 @@ async function run(section: string | (() => string), op: () => Promise<string>) 
   redirect(target);
 }
 
-export async function saveProviderKeyAction(f: FormData) {
+export async function saveProviderKeyAction(_: KeepFormState, f: FormData): Promise<KeepFormState> {
   await requirePortalCsrf(f, PAGE);
   const scope = await sellerScope();
-  let provider: Provider = "mengantar";
-  await run(() => provider, async () => {
-    provider = providerOf(f);
+  return keep((provider) => savedAt(PAGE, provider, "key"), async () => {
+    const provider = providerOf(f);
     const proofId = await stepUpWithCode(scope, text(f, "code"), { action: "integrations.provider_key", subjectId: provider });
     await saveProviderKey(scope, { provider, environment: text(f, "environment"), apiKey: text(f, "apiKey"), proofId });
-    return "key";
+    return provider;
   });
 }
 
@@ -130,13 +130,12 @@ export async function sellerRecheckAction(f: FormData) {
 
 // T-113: the store's bank accounts for bank transfer. Listing and removing need the owner's fresh second factor (the code becomes a single-use
 // proof bound to this session and the bank-account list, consumed in the write); the switch and the payment window do not move money.
-export async function addBankAccountAction(f: FormData) {
+export async function addBankAccountAction(_: KeepFormState, f: FormData): Promise<KeepFormState> {
   await requirePortalCsrf(f, PAGE);
   const scope = await sellerScope();
-  await run("rekening", async () => {
+  return keep(() => savedAt(PAGE, "rekening", "bank_added"), async () => {
     const proofId = await stepUpWithCode(scope, text(f, "code"), BANK_ACCOUNT_STEP_UP);
     await addBankAccount(scope, { bankCode: text(f, "bankCode"), accountNumber: text(f, "accountNumber"), holderName: text(f, "holderName"), proofId });
-    return "bank_added";
   });
 }
 export async function removeBankAccountAction(f: FormData) {

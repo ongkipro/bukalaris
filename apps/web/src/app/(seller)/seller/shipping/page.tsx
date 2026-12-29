@@ -1,4 +1,5 @@
 import { ConsoleSection, SettingRow } from "@/components/console-section";
+import { KeepForm } from "@/components/keep-form";
 import { Notice } from "@/components/notice";
 import { PageHeader } from "@/components/page-header";
 import { Streamed } from "@/components/route-loading";
@@ -18,7 +19,7 @@ import { sellerScope } from "@/lib/context";
 import { can, DomainError, getPickupArea, PROVINCES, searchPickupAreas, sellerShippingAccounts, sellerShippingRules, shippingReadiness, shipsOnPlatformAccount, SUGGESTED_COD_BLOCKED, type Area, type ReadinessGap, type SellerScope } from "@bukalaris/db";
 import Link from "next/link";
 import { Disclosure } from "@/components/disclosure";
-import { saveShippingRulesAction, setPickupAddressAction, setPickupAreaAction } from "./actions";
+import { saveShippingRulesAction, setPickupAddressAction } from "./actions";
 import { CodFollows } from "./cod-follows";
 
 export const metadata = { title: "Pengiriman — Bukalaris" };
@@ -33,7 +34,7 @@ const gapText: Partial<Record<ReadinessGap, { text: string; href: string }>> = {
 };
 
 export default async function SellerShippingPage({ searchParams }: PageProps<"/seller/shipping">) {
-  const { error, saved, q } = await searchParams;
+  const { error, saved, q, area } = await searchParams;
   const scope = await sellerScope();
   const manage = can(scope, "shipping.manage");
   const rules = await sellerShippingRules(scope);
@@ -53,12 +54,12 @@ export default async function SellerShippingPage({ searchParams }: PageProps<"/s
       />
       <Notice error={error} saved={saved} />
 
-      <Streamed shape="form">{setup(scope, rules, typeof q === "string" ? q : "")}</Streamed>
+      <Streamed shape="form">{setup(scope, rules, typeof q === "string" ? q : "", typeof area === "string" ? area : "")}</Streamed>
     </section>
   );
 }
 
-async function setup(scope: SellerScope, rules: Awaited<ReturnType<typeof sellerShippingRules>>, keyword: string) {
+async function setup(scope: SellerScope, rules: Awaited<ReturnType<typeof sellerShippingRules>>, keyword: string, areaId: string) {
   const manage = can(scope, "shipping.manage");
   const own = rules.ownAccount;
   const [current, shipping] = await Promise.all([getPickupArea(scope), sellerShippingAccounts(scope)]);
@@ -66,7 +67,7 @@ async function setup(scope: SellerScope, rules: Awaited<ReturnType<typeof seller
   // T-164: a new store ships on its own account only. Until one is connected nothing below can be set: areas and pickup addresses are that account's.
   const unconnected = !own && !(await shipsOnPlatformAccount(scope));
   const activeCouriers = rules.couriers.filter((c) => c.enabled);
-  const codCouriers = activeCouriers.filter((c) => c.codEnabled).length;
+  const codCouriers = rules.settings.codEnabled ? activeCouriers.filter((c) => c.codEnabled).length : 0;
   const couriers = [...activeCouriers, ...rules.couriers.filter((c) => !c.enabled)];
   const blocked = rules.settings.codBlockedProvinces;
   const pickupDone = Boolean(current?.addressText) && (!own || !ready?.missing.includes("pickup_registered"));
@@ -80,6 +81,11 @@ async function setup(scope: SellerScope, rules: Awaited<ReturnType<typeof seller
       searchError = err.message;
     }
   }
+  // "Pilih" only shows the area here; it is stored together with its address, so the checkout never waits for the second half (SET-1).
+  const chosen = results.find((a) => a.id === areaId);
+  const moved = chosen && chosen.id !== current?.areaId;
+  const area = chosen ?? current;
+  const search = `/seller/shipping?q=${encodeURIComponent(keyword)}`;
   const pickupForms = manage && !unconnected && (
     <div className="grid min-w-0 gap-4">
       <form method="get" action="/seller/shipping" className="grid gap-2 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-end">
@@ -90,36 +96,40 @@ async function setup(scope: SellerScope, rules: Awaited<ReturnType<typeof seller
         <Button type="submit" variant="outline" className="max-sm:h-11">Cari</Button>
       </form>
       {searchError && <p id="q-error" role="alert" className="text-sm text-destructive">{searchError}</p>}
-      {keyword && !searchError && (
+      {keyword && !searchError && !chosen && (
         <ul aria-label="Hasil pencarian area" className="divide-y text-sm">
           {results.length === 0 && <li className="py-3 text-muted-foreground">Area tidak ditemukan untuk “{keyword}”. Coba nama kecamatan atau kode pos.</li>}
           {results.map((a) => (
             <li key={a.id} className="flex flex-wrap items-center justify-between gap-2 py-2.5">
               <span className="min-w-0 break-words">{a.label}</span>
-              <form action={setPickupAreaAction}>
-                <CsrfField />
-                <input type="hidden" name="areaId" value={a.id} />
-                <input type="hidden" name="areaLabel" value={a.label} />
-                <SubmitButton size="sm" className="max-sm:h-11" aria-label={`Pilih ${a.label}`} pendingText="Memilih…">Pilih</SubmitButton>
-              </form>
+              <Link href={`${search}&area=${encodeURIComponent(a.id)}#alamat-jemput`} className={buttonVariants({ size: "sm", className: "max-sm:h-11" })} aria-label={`Pilih ${a.label}`}>Pilih</Link>
             </li>
           ))}
         </ul>
       )}
-      <form action={setPickupAddressAction} className="mt-2 grid gap-3" aria-label="Alamat jemput">
-        <CsrfField />
+      {/* Keyed on the save, so the contact does not stay in the form. */}
+      <KeepForm key={current?.updatedAt.getTime()} id="alamat-jemput" action={setPickupAddressAction} className="mt-2 grid scroll-mt-24 gap-3" aria-label="Alamat jemput">
+        {chosen && (
+          <div role="note" className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 text-sm" data-testid="pickup-chosen">
+            <input type="hidden" name="areaId" value={chosen.id} />
+            <input type="hidden" name="areaLabel" value={chosen.label} />
+            <span className="min-w-0 break-words"><span className="block font-medium">{chosen.label}</span>{moved && <span className="text-muted-foreground">Belum disimpan. Isi alamatnya, lalu simpan.</span>}</span>
+            <Link href={`${search}#pickup`} className="inline-flex min-h-6 items-center underline underline-offset-4 max-sm:min-h-11">Ganti area</Link>
+          </div>
+        )}
         <div className="grid gap-2">
           <Label htmlFor="addressText">Alamat jemput lengkap</Label>
           <Textarea
+            key={moved ? chosen.id : ""} // the address of the old area must not go along
             id="addressText"
             name="addressText"
             rows={3}
             minLength={10}
             maxLength={500}
             required
-            disabled={!current}
-            defaultValue={current?.addressText ?? ""}
-            placeholder={current ? "Nama jalan, nomor, patokan" : "Pilih area terlebih dahulu"}
+            disabled={!area}
+            defaultValue={moved ? "" : current?.addressText ?? ""}
+            placeholder={area ? "Nama jalan, nomor, patokan" : "Pilih area terlebih dahulu"}
             aria-describedby="address-help"
           />
           <p id="address-help" className="text-xs text-muted-foreground">
@@ -130,17 +140,17 @@ async function setup(scope: SellerScope, rules: Awaited<ReturnType<typeof seller
           <div className="grid items-start gap-3 sm:grid-cols-2">
             <div className="grid gap-2">
               <Label htmlFor="contactName">Nama penanggung jawab</Label>
-              <Input id="contactName" name="contactName" required minLength={2} maxLength={120} autoComplete="name" disabled={!current} />
+              <Input id="contactName" name="contactName" required minLength={2} maxLength={120} autoComplete="name" disabled={!area} />
             </div>
             <div className="grid gap-2">
               <Label htmlFor="contactPhone">Nomor HP penanggung jawab</Label>
-              <Input id="contactPhone" name="contactPhone" type="tel" inputMode="tel" required pattern="\+?[0-9]{10,15}" autoComplete="tel" disabled={!current} aria-describedby="contact-help" />
+              <Input id="contactPhone" name="contactPhone" type="tel" inputMode="tel" required pattern="\+?[0-9]{10,15}" autoComplete="tel" disabled={!area} aria-describedby="contact-help" />
               <p id="contact-help" className="text-xs text-muted-foreground">10–15 angka. Hanya dikirim ke Mengantar, tidak disimpan di sini.</p>
             </div>
           </div>
         )}
-        <SubmitButton disabled={!current} className="justify-self-start">{own ? "Simpan dan daftarkan alamat" : "Simpan alamat"}</SubmitButton>
-      </form>
+        <SubmitButton disabled={!area} className="justify-self-start">{own ? "Simpan dan daftarkan alamat" : "Simpan alamat"}</SubmitButton>
+      </KeepForm>
     </div>
   );
 
@@ -159,7 +169,7 @@ async function setup(scope: SellerScope, rules: Awaited<ReturnType<typeof seller
         data-testid="shipping-account"
         action={
           own ? (
-            <StatusBadge label={ready?.ready ? "Siap kirim" : "Belum siap"} tone={ready?.ready ? "success" : "warning"} data-testid="shipping-ready" />
+            <StatusBadge label={!ready?.ready ? "Belum siap" : activeCouriers.length ? "Siap kirim" : "Belum ada kurir"} tone={ready?.ready && activeCouriers.length ? "success" : "warning"} data-testid="shipping-ready" />
           ) : unconnected ? (
             <StatusBadge label="Belum siap" tone="warning" data-testid="shipping-ready" />
           ) : (
@@ -216,7 +226,7 @@ async function setup(scope: SellerScope, rules: Awaited<ReturnType<typeof seller
         id="pickup"
         title="Alamat jemput"
         split
-        action={<StatusBadge label={current ? "Diatur" : "Belum diatur"} tone={current ? "success" : "warning"} />}
+        action={<StatusBadge label={pickupDone ? "Diatur" : current ? "Belum lengkap" : "Belum diatur"} tone={pickupDone ? "success" : "warning"} />}
         data-testid="pickup-area"
       >
         {current ? (
@@ -310,6 +320,7 @@ async function setup(scope: SellerScope, rules: Awaited<ReturnType<typeof seller
                 </fieldset>
               </Disclosure>
             </fieldset>
+            {can(scope, "promotions.manage") && <Link href="/seller/promotions/hub#ongkir" className="inline-flex min-h-6 w-fit items-center text-sm underline underline-offset-4">Gratis ongkir otomatis</Link>}
             {manage && <SaveBar />}
           </form>
         </ConsoleSection>

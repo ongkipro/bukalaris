@@ -16,7 +16,7 @@ import { consoleGate } from "@/lib/console-gate";
 import { auditLabel, CASE_STATUS_LABEL, CASE_STATUS_TONE, reasonText } from "@/lib/console-labels";
 import { allowed } from "@/lib/context";
 import { billingStateTone, daysUntil, storeBillingLabel } from "@/lib/billing";
-import { angka, rupiah, tanggal, tanggalSaja } from "@/lib/format";
+import { angka, rupiah, tanggal, tanggalIso, tanggalSaja } from "@/lib/format";
 import { savedText } from "@/lib/governance";
 import { roleLabel, storeStatusLabel, storeStatusTone, themeName, type StoreStatus } from "@/lib/status";
 import { storefrontUrl } from "@/lib/storefront";
@@ -99,6 +99,7 @@ export default async function StoreDetailPage({ params, searchParams }: PageProp
         badge={
           <span className="inline-flex flex-wrap items-center gap-1.5">
             <StatusBadge label={storeStatusLabel[s.status]} tone={storeStatusTone[s.status]} />
+            {s.pausedUntil && <StatusBadge label={`Tutup sampai ${tanggalIso(s.pausedUntil)}`} tone="warning" />}
             {billing && <StatusBadge label={storeBillingLabel[billing.state]} tone={billingStateTone[billing.state]} />}
           </span>
         }

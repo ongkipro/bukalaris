@@ -22,7 +22,7 @@ import { changeMemberAction, inviteMemberAction, resendInvitationAction, revokeI
 
 export const metadata = { title: "Anggota toko — Bukalaris" };
 
-const ROLES = { owner: "semua halaman, termasuk uang, pengaturan, dan anggota.", staff: "produk, stok, dan pesanan." };
+const ROLES = { owner: "semua halaman, termasuk uang, pengaturan, dan anggota.", staff: "pesanan, produk, stok, halaman toko, dan ulasan. Bisa melihat angka penjualan dan nomor HP pelanggan. Tidak bisa membuka Keuangan atau mengubah rekening, promo, pengaturan, dan anggota. Email pesanan baru hanya dikirim ke pemilik." };
 
 /** The mail server's word, never the invitee's inbox. */
 const MAIL = { waiting: "Undangan menunggu dikirim", sent: "Undangan diterima server email", failed: "Undangan gagal dikirim" } as const;
@@ -112,7 +112,7 @@ export default async function MembersPage({ searchParams }: PageProps<"/seller/m
                           fields: { role: "staff" },
                           confirm: {
                             title: `Ubah ${m.name} menjadi staf?`,
-                            message: "Staf mengelola produk, stok, dan pesanan; tidak bisa mengubah pengaturan atau anggota.",
+                            message: `Staf mengurus ${ROLES.staff}`,
                             label: "Jadikan staf",
                           },
                         },

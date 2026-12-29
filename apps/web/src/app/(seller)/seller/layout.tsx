@@ -8,11 +8,11 @@ import { portalCsrfToken } from "@/lib/auth-csrf";
 import { CsrfProvider } from "@/lib/auth-csrf-form";
 import { billingStateLabel, daysUntil } from "@/lib/billing";
 import { seller } from "@/lib/context";
-import { tanggal } from "@/lib/format";
+import { tanggal, tanggalIso } from "@/lib/format";
 import { sellerNotices } from "@/lib/seller-notices";
 import { roleLabel } from "@/lib/status";
 import { storefrontUrl } from "@/lib/storefront";
-import { gatewayEnabled, sellerWaiting } from "@bukalaris/db";
+import { can, gatewayEnabled, pausedUntil, sellerWaiting } from "@bukalaris/db";
 import { surfaceOriginsFromEnv } from "@bukalaris/db/host";
 import { CreditCardIcon, ExternalLinkIcon, ShieldCheckIcon } from "lucide-react";
 import Link from "next/link";
@@ -34,7 +34,7 @@ export default async function SellerLayout({ children }: LayoutProps<"/seller">)
   const csrfToken = await portalCsrfToken();
   const scope = ctx.ok ? ctx.scope : null;
   const billing = scope?.billing;
-  const [waiting, notices] = scope ? await Promise.all([sellerWaiting(scope), sellerNotices(scope)]) : [{}, []];
+  const [waiting, notices, closed] = scope ? await Promise.all([sellerWaiting(scope), sellerNotices(scope), pausedUntil(scope)]) : [{}, [], null];
   // How long Seller Admin still takes changes: to the end of what is covered, or of the grace. The banner below says what an unpaid subscription means.
   const until = billing?.vip ? billing.vip.until : billing?.graceEndsAt ?? billing?.coveredUntil;
   const daysLeft = billing?.writable && until ? daysUntil(until) : null;
@@ -100,6 +100,12 @@ export default async function SellerLayout({ children }: LayoutProps<"/seller">)
             <aside aria-label="Langganan toko" data-testid="trial-line" className="mb-6 flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 rounded-lg bg-accent px-4 py-2.5 text-sm print:hidden">
               <span>{daysLeft === 0 ? "Masa coba habis hari ini." : `Masa coba habis ${daysLeft} hari lagi.`}</span>
               <Link href="/seller/billing" className="inline-flex min-h-6 shrink-0 items-center font-medium underline underline-offset-4">{gatewayEnabled() ? "Lihat tagihan dan bayar" : "Lihat langganan"}</Link>
+            </aside>
+          )}
+          {closed && (
+            <aside aria-label="Toko tutup sementara" data-testid="paused-line" className="mb-6 flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 rounded-lg bg-warning-soft px-4 py-2.5 text-sm print:hidden">
+              <span>Toko tutup sampai {tanggalIso(closed)}. Pembeli belum bisa pesan.</span>
+              {can(ctx.scope, "settings.manage") && <Link href="/seller/settings#tutup" className="inline-flex min-h-6 shrink-0 items-center font-medium underline underline-offset-4">Atur</Link>}
             </aside>
           )}
           {/* Another store is another page: what was typed, ticked or picked for the one before must not be saved into it. */}

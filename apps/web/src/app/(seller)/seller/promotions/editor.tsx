@@ -194,6 +194,7 @@ export function PromotionEditor(p: Props) {
             <div id="ongkir" className="scroll-mt-24">
               <Disclosure title="Gratis ongkir otomatis" meta={p.initial.freeShipEnabled === "true" ? `mulai ${rupiah(Number(p.initial.freeShipThresholdIdr))}` : "mati"} open={Boolean(state.errors?.freeShipThresholdIdr)}>
                 {check("freeShipEnabled", "Gratiskan ongkir kurir")}
+                <p className="text-xs text-muted-foreground">Tidak berlaku kalau ongkirnya lebih besar dari harga barang.</p>
                 <div className="grid gap-4 sm:grid-cols-2">{field("freeShipThresholdIdr", "Minimum belanja (Rp)", { type: "number" })}</div>
               </Disclosure>
             </div>

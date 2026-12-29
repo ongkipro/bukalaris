@@ -99,7 +99,7 @@ export default async function InventoryPage({ searchParams }: PageProps<"/seller
             <CsrfField />
             <input type="hidden" name="seen" value={adjusting.stock} />
             <p className="font-medium">{named(adjusting)}, stok {adjusting.stock}</p>
-            <StockFields id="atur" name={named(adjusting)} />
+            <StockFields id="atur" name={named(adjusting)} aside={adjusting.reserved + adjusting.unchecked} />
             <div className="flex gap-2"><SubmitButton>Simpan</SubmitButton><Link href={here} className={buttonVariants({ variant: "ghost" })}>Batal</Link></div>
           </form>
         )}
@@ -201,7 +201,7 @@ export default async function InventoryPage({ searchParams }: PageProps<"/seller
                     <TableCell place="amount" numeric>
                       {out ? <StatusBadge label="Habis" tone="destructive" className="mr-2" /> : <span className="text-xs text-muted-foreground sm:hidden">Stok </span>}
                       {!v.trackStock ? <span className="text-muted-foreground" data-testid="stock">Tak terbatas</span>
-                      : write ? <StockEdit variantId={v.variantId} name={named(v)} stock={v.stock} lowLimit={LOW_STOCK_LIMIT} keep={current !== ""} href={`${here}${here.includes("?") ? "&" : "?"}atur=${v.variantId}`}><StockFields id={`stok-${v.variantId}`} name={named(v)} /></StockEdit>
+                      : write ? <StockEdit variantId={v.variantId} name={named(v)} stock={v.stock} lowLimit={LOW_STOCK_LIMIT} keep={current !== ""} href={`${here}${here.includes("?") ? "&" : "?"}atur=${v.variantId}`}><StockFields id={`stok-${v.variantId}`} name={named(v)} aside={v.reserved + v.unchecked} /></StockEdit>
                       : <strong className={out ? "font-semibold text-destructive" : v.trackStock && v.stock <= LOW_STOCK_LIMIT ? "font-semibold text-warning" : "font-semibold"} data-testid="stock">{v.stock}</strong>}
                     </TableCell>
                   </TableRow>
