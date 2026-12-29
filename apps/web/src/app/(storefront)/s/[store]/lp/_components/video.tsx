@@ -11,20 +11,24 @@ export function LandingVideo({ id, title, portrait, cover }: { id: string; title
   const [playing, setPlaying] = useState(false);
   const name = title || "Video produk";
   return (
-    <figure className="grid gap-2">
-      <div className={`relative w-full overflow-hidden rounded-2xl ${playing || cover ? "bg-black" : "lp-soft ring-1 ring-black/10 ring-inset"} ${portrait ? "mx-auto aspect-[9/16] max-w-80" : "aspect-video"}`} data-testid="lp-video">
+    <figure>
+      <div className={`relative w-full overflow-hidden ${playing || cover ? "bg-black" : "lp-soft ring-1 ring-black/10 ring-inset"} ${portrait ? "mx-auto aspect-[9/16] max-w-[26rem]" : "aspect-video"}`} data-testid="lp-video">
         {playing ? (
-          <iframe src={`https://www.youtube-nocookie.com/embed/${id}?autoplay=1&playsinline=1&rel=0`} title={name} allow="autoplay; encrypted-media; fullscreen; picture-in-picture" allowFullScreen referrerPolicy="strict-origin-when-cross-origin" className="absolute inset-0 size-full border-0" />
+          <iframe ref={(el) => el?.focus()} src={`https://www.youtube-nocookie.com/embed/${id}?autoplay=1&playsinline=1&rel=0`} title={name} allow="autoplay; encrypted-media; fullscreen; picture-in-picture" allowFullScreen referrerPolicy="strict-origin-when-cross-origin" className="absolute inset-0 size-full border-0" />
         ) : (
-          <a href={`https://www.youtube.com/watch?v=${id}`} target="_blank" rel="noopener noreferrer" onClick={(e) => { e.preventDefault(); setPlaying(true); }} aria-label={`Putar video: ${name}`} className={`absolute inset-0 grid place-items-center outline-offset-[-4px] focus-visible:outline-3 ${cover ? "focus-visible:outline-white" : ""}`}>
+          <a href={`https://www.youtube.com/watch?v=${id}`} target="_blank" rel="noopener noreferrer" onClick={(e) => { e.preventDefault(); setPlaying(true); }} aria-label={`Putar video: ${name}`} className="group absolute inset-0 grid place-items-center outline-none">
             {/* eslint-disable-next-line @next/next/no-img-element -- widths are rendered at upload (D-54); the optimizer is off */}
-            {cover && <img src={cover.src} srcSet={cover.srcSet} sizes="(min-width: 48rem) 656px, 100vw" alt="" loading="lazy" decoding="async" className="absolute inset-0 size-full object-cover" />}
-            <span aria-hidden className="relative grid size-16 place-items-center rounded-full bg-black/70 text-white ring-2 ring-white/80"><PlayIcon className="size-7 translate-x-0.5 fill-current" /></span>
+            {cover && <img src={cover.src} srcSet={cover.srcSet} sizes="(min-width: 44rem) 704px, 100vw" alt="" loading="lazy" decoding="async" className="absolute inset-0 size-full object-cover" />}
+            <span aria-hidden className="relative grid size-16 place-items-center rounded-full bg-black/70 text-white ring-2 ring-white/80 group-focus-visible:bg-black group-focus-visible:ring-4 group-focus-visible:ring-white group-focus-visible:outline-4 group-focus-visible:outline-offset-4 group-focus-visible:outline-black"><PlayIcon className="size-7 translate-x-0.5 fill-current" /></span>
           </a>
         )}
       </div>
-      {title && <figcaption className="lp-sm lp-muted">{title}</figcaption>}
-      {!playing && <p className="lp-xs lp-muted">Video diputar dari YouTube.</p>}
+      {(title || !playing) && (
+        <figcaption className="lp-wrap lp-muted">
+          {title && <span className="lp-sm block">{title}</span>}
+          {!playing && <span className="lp-xs block">Video diputar dari YouTube.</span>}
+        </figcaption>
+      )}
     </figure>
   );
 }

@@ -1876,3 +1876,6 @@ The owner wants landing pages without a FAQ and pointed to another shop's pages 
 4. Left out on purpose: notices of other people's purchases, "verified" marks and stars without a review behind them, and invented chats (D-93).
 5. A new testimonial starts with "Tulis kata pembeli di sini." instead of a made-up quote.
 6. The opening has no button under its subheadline (owner, 2026-12-30). "Pesan" in the header and the block "Tombol ajakan" lead to the order section.
+7. Pictures and the video cover run edge to edge (owner, 2026-12-30). The page is one column of at most 44rem on a tinted ground, so on a wide screen a picture fills the column: a 4:3 photo across 1280 px would be 960 px high. A portrait video stops at 26rem.
+8. Sections alternate white and neutral grey; the seller's accent marks the buttons, the ticks and the chosen variant only. The order section has no box around it.
+9. The landing page asks for the variant and the quantity. Address, courier and payment are asked on `/checkout`, the same page the store uses (owner, 2026-12-30).

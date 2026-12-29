@@ -345,9 +345,9 @@ export default async function ProductPage({ params, searchParams }: PageProps<"/
             {perVariant((v) => {
               const sale = saleOf(v);
               return sale && (
-                // The end as a date until the countdown runs, and for good without JavaScript.
+                // The end as a date until the countdown runs, and for good without JavaScript. Once the sale is over the countdown says so alone.
                 <p className="group text-sm tabular-nums text-muted-foreground" data-testid="flash-note">
-                  Flash sale berakhir <span className="group-has-[[role=timer]]:hidden">{tanggal(sale.endsAt)}</span> <Countdown endsAtIso={sale.endsAt.toISOString()} />
+                  <span className="group-has-[[data-testid=countdown]:not([role=timer])]:hidden">Flash sale berakhir </span><span className="group-has-[[data-testid=countdown]]:hidden">{tanggal(sale.endsAt)}</span> <Countdown endsAtIso={sale.endsAt.toISOString()} />
                   {sale.left !== null && sale.left <= 5 && `, sisa ${sale.left} unit`}
                 </p>
               );

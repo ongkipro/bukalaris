@@ -68,6 +68,9 @@ test("a landing page shows the flash price and the quantity price, and asks YouT
 
   expect(youtube).toEqual([]);
   const video = page.getByTestId("lp-video");
+  // Pictures and covers run to both edges of the page's column (T-217).
+  const edges = (sel: string) => page.locator(sel).first().evaluate((el) => { const r = el.getBoundingClientRect(); return [Math.round(r.left), Math.round(r.right)]; });
+  expect(await edges("[data-testid=lp-video]")).toEqual(await edges("#lp-main"));
   await expect(video.locator("iframe")).toHaveCount(0);
   await video.getByRole("link", { name: "Putar video: Cara pakai" }).click();
   await expect(video.locator("iframe")).toHaveAttribute("src", /^https:\/\/www\.youtube-nocookie\.com\/embed\/aqz-KE-bpKQ\?/);

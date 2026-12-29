@@ -130,6 +130,7 @@ test("seller builds and publishes a landing page; buyer orders from it in either
   await expect(page.locator("p[role=alert]")).toContainText("Duplikat halaman ini");
 
   // --- Public page: own presentation, no storefront shell; identical in both themes.
+  const viewport = page.viewportSize()!;
   await page.goto(lpUrl);
   await expect(page.getByRole("heading", { level: 1, name: `Kaos katun adem ${tag}` })).toBeVisible();
   await expect(page.getByTestId("lp-root")).toHaveAttribute("data-accent", "teal");
@@ -146,6 +147,15 @@ test("seller builds and publishes a landing page; buyer orders from it in either
   await page.goto(lpUrl);
   expect(await lpLook(page)).toEqual(responsiveLook);
   await setTheme(page, "responsive");
+
+  // A failed try to order is explained where the buyer is sent back to; "Pesan" leaves the heading some room.
+  await page.goto(`${lpUrl}?error=stok#order`);
+  await expect(page.locator("#order").getByRole("alert")).toBeInViewport();
+  await page.goto(lpUrl);
+  await page.setViewportSize({ width: page.viewportSize()!.width, height: 420 });
+  await page.getByRole("banner").getByRole("link", { name: "Pesan" }).click();
+  await expect.poll(() => page.locator("#order h2").evaluate((el) => el.getBoundingClientRect().top)).toBeGreaterThanOrEqual(16);
+  await page.setViewportSize(viewport);
 
   // --- Order section → store cart → hosted checkout (no buyer fields on the LP).
   await page.goto(lpUrl);

@@ -89,17 +89,17 @@ export function OrderForm({
           <p className="lp-xs lp-muted">Tanpa pengiriman fisik; tautan akses tampil di halaman status pesanan setelah pembayaran prabayar terverifikasi.</p>
         </div>
       )}
-      <fieldset className="grid gap-2">
+      <fieldset className="grid min-w-0 gap-2">
         <legend className="lp-sm mb-2 font-semibold">Pilih varian</legend>
         {variants.map((v) => (
           <label key={v.id} className="lp-option">
             <input type="radio" name="variantId" value={v.id} defaultChecked={v.id === first.id} disabled={v.trackStock !== false && v.stock === 0} required />
-            <span className="min-w-0 flex-1">
+            <span className="min-w-0 flex-[1_1_7rem]">
               <span className="block font-medium break-words">{v.title}</span>
               <span className="lp-xs lp-muted block tabular-nums">{v.trackStock === false ? "Tersedia" : v.stock > 0 ? `Stok ${v.stock}` : "Stok habis"}{v.sale && v.sale.left !== null && ` · sisa ${v.sale.left} dengan harga ini`}</span>
               {step(v) && <span className="lp-xs lp-muted block tabular-nums" data-testid="lp-bulk">Beli {step(v)!.min} pcs atau lebih, {rupiah(step(v)!.price)}/pcs</span>}
             </span>
-            <span className="shrink-0 text-right font-semibold tabular-nums">
+            <span className="ml-auto text-right font-semibold whitespace-nowrap tabular-nums">
               {v.sale && <s className="lp-xs lp-muted block font-normal"><span className="sr-only">Harga normal </span>{rupiah(v.price)}</s>}
               {rupiah(priceNow(v))}
             </span>
