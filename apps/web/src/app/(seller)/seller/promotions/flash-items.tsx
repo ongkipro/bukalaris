@@ -14,6 +14,7 @@ export type FlashItem = { variantId: number; salePriceIdr: number; stockCap: num
 type Row = { variantId: number; sale: string; cap: string };
 
 const MATCHES = 6;
+const MAX = 100; // variants in one sale, as `flashInput` takes them
 const COLUMNS = "sm:grid-cols-[minmax(0,1fr)_8.5rem_4rem_7rem_2.25rem]";
 const subscribe = () => () => {};
 const digits = (text: string) => text.replace(/\D/g, "");
@@ -27,6 +28,7 @@ export function FlashItems({ prefix, variants, items = [], state }: { prefix: st
   const typed = state.values ?? {};
   const [rows, setRows] = useState<Row[]>(() => items.map((r, i) => ({ variantId: r.variantId, sale: typed[`salePriceIdr_${i}`] ?? String(r.salePriceIdr), cap: typed[`stockCap_${i}`] ?? String(r.stockCap ?? "") })));
   const [text, setText] = useState("");
+  const [percent, setPercent] = useState("");
   const [result, setResult] = useState(state);
   const hydrated = useSyncExternalStore(subscribe, () => true, () => false);
   if (result !== state) {
@@ -74,6 +76,17 @@ export function FlashItems({ prefix, variants, items = [], state }: { prefix: st
     setRows([...rows, ...left.map((v) => ({ variantId: v.id, sale: "", cap: "" }))]);
     setText("");
   };
+  const rest = variants.filter((v) => !v.hidden && !used.has(v.id));
+  const room = Math.max(0, MAX - rows.length);
+  const off = Number(percent);
+  /** Every row gets a price that ends in 00, or in whole rupiah where that would be nothing; each can still be changed. */
+  const cut = () => {
+    if (off < 1 || off > 99) return;
+    setRows(rows.map((r) => {
+      const price = (variants.find((v) => v.id === r.variantId)?.price ?? 0) * (100 - off) / 100;
+      return price > 0 ? { ...r, sale: String(Math.floor(price / 100) * 100 || Math.max(1, Math.floor(price))) } : r;
+    }));
+  };
   const change = (variantId: number, over: Partial<Row>) => setRows(rows.map((r) => (r.variantId === variantId ? { ...r, ...over } : r)));
 
   return (
@@ -109,7 +122,28 @@ export function FlashItems({ prefix, variants, items = [], state }: { prefix: st
         )}
         {wanted && found.length !== 0 && found.length > MATCHES && <p className="text-xs text-muted-foreground">Masih ada produk lain. Ketik nama yang lebih lengkap.</p>}
         <p role="status" className={wanted && !found.length ? "text-muted-foreground" : "sr-only"}>{wanted && !found.length ? "Tidak ada produk yang cocok." : ""}</p>
+        {rest.length > 0 && room > 0 && <Button type="button" variant="outline" className="justify-self-start" onClick={() => add(rest.slice(0, room))}>Tambah semua produk</Button>}
+        {rest.length > 0 && room === 0 && <p role="status" className="text-xs text-muted-foreground">Maksimal {MAX} varian per flash sale. {rest.length} varian lain belum masuk.</p>}
       </div>
+      {rows.length > 0 && (
+        <div className="grid gap-2">
+          <Label htmlFor={`${prefix}-percent`}>Potongan untuk semua (%)</Label>
+          <div className="flex gap-2">
+            <Input
+              id={`${prefix}-percent`}
+              inputMode="numeric"
+              autoComplete="off"
+              maxLength={2}
+              placeholder="10"
+              value={percent}
+              onChange={(e) => setPercent(digits(e.target.value))}
+              onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); cut(); } }}
+              className="w-20 text-right tabular-nums"
+            />
+            <Button type="button" variant="outline" disabled={off < 1} onClick={cut}>Terapkan</Button>
+          </div>
+        </div>
+      )}
       {rows.length > 0 && (
         <div className="grid min-w-0">
           <div aria-hidden className={`hidden gap-3 pb-2 text-xs text-muted-foreground sm:grid ${COLUMNS}`}>

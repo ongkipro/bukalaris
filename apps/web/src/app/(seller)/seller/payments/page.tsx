@@ -2,6 +2,7 @@ import { ConfirmSubmit } from "@/components/confirm-submit";
 import { Facts } from "@/components/console-section";
 import { EmptyState } from "@/components/empty-state";
 import { HashTarget } from "@/components/hash-target";
+import { KeepForm } from "@/components/keep-form";
 import { Notice } from "@/components/notice";
 import { PageHeader } from "@/components/page-header";
 import { StatusBadge } from "@/components/status-badge";
@@ -72,9 +73,9 @@ export default async function ProviderAccountsPage({ searchParams }: PageProps<"
         </p>
       )}
 
-      <p className="text-sm text-muted-foreground" data-testid="readiness-open">
-        {data.readiness.canOpen ? "Sudah ada cara bayar yang siap." : "Toko bisa dibuka setelah satu cara bayar siap."}
-      </p>
+      {data.readiness.canOpen
+        ? <p className="text-sm text-muted-foreground" data-testid="readiness-open">Sudah ada cara bayar yang siap.</p>
+        : <p role="note" className="rounded-lg bg-warning-soft px-4 py-3 text-sm" data-testid="readiness-open">Belum ada cara bayar yang jalan. Nyalakan transfer bank atau COD.</p>}
 
       <div data-panel className="divide-y rounded-xl bg-card px-4 sm:px-6" data-testid="readiness">
         {/* Keys and accounts are refused until the terms are accepted, so they come first until then. */}
@@ -86,7 +87,7 @@ export default async function ProviderAccountsPage({ searchParams }: PageProps<"
           readiness={data.readiness.shipping}
           open={open === "mengantar"}
           failed={failed === "mengantar"}
-          title="Kurir dan COD"
+          title="Akun Mengantar"
           intro="Pakai akun Mengantar baru, khusus untuk toko ini."
         />
         {hasGateway && (
@@ -116,7 +117,7 @@ export default async function ProviderAccountsPage({ searchParams }: PageProps<"
 }
 
 /** One part of the setup: closed it is one line with what is set now, and "Ubah" opens it. Native `details`, so it works without JavaScript. */
-function Step({ id, title, value, status, open, testId, children }: { id: string; title: ReactNode; value: ReactNode; status: ReactNode; open: boolean; testId?: string; children: ReactNode }) {
+function Step({ id, title, value, status, open, testId, verb = "Ubah", children }: { id: string; title: ReactNode; value: ReactNode; status: ReactNode; open: boolean; testId?: string; /** What opening it is for. */ verb?: string; children: ReactNode }) {
   return (
     <details id={id} open={open} className="group/step scroll-mt-24" data-testid={testId}>
       <summary className="flex min-h-16 cursor-pointer list-none flex-wrap items-center gap-x-4 gap-y-1 py-3 outline-offset-2 [&::-webkit-details-marker]:hidden">
@@ -125,7 +126,7 @@ function Step({ id, title, value, status, open, testId, children }: { id: string
           <p className="text-sm text-muted-foreground [overflow-wrap:anywhere]">{value}</p>
         </div>
         {status}
-        <span aria-hidden className="w-10 text-right text-sm font-medium text-primary underline-offset-4 group-open/step:hidden group-hover/step:underline">Ubah</span>
+        <span aria-hidden className="w-10 text-right text-sm font-medium text-primary underline-offset-4 group-open/step:hidden group-hover/step:underline">{verb}</span>
         <span aria-hidden className="hidden w-10 text-right text-sm font-medium text-muted-foreground group-open/step:block">Tutup</span>
       </summary>
       <div className="grid min-w-0 gap-4 pt-1 pb-6">{children}</div>
@@ -212,8 +213,7 @@ function KeyForm({ account }: { account: ProviderAccountView }) {
   const p = account.provider;
   const name = providerName[p];
   return (
-    <form action={saveProviderKeyAction} className="grid gap-3 sm:grid-cols-2" aria-label={`Simpan kunci ${name}`}>
-      <CsrfField />
+    <KeepForm key={account.revision} action={saveProviderKeyAction} className="grid gap-3 sm:grid-cols-2 [&>[role=alert]]:sm:col-span-2" aria-label={`Simpan kunci ${name}`}>
       <input type="hidden" name="provider" value={p} />
       <div className="grid gap-2">
         <Label htmlFor={`${p}-env`}>Lingkungan</Label>
@@ -240,8 +240,12 @@ function KeyForm({ account }: { account: ProviderAccountView }) {
         <Label htmlFor={`${p}-code`}>Kode verifikasi dua langkah (6 angka)</Label>
         <Input id={`${p}-code`} name="code" inputMode="numeric" pattern="[0-9 ]{6,7}" autoComplete="one-time-code" required className="sm:max-w-48" />
       </div>
-      <SubmitButton className="justify-self-start" pendingText="Mengecek…">Simpan dan cek</SubmitButton>
-    </form>
+      {account.connected && p === "mengantar" ? (
+        <ConfirmSubmit className="justify-self-start" title="Ganti kunci?" message="Pembeli belum bisa pesan barang fisik sampai akun dikonfirmasi khusus toko ini dan alamat jemput disimpan lagi.">Simpan dan cek</ConfirmSubmit>
+      ) : (
+        <SubmitButton className="justify-self-start" pendingText="Mengecek…">Simpan dan cek</SubmitButton>
+      )}
+    </KeepForm>
   );
 }
 
@@ -358,11 +362,12 @@ function BankStep({ bank, mfa, open, failed }: { bank: BankTransferState; mfa: b
         <p role="note" className="text-sm text-muted-foreground" data-testid="bank-accounts-empty">Belum ada rekening.</p>
       )}
       {bank.accounts.length === 0 ? (
-        mfa ? <AddBankAccountForm /> : <TurnOnMfa to="menambah rekening" />
+        mfa ? <AddBankAccountForm key="0" /> : <TurnOnMfa to="menambah rekening" />
       ) : (
         bank.accounts.length < BANK_ACCOUNT_MAX && (
           <Disclosure title="Tambah rekening lain" open={failed}>
-            {mfa ? <AddBankAccountForm /> : <TurnOnMfa to="menambah rekening" />}
+            {/* Keyed, so a saved account does not stay in the form. */}
+            {mfa ? <AddBankAccountForm key={bank.accounts.map((a) => a.id).join()} /> : <TurnOnMfa to="menambah rekening" />}
           </Disclosure>
         )
       )}
@@ -394,12 +399,14 @@ function BankStep({ bank, mfa, open, failed }: { bank: BankTransferState; mfa: b
 
 function AddBankAccountForm() {
   return (
-    <form action={addBankAccountAction} className="grid gap-3 text-sm" aria-label="Tambah rekening">
-      <CsrfField />
+    <KeepForm action={addBankAccountAction} className="grid gap-3 text-sm" aria-label="Tambah rekening">
       <div className="grid gap-3 sm:grid-cols-3">
         <div className="grid gap-1.5">
           <Label htmlFor="bank-code">Bank</Label>
-          <NativeSelect id="bank-code" name="bankCode" defaultValue="BCA">{BANKS.map((b) => <option key={b} value={b}>{b}</option>)}</NativeSelect>
+          <NativeSelect id="bank-code" name="bankCode" defaultValue="" required>
+            <option value="" disabled>Pilih bank</option>
+            {BANKS.map((b) => <option key={b} value={b}>{b}</option>)}
+          </NativeSelect>
         </div>
         <div className="grid gap-1.5">
           <Label htmlFor="bank-number">Nomor rekening</Label>
@@ -415,7 +422,7 @@ function AddBankAccountForm() {
         <Input id="bank-add-code" name="code" inputMode="numeric" pattern="[0-9 ]{6,7}" autoComplete="one-time-code" required className="sm:max-w-48" />
       </div>
       <SubmitButton className="sm:justify-self-start" pendingText="Menyimpan…">Tambah rekening</SubmitButton>
-    </form>
+    </KeepForm>
   );
 }
 
@@ -448,6 +455,7 @@ function TermsStep({ terms, open }: { terms: SellerTermsStatus; open: boolean })
     <Step
       id="syarat-penjual"
       testId="seller-terms"
+      verb={terms.acceptedCurrent ? "Lihat" : "Setujui"}
       title={current.title}
       open={open}
       value={terms.acceptedCurrent ? <span data-testid="terms-accepted-info">Versi {current.version}, disetujui {tanggalSaja(terms.acceptedAt!)}</span> : `Versi ${current.version}, setujui dulu sebelum menyimpan kunci atau rekening`}

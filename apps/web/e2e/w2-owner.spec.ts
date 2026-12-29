@@ -66,7 +66,7 @@ test("a store's invoice is found by clicks, and its page says what is open", asy
 
   const panel = page.getByTestId("store-readiness");
   await expect(panel).toContainText("Masa coba");
-  await expect(panel.getByTestId("step-terms")).toContainText("Setujui Ketentuan Penjual: belum");
+  await expect(panel.getByTestId("step-terms")).toContainText("Setujui syarat penjual: belum");
   await expect(panel).toContainText("Belum pernah");
   await evidence(page, info, "w2-owner-store-readiness");
 

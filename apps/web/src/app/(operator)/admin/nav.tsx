@@ -54,7 +54,8 @@ const SETTINGS: (PaletteSetting & { cap: PlatformCapability })[] = [
   { href: "/admin/shipping?tab=kurir#layanan", label: "Layanan kurir", note: "Kurir dan ongkir", words: "ekspedisi", cap: "shipping.manage" },
   { href: "/admin/shipping?tab=tarif#cashback", label: "Pembagian cashback ongkir", note: "Kurir dan ongkir", cap: "shipping.manage" },
   { href: "/admin/shipping?tab=akses#produksi", label: "Mode produksi Mengantar", note: "Kurir dan ongkir", words: "sandbox gerbang", cap: "shipping.manage" },
-  { href: "/admin/billing?tab=paket", label: "Paket dan harga langganan", note: "Langganan", words: "ppn pajak", cap: "billing.read" },
+  { href: "/admin/billing?tab=paket", label: "Paket dan harga langganan", note: "Langganan", words: "ppn pajak masa coba tenggang pengingat tarif", cap: "billing.read" },
+  { href: "/admin/ops#retention", label: "Masa simpan data", note: "Operasional", words: "retensi hapus", cap: "ops.jobs.manage" },
 ];
 /** The money pages the menu leaves out while no gateway is set (D-79): still a page to find by name. */
 const outOfMenu = (caps: readonly PlatformCapability[]): PaletteSetting[] => {

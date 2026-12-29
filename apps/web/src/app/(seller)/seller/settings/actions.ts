@@ -4,7 +4,7 @@ import { requirePortalCsrf } from "@/lib/auth-csrf";
 
 import { sellerScope } from "@/lib/context";
 import { savedAt, userError, withError } from "@/lib/errors";
-import { pauseStore, reopenStore, updateStoreProfile } from "@bukalaris/db";
+import { DomainError, pauseStore, reopenStore, updateStoreProfile } from "@bukalaris/db";
 import { redirect } from "next/navigation";
 import type { KeepFormState } from "@/components/keep-form";
 import { text } from "../_run";
@@ -15,7 +15,13 @@ export async function updateSettingsAction(_: KeepFormState, f: FormData): Promi
   const scope = await sellerScope();
   const fields = ["name", "description", "whatsapp", "publicAddress", "publicCity", "publicEmail", "instagram", "tiktok"];
   try {
-    await updateStoreProfile(scope, Object.fromEntries(fields.map((k) => [k, text(f, k)])));
+    let shown: unknown;
+    try {
+      shown = JSON.parse(text(f, "shown"));
+    } catch {
+      throw new DomainError("invalid_input", "Formulir tidak lengkap. Muat ulang halaman, lalu simpan lagi.");
+    }
+    await updateStoreProfile(scope, Object.fromEntries(fields.map((k) => [k, text(f, k)])), shown);
   } catch (err) {
     return { error: userError(err) };
   }

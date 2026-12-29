@@ -5,7 +5,8 @@ import { sellerScope } from "@/lib/context";
 import { userError, withError } from "@/lib/errors";
 import { createPage, discardPageDraft, DomainError, freeSlug, getPage, isPageStarter, listPages, PAGE_STARTERS, unpublishPage, updatePage } from "@bukalaris/db";
 import { ZodError } from "zod";
-import { run, text } from "../_run";
+import type { KeepFormState } from "@/components/keep-form";
+import { keep, run, text } from "../_run";
 
 const LIST = "/seller/pages";
 
@@ -15,16 +16,16 @@ const fields = (f: FormData) => ({ ...draftFields(f), status: text(f, "status") 
 /** Refused for a field or an open blank, not for a right or a stale form: the text itself can still be kept as the draft. */
 const fixable = (err: unknown) => err instanceof ZodError || (err instanceof DomainError && (err.code === "page_blank" || err.code === "slug_taken"));
 
-export async function createPageAction(f: FormData) {
+export async function createPageAction(_: KeepFormState, f: FormData): Promise<KeepFormState> {
   await requirePortalCsrf(f, "/seller/pages/new");
   const scope = await sellerScope();
   const starter = text(f, "mulai");
-  if (!isPageStarter(starter)) return run("/seller/pages/new", (id) => `/seller/pages/${id}?saved=1`, () => createPage(scope, fields(f)));
-  await run(`/seller/pages/new?mulai=${starter}`, String, async () => {
+  if (!isPageStarter(starter)) return keep((id) => `/seller/pages/${id}?saved=1`, () => createPage(scope, fields(f)));
+  return keep(String, async () => {
     try {
       return `/seller/pages/${await createPage(scope, fields(f))}?saved=1`;
     } catch (err) {
-      // The new-page form starts from the template again, so the answers go into a draft at a free address, and the editor says why.
+      // The answers go into a draft at a free address, and the editor says why.
       if (!fixable(err)) throw err;
       const { label, slug: base } = PAGE_STARTERS[starter];
       const slug = freeSlug(base, (await listPages(scope)).map((p) => p.slug));

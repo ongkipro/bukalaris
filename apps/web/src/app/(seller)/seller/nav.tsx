@@ -62,7 +62,7 @@ const SECTIONS: Section[] = [
     { href: "/seller/settings/domains", label: "Domain", cap: "domains.manage" }, // T-15 (SC-18); owner only
     { href: "/seller/members", label: "Anggota" },
     { href: "/seller/billing", label: "Langganan" }, // T-50 (UX-18)
-    { href: "/seller/privacy", label: "Data pembeli" }, // T-43
+    { href: "/seller/privacy", label: "Data pembeli", cap: "privacy.manage" }, // T-43; owner only
   ] },
   { label: "Bantuan", icon: <MotionIcon name="help" />, foot: true, rows: [{ href: "/seller/help", label: "Bantuan" }] },
 ];
@@ -103,8 +103,11 @@ export const sellerActions = (scope: SellerScope): PaletteAction[] => {
 const SETTINGS: (PaletteSetting & { cap?: Capability; gateway?: true })[] = [
   { href: "/seller/settings#profile", label: "Nama dan WhatsApp toko", note: "Pengaturan", words: "profil alamat deskripsi" },
   { href: "/seller/settings#contact", label: "Kontak publik", note: "Pengaturan", words: "email alamat instagram tiktok" },
+  { href: "/seller/settings#tutup", label: "Tutup sementara", note: "Pengaturan", words: "libur buka toko" },
   { href: "/seller/settings#terms", label: "Syarat penjual", note: "Pengaturan" },
   { href: "/seller/settings/domains?panel=baru", label: "Pakai domain sendiri", note: "Domain", words: "alamat toko www dns cname utama", cap: "domains.manage" },
+  { href: "/seller/members", label: "Anggota dan perannya", note: "Anggota", words: "staf karyawan pemilik undang" },
+  { href: "/seller/privacy", label: "Unduh atau hapus data pembeli", note: "Data pembeli", words: "privasi", cap: "privacy.manage" },
   { href: "/seller/theme/atur#beranda", label: "Susunan beranda", note: "Atur tema", words: "banner voucher flash sale urutan tampilan" },
   { href: "/seller/theme/atur#gaya", label: "Huruf, sudut, dan warna latar", note: "Atur tema", words: "font gaya" },
   { href: "/seller/theme/atur#kartu", label: "Kartu produk", note: "Atur tema", words: "foto kolom rating" },
@@ -116,8 +119,10 @@ const SETTINGS: (PaletteSetting & { cap?: Capability; gateway?: true })[] = [
   { href: "/seller/shipping#pickup", label: "Alamat jemput", note: "Pengiriman", words: "penjemputan gudang asal" },
   { href: "/seller/shipping#couriers", label: "Kurir yang dipakai", note: "Pengiriman", words: "jne jnt ekspedisi" },
   { href: "/seller/shipping#cod", label: "Bayar di tempat (COD)", note: "Pengiriman", words: "biaya provinsi batas" },
-  { href: "/seller/shipping/account", label: "Kunci dan webhook kurir", note: "Pengiriman", words: "mengantar secret", cap: "shipping.manage" },
-  { href: "/seller/payments#rekening", label: "Rekening transfer bank", note: "Akun & rekening", words: "bca mandiri pembayaran", cap: "integrations.manage" },
+  { href: "/seller/promotions/hub#ongkir", label: "Gratis ongkir otomatis", note: "Halaman promo", words: "minimum belanja", cap: "promotions.manage" },
+  { href: "/seller/shipping/account", label: "Webhook dan cek akun Mengantar", note: "Pengiriman", words: "kurir secret", cap: "shipping.manage" },
+  { href: "/seller/payments#rekening", label: "Rekening transfer bank", note: "Akun & rekening", words: "bca mandiri pembayaran kode unik batas waktu bayar", cap: "integrations.manage" },
+  { href: "/seller/payments#mengantar", label: "Kunci Mengantar", note: "Akun & rekening", words: "api key kurir", cap: "integrations.manage" },
   { href: "/seller/payments#autolaris", label: "Kunci AutoLaris", note: "Akun & rekening", words: "qris virtual account pembayaran", cap: "integrations.manage", gateway: true },
   { href: "/seller/payments/transactions", label: "Transaksi pembayaran", note: "Akun & rekening", words: "konfirmasi manual", cap: "integrations.manage", gateway: true },
   { href: "/seller/marketing?panel=meta", label: "Meta Pixel", note: "Pemasaran", words: "facebook instagram conversions api", cap: "marketing.manage" },

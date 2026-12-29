@@ -131,7 +131,7 @@ test("capability filtering: staff never see the owner-only items; a seller gets 
   await page.goto("/seller/shipping");
   await inMenu(page, () => expect(nav(page, "Seller").locator("a[data-nav-section]")).toHaveText(["Ringkasan", "Pesanan", "Produk", "Pelanggan", "Promosi", "Analitik", "Tema", "Halaman", "Gambar", "Navigasi", "Plugin", "Pengaturan", "Bantuan"]));
   await page.goto("/seller/settings");
-  await inMenu(page, () => expect(nav(page, "Seller").getByRole("list", { name: "Menu Pengaturan" }).getByRole("link")).toHaveText(["Pengiriman", "Anggota", "Langganan", "Data pembeli"]));
+  await inMenu(page, () => expect(nav(page, "Seller").getByRole("list", { name: "Menu Pengaturan" }).getByRole("link")).toHaveText(["Pengiriman", "Anggota", "Langganan"]));
   await page.goto("/admin");
   await expect(page.getByRole("main").getByRole("alert")).toContainText("Akses ditolak.");
   await expect(page.locator("#shell-nav")).toHaveCount(0); // not rendered at all, not merely hidden

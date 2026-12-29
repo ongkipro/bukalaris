@@ -1,7 +1,8 @@
-import { and, asc, eq } from "drizzle-orm";
+import { and, asc, eq, inArray } from "drizzle-orm";
 import { platformDb } from "../client.ts";
 import { z } from "zod";
 import { auditLog, membership, user } from "../schema.ts";
+import { mailOwnerChange } from "../ops/jobs/notify.ts";
 import { revokeSessionsIfOrphaned } from "./accounts.ts";
 import { DomainError, requireCap, type Role, type SellerScope } from "./scoped.ts";
 import { inStore } from "./tenant.ts";
@@ -35,10 +36,17 @@ export async function changeMember(scope: SellerScope, targetUserId: string, rol
       .where(eq(membership.storeId, scope.storeId))
       .orderBy(asc(membership.userId))
       .for("update");
-    if (!rows.some((r) => r.userId === targetUserId)) throw new DomainError("not_found", "Anggota tidak ditemukan.");
+    const target = rows.find((r) => r.userId === targetUserId);
+    if (!target) throw new DomainError("not_found", "Anggota tidak ditemukan.");
     const owners = rows.filter((r) => (r.userId === targetUserId ? next === "owner" : r.role === "owner"));
     if (owners.length === 0) throw new DomainError("last_owner", "Toko harus punya minimal satu pemilik.");
 
+    if (target.role !== next && (target.role === "owner" || next === "owner")) {
+      const people = await tx.select({ id: user.id, email: user.email }).from(user).where(inArray(user.id, [targetUserId, scope.userId]));
+      const email = (id: string) => people.find((p) => p.id === id)?.email ?? "seorang pemilik";
+      const change = next === "owner" ? "dijadikan pemilik" : next ? "diubah dari pemilik menjadi staf di" : "dikeluarkan sebagai pemilik dari";
+      await mailOwnerChange(tx, scope.storeId, scope.storeName, `${email(targetUserId)} ${change} toko ${scope.storeName} oleh ${email(scope.userId)}`);
+    }
     const where = and(eq(membership.storeId, scope.storeId), eq(membership.userId, targetUserId));
     if (next) await tx.update(membership).set({ role: next }).where(where);
     else await tx.delete(membership).where(where);

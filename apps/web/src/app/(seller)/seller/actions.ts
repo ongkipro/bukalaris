@@ -11,6 +11,7 @@ import {
   duplicateProduct,
   db,
   dbMailer,
+  replacingDefault,
   resendInvitation, revokeInvitation,
   setProductStatus,
   setProductStatuses,
@@ -26,6 +27,7 @@ import { listPath } from "@/lib/list-path.mts";
 import { listReturn } from "@/lib/paging";
 import { readMedia, unlinkMedia, writeMedia } from "@/lib/media";
 import { savedAt, userError, withError, withUndo } from "@/lib/errors";
+import { addedNote, keep } from "./_run";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 
@@ -167,18 +169,25 @@ export async function duplicateProductAction(productId: number, f: FormData) {
   });
 }
 
-export async function addVariantAction(productId: number, f: FormData) {
+export async function addVariantAction(productId: number, _: KeepFormState, f: FormData): Promise<KeepFormState> {
   await requirePortalCsrf(f, `/seller/products/${productId}`);
   const scope = await sellerScope();
   const back = `/seller/products/${productId}`;
-  await run(back, () => savedAt(back, "varian"), () => addVariant(scope, productId, { ...variantFields(f, "new_"), stock: text(f, "new_stock") }, text(f, "new_cost")));
+  const fields = variantFields(f, "new_");
+  const looks = [fields.color, fields.size].map((v) => v?.trim()).filter(Boolean).join(" / ");
+  return keep((first) => savedAt(back, "varian", addedNote(first) ?? undefined), () => replacingDefault(scope, productId, async () => {
+    const title = fields.title.trim() || looks.slice(0, 120);
+    if (!title) throw new DomainError("invalid_input", "Isi nama varian, warna, atau ukurannya.");
+    await addVariant(scope, productId, { ...fields, title, stock: text(f, "new_stock") }, text(f, "new_cost"));
+    return looks !== "";
+  }));
 }
 
-export async function updateVariantAction(productId: number, variantId: number, f: FormData) {
+export async function updateVariantAction(productId: number, variantId: number, _: KeepFormState, f: FormData): Promise<KeepFormState> {
   await requirePortalCsrf(f, `/seller/products/${productId}`);
   const scope = await sellerScope();
   const back = `/seller/products/${productId}`;
-  await run(back, () => savedAt(back, "varian"), () => updateVariant(scope, variantId, variantFields(f, `v${variantId}_`)));
+  return keep(() => savedAt(back, "varian"), () => updateVariant(scope, variantId, variantFields(f, `v${variantId}_`)));
 }
 
 /** N-16: from the menu of a variant row; the service refuses the last variant that shows and one in a running flash sale. */

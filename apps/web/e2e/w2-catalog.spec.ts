@@ -60,6 +60,7 @@ test("two colours in two sizes are four variants with one save; a second run add
   await noSideScroll(page);
   await panel.getByRole("button", { name: "Tambah 4 varian" }).click();
   await expect(panel).toBeHidden();
+  await expect(main(page).getByRole("status").filter({ hasText: "Varian Default disembunyikan" })).toBeVisible();
   const rows = page.getByTestId("variant-row");
   await expect(rows).toHaveCount(5);
   await expect(rows.filter({ hasText: "Putih / L" })).toContainText(/Rp\s?80\.000/);
@@ -70,6 +71,24 @@ test("two colours in two sizes are four variants with one save; a second run add
   await panel.getByLabel("Ukuran").fill("m, l");
   await expect(panel).toContainText("0 varian baru, 4 sudah ada dan dilewati.");
   await expect(panel.getByRole("button", { name: "Tambah varian" })).toBeDisabled();
+});
+
+test("a price typed in the variant table is kept by the save button of the page; Escape puts the old one back", async ({ page }, info) => {
+  await newProduct(page, `${tag} Celana ${info.project.name}`, "50000");
+  const price = page.getByRole("button", { name: /^Ubah harga / });
+  const field = page.getByTestId("variant-row").locator("input[data-saves-itself]"); // not the cost field beside it
+  await price.click();
+  await field.fill("65000");
+  await page.getByRole("button", { name: "Simpan produk" }).click();
+  await expect(price).toHaveText(/Rp\s?65\.000/);
+  await page.reload();
+  await expect(price).toHaveText(/Rp\s?65\.000/);
+  await price.click();
+  await field.fill("70000");
+  await field.press("Escape");
+  await expect(price).toHaveText(/Rp\s?65\.000/);
+  await page.reload();
+  await expect(price).toHaveText(/Rp\s?65\.000/);
 });
 
 test("leaving a product with unsaved text asks first; not when nothing changed or just after saving", async ({ page }, info) => {

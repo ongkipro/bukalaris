@@ -1,8 +1,9 @@
 import { ConsoleSection, Facts } from "@/components/console-section";
 import { CopyButton } from "@/components/copy-button";
+import { KeepForm } from "@/components/keep-form";
 import { Notice } from "@/components/notice";
 import { PageHeader } from "@/components/page-header";
-import { PanelBody, PanelFooter, panelFormClass } from "@/components/panel-form";
+import { PanelBody, PanelFooter, keepPanelClass } from "@/components/panel-form";
 import { RowMenu } from "@/components/row-menu";
 import { SidePanel } from "@/components/side-panel";
 import { StatusBadge } from "@/components/status-badge";
@@ -41,7 +42,7 @@ const Record = ({ type, name, value }: { type: string; name: string; value: stri
 
 /** SC-18: the addresses of the store. Its address at Bukalaris always works; a domain of its own works once its DNS record does (owner only, T-15). */
 export default async function DomainsPage({ searchParams }: PageProps<"/seller/settings/domains">) {
-  const { error, saved, panel } = await searchParams;
+  const { error, saved } = await searchParams;
   const scope = await sellerScope();
   if (!can(scope, "domains.manage")) {
     return (
@@ -65,10 +66,8 @@ export default async function DomainsPage({ searchParams }: PageProps<"/seller/s
         action={
           target && domains.length < STORE_DOMAIN_LIMIT && (
             <SidePanel name="baru" title="Tambah domain" trigger={<><PlusIcon data-icon="inline-start" aria-hidden />Tambah domain</>}>
-              <form key={domains.length} action={addDomainAction} className={panelFormClass} aria-label="Tambah domain">
-                <CsrfField />
+              <KeepForm key={domains.length} action={addDomainAction} className={keepPanelClass} aria-label="Tambah domain">
                 <PanelBody>
-                  {panel === "baru" && <Notice error={error} />}
                   <div className="grid gap-2">
                     <Label htmlFor="host">Domain</Label>
                     <Input id="host" name="host" required maxLength={100} placeholder="www.tokomu.com" inputMode="url" autoComplete="off" autoCapitalize="none" spellCheck={false} aria-describedby="host-help" />
@@ -78,12 +77,12 @@ export default async function DomainsPage({ searchParams }: PageProps<"/seller/s
                 <PanelFooter>
                   <SubmitButton className="max-sm:h-11" pendingText="Menambahkan…">Tambah domain</SubmitButton>
                 </PanelFooter>
-              </form>
+              </KeepForm>
             </SidePanel>
           )
         }
       />
-      <Notice error={panel === "baru" ? undefined : error} saved={saved} savedText={SAVED[String(saved)]} />
+      <Notice error={error} saved={saved} savedText={SAVED[String(saved)]} />
 
       <div id="domain" className="min-w-0 scroll-mt-24">
         <Table cards>

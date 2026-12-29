@@ -4,6 +4,7 @@ import { FileField } from "@/components/file-field";
 import { NoticeMessage } from "@/components/notice-message";
 import { Button } from "@/components/ui/button";
 import { useCsrfToken } from "@/lib/auth-csrf-form";
+import { PHOTO_HINT, photoToSend } from "@/lib/shrink-photo";
 import { useEffect, useRef, useState } from "react";
 import { uploadPhotoAction } from "./media-actions";
 
@@ -36,9 +37,14 @@ export function PhotoUpload({ productId, left }: { productId: number; /** How ma
     const taken = files.slice(0, left);
     for (const [i, file] of taken.entries()) {
       setProgress(`Mengunggah ${i + 1} dari ${taken.length}…`);
+      const photo = await photoToSend(file);
+      if (photo.error !== undefined) {
+        failed.push({ name: file.name, reason: photo.error });
+        continue;
+      }
       const form = new FormData();
       if (csrf) form.set("_csrf", csrf);
-      form.set("file", file);
+      form.set("file", photo.file);
       const { error } = await uploadPhotoAction(productId, form).catch(() => ({ error: "Belum terunggah. Coba lagi." }));
       if (error) failed.push({ name: file.name, reason: error });
     }
@@ -52,7 +58,7 @@ export function PhotoUpload({ productId, left }: { productId: number; /** How ma
   useEffect(() => { void latest.current([...(box.current?.querySelector("input")?.files ?? [])]); }, []); // chosen before the scripts were ready
   return (
     <div ref={box} className="grid gap-3" onChange={(e) => { if (e.target instanceof HTMLInputElement && e.target.type === "file") void send([...(e.target.files ?? [])]); }}>
-      <FileField name="file" form={FORM} label="Tambah foto" multiple hint={`JPG, PNG, atau WebP, maks. 5 MB. Bisa ${left} foto lagi.`} />
+      <FileField name="file" form={FORM} label="Tambah foto" multiple hint={`${PHOTO_HINT} Bisa ${left} foto lagi.`} />
       <Button type="submit" form={FORM} variant="outline" className="hidden justify-self-start noscript:inline-flex">Unggah foto</Button>
       <p role="status" className="text-sm text-muted-foreground empty:hidden">{progress}</p>
       {refused.length > 0 && (

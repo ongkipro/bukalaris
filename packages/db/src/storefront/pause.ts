@@ -51,3 +51,7 @@ const save = (scope: SellerScope, set: { closedUntil: string | null; closedMessa
     await lockProduct(tx, () => tx.update(store).set(set).where(eq(store.id, scope.storeId)), STORE_BUSY);
     await tx.insert(auditLog).values({ actorUserId: scope.userId, storeId: scope.storeId, action: set.closedUntil ? `store.pause:${set.closedUntil}` : "store.reopen" });
   });
+
+/** The last closed day while the store is paused, for the line on every page of Seller Admin. */
+export const pausedUntil = (scope: SellerScope): Promise<string | null> =>
+  inStore(scope, async ({ exec }) => (await exec.select({ until: pauseColumns.closedUntil }).from(store).where(eq(store.id, scope.storeId)))[0]?.until ?? null);

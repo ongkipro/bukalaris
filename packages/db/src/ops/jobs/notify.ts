@@ -8,6 +8,7 @@ import { storeLinks, surfaceOriginsFromEnv } from "../../platform/host.ts";
 import type { Executor } from "../../client.ts";
 import { bankTransferDeadline } from "../../payments/transfer-deadline.ts";
 import { orderPaymentOutcome } from "../../payments/view.ts";
+import { supportContact } from "../../platform/support.ts";
 import { resolveOrderStore } from "../../platform/resolvers.ts";
 import { enqueue, registerHandler } from "./jobs.ts";
 import type { OrderAction } from "../../seller/commerce/orders.ts";
@@ -410,6 +411,22 @@ async function memberEmails(exec: Executor, storeId: number, roles: ("owner" | "
 /** A plain mail to every owner of the store, committed with the caller's transaction (a proof to check, a payment to refund). */
 export async function notifyOwners(tx: Executor, storeId: number, subject: string, text: string): Promise<void> {
   for (const to of new Set(await ownerEmails(tx, storeId))) await dbMailer(tx).send({ to, subject, text });
+}
+
+/**
+ * ROLE-3: who owns a store changed. Call it in the transaction of the change and BEFORE its write, so an owner who is demoted or removed is still told; the
+ * way to Bukalaris stands in it because that person can no longer open the store.
+ */
+export async function mailOwnerChange(tx: Executor, storeId: number, storeName: string, what: string): Promise<void> {
+  const { whatsapp, email } = supportContact();
+  const support = [email, whatsapp && `https://wa.me/${whatsapp}`].filter(Boolean).join(" atau ");
+  await notifyOwners(tx, storeId, `Pemilik toko ${storeName} berubah`, [
+    `${what} pada ${wib.format(new Date())} WIB.`,
+    "",
+    "Kalau kamu tahu soal ini, tidak perlu melakukan apa-apa.",
+    `Bukan kamu? Segera ganti kata sandi akunmu: ${surfaceOriginsFromEnv(process.env).appOrigin}/account/security`,
+    `Tidak bisa membuka toko lagi? Hubungi Bukalaris${support ? `: ${support}` : "."}`,
+  ].join("\n"));
 }
 
 registerHandler(ORDER_NOTIFY, async ({ db }, j) => {

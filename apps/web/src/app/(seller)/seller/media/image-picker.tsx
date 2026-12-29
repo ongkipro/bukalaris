@@ -5,13 +5,13 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { useCsrfToken } from "@/lib/auth-csrf-form";
+import { PHOTO_HINT, photoToSend } from "@/lib/shrink-photo";
 import type { PickerImage } from "@/lib/media-thumb";
 import { CheckIcon, ChevronDownIcon, ImageOffIcon } from "lucide-react";
 import Link from "next/link";
 import { useRef, useState, useSyncExternalStore, useTransition } from "react";
 import { uploadPickedImageAction } from "./actions";
 
-const MAX_BYTES = 5 * 1024 * 1024; // the server decides (MEDIA_MAX_BYTES); this only spares a long upload
 const subscribe = () => () => {};
 const GRID = "grid grid-cols-3 gap-2 sm:grid-cols-4";
 const FOLD = <ChevronDownIcon aria-hidden className="size-4 transition-transform group-open:rotate-180" />;
@@ -40,13 +40,14 @@ export function ImagePicker({ id, name, label, value, images, upload = false }: 
     const chosen = file.current;
     if (busy) return;
     if (!chosen) return setMessage({ error: true, text: "Pilih foto dulu." });
-    if (chosen.size > MAX_BYTES) return setMessage({ error: true, text: "Ukuran gambar maksimal 5 MB." });
     const form = new FormData();
-    form.set("file", chosen);
     form.set("alt", alt.current?.value ?? "");
     if (csrf) form.set("_csrf", csrf);
     setMessage(null);
     start(async () => {
+      const photo = await photoToSend(chosen);
+      if (photo.error !== undefined) return setMessage({ error: true, text: photo.error });
+      form.set("file", photo.file);
       const result = await uploadPickedImageAction(form).catch(() => ({ error: "Gambar gagal diunggah. Coba lagi." }));
       if ("error" in result) return setMessage({ error: true, text: result.error });
       fresh.current = result.image.id;
@@ -108,7 +109,7 @@ export function ImagePicker({ id, name, label, value, images, upload = false }: 
           >
             <div className="min-w-0" onChange={(e) => { if (e.target instanceof HTMLInputElement) file.current = e.target.files?.[0] ?? null; }}>
               {/* An empty `form` keeps the file out of the form around this one. */}
-              <FileField key={added.length} form="" name="file" label="Gambar baru" hint="JPG, PNG, atau WebP, maks. 5 MB." />
+              <FileField key={added.length} form="" name="file" label="Gambar baru" hint={PHOTO_HINT} />
             </div>
             <div className="grid min-w-0 content-start gap-2">
               <Label htmlFor={`${id}-alt`}>Teks alternatif</Label>

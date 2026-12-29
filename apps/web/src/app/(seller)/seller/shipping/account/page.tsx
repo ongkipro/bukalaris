@@ -3,6 +3,7 @@ import { ConfirmSubmit } from "@/components/confirm-submit";
 import { ConsoleSection, Facts } from "@/components/console-section";
 import { CopyButton } from "@/components/copy-button";
 import { EmptyState } from "@/components/empty-state";
+import { KeepForm } from "@/components/keep-form";
 import { Notice } from "@/components/notice";
 import { PageHeader } from "@/components/page-header";
 import { StatusBadge } from "@/components/status-badge";
@@ -126,7 +127,7 @@ export default async function MengantarAccountPage({ searchParams }: PageProps<"
                   (sync.webhook.secretSet ? (
                     <Disclosure title="Ganti atau hapus secret" open={!!error}>
                       <div className="grid gap-4">
-                        <SecretForm replace />
+                        <SecretForm key={sync.webhook.sealedAt?.getTime()} replace />
                         <form action={removeWebhookSecretAction} className="mt-2 flex flex-wrap items-end gap-2" aria-label="Hapus Webhook Secret">
                           <CsrfField />
                           <div className="grid gap-2">
@@ -250,8 +251,7 @@ export default async function MengantarAccountPage({ searchParams }: PageProps<"
 
 function SecretForm({ replace = false }: { replace?: boolean }) {
   return (
-    <form action={setWebhookSecretAction} className="grid gap-3 sm:grid-cols-2" aria-label="Simpan Webhook Secret">
-      <CsrfField />
+    <KeepForm action={setWebhookSecretAction} className="grid gap-3 sm:grid-cols-2 [&>[role=alert]]:sm:col-span-2" aria-label="Simpan Webhook Secret">
       <div className="grid gap-2">
         <Label htmlFor="secret">{replace ? "Webhook Secret baru" : "Webhook Secret"}</Label>
         <Input id="secret" name="secret" type="password" autoComplete="new-password" spellCheck={false} required minLength={8} maxLength={256} aria-describedby="secret-help" />
@@ -262,6 +262,6 @@ function SecretForm({ replace = false }: { replace?: boolean }) {
       </div>
       <p id="secret-help" className="text-xs text-muted-foreground sm:col-span-2">Kalau kunci API diganti, simpan lagi Webhook Secret yang baru.</p>
       <SubmitButton className="justify-self-start">Simpan secret</SubmitButton>
-    </form>
+    </KeepForm>
   );
 }

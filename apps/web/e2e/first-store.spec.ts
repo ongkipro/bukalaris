@@ -241,14 +241,15 @@ test("an invited seller sets the store up from the checklist, sells by COD and s
     await follow("pickup");
     await seller.getByLabel(/Cari area/).fill("braga");
     await seller.getByRole("button", { name: "Cari", exact: true }).click();
-    await seller.getByRole("button", { name: /^Pilih Braga/ }).click();
-    await expect(seller.getByTestId("pickup-area")).toContainText("Braga, Sumur Bandung, Bandung");
+    await seller.getByRole("link", { name: /^Pilih Braga/ }).click();
     const pickup = seller.getByRole("form", { name: "Alamat jemput" });
+    await expect(pickup).toContainText("Braga, Sumur Bandung, Bandung");
     await pickup.getByLabel("Alamat jemput lengkap").fill("Jl. Braga No. 10, samping toko roti");
     await pickup.getByLabel("Nama penanggung jawab").fill("Penjual Perdana");
     await pickup.getByLabel("Nomor HP penanggung jawab").fill("081234567890");
     await pickup.getByRole("button", { name: "Simpan dan daftarkan alamat" }).click();
-    await expect(seller.getByTestId("shipping-ready")).toHaveText("Siap kirim");
+    await expect(seller.getByTestId("pickup-area")).toContainText("Braga, Sumur Bandung, Bandung");
+    await expect(seller.getByTestId("shipping-ready")).toHaveText("Belum ada kurir"); // a new store starts with every courier off
     await shoot(seller, info, "first-store-06-shipping-ready");
   });
 

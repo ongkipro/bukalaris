@@ -4,7 +4,8 @@ import { requirePortalCsrf } from "@/lib/auth-csrf";
 import { sellerScope } from "@/lib/context";
 import { withUndo } from "@/lib/errors";
 import { COLLECTION_UNDO_MAX, createCollection, DomainError, getCollection, updateCollection } from "@bukalaris/db";
-import { run, text } from "../_run";
+import type { KeepFormState } from "@/components/keep-form";
+import { keep, run, text } from "../_run";
 
 const LIST = "/seller/collections";
 
@@ -23,13 +24,13 @@ function productIds(f: FormData): string[] {
 }
 const fields = (f: FormData) => ({ title: text(f, "title"), slug: text(f, "slug"), description: text(f, "description"), status: text(f, "status"), productIds: productIds(f) });
 
-export async function createCollectionAction(f: FormData) {
+export async function createCollectionAction(_: KeepFormState, f: FormData): Promise<KeepFormState> {
   await requirePortalCsrf(f, "/seller/collections/new");
   const scope = await sellerScope();
-  await run("/seller/collections/new", (id) => `/seller/collections/${id}?saved=1`, () => createCollection(scope, fields(f)));
+  return keep((id) => `/seller/collections/${id}?saved=1`, () => createCollection(scope, fields(f)));
 }
 
-export async function updateCollectionAction(collectionId: number, f: FormData) {
+export async function updateCollectionAction(collectionId: number, _: KeepFormState, f: FormData): Promise<KeepFormState> {
   await requirePortalCsrf(f, `/seller/collections/${collectionId}`);
   const scope = await sellerScope();
   const back = `/seller/collections/${collectionId}`;
@@ -39,7 +40,7 @@ export async function updateCollectionAction(collectionId: number, f: FormData) 
   const done = removed.length > 0 && removed.length <= COLLECTION_UNDO_MAX
     ? withUndo({ message: `Tersimpan. ${removed.length} produk dikeluarkan.`, kind: "collection.products", target: collectionId, former: JSON.stringify(removed), left: "", store: scope.storeId, back })
     : `${back}?saved=1`;
-  await run(back, () => done, () => updateCollection(scope, collectionId, input));
+  return keep(() => done, () => updateCollection(scope, collectionId, input));
 }
 
 /** From the collection list (D-88): switch draft/published without opening the editor, keeping the current filter query. */

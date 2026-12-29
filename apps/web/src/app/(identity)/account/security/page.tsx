@@ -26,9 +26,8 @@ export default async function SecurityPage({ searchParams }: PageProps<"/account
     <>
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h1 className="text-[1.75rem] leading-tight font-semibold tracking-[-0.02em]">Keamanan akun</h1>
-        <Badge variant={user.twoFactorEnabled ? "default" : "outline"}>
-          {user.twoFactorEnabled ? "Verifikasi dua langkah aktif" : "Belum aktif"}
-        </Badge>
+        {/* Not "Belum aktif": the enrolment below switches it on without a new page, so its backup codes stay in view. */}
+        {user.twoFactorEnabled && <Badge>Verifikasi dua langkah aktif</Badge>}
       </div>
       <p className="text-sm break-words text-muted-foreground">
         {user.email}

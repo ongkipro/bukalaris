@@ -32,7 +32,7 @@ const OTHERS = [
   { href: "/seller/members", label: "Anggota" },
   { href: "/seller/theme", label: "Tema" },
   { href: "/seller/billing", label: "Langganan" },
-  { href: "/seller/privacy", label: "Data pembeli" },
+  { href: "/seller/privacy", label: "Data pembeli", cap: "privacy.manage" as const },
 ];
 
 export default async function SettingsPage({ searchParams }: PageProps<"/seller/settings">) {
@@ -55,9 +55,13 @@ async function profile(scope: SellerScope, owner: boolean) {
   return (
     <>
       <KeepForm key={JSON.stringify(s)} action={updateSettingsAction} aria-label="Pengaturan toko" className="flex min-w-0 flex-col gap-6">
+        <input type="hidden" name="shown" value={JSON.stringify({ name: s.name, description: s.description, whatsapp: s.whatsapp ?? "", publicAddress: s.publicAddress ?? "", publicCity: s.publicCity ?? "", publicEmail: s.publicEmail ?? "", instagram: s.instagram ?? "", tiktok: s.tiktok ?? "" })} />
         <ConsoleSection id="profile" title="Profil toko">
           <fieldset disabled={!owner} aria-label="Profil toko" className="min-w-0 divide-y max-sm:[&>div>div:last-child]:w-full">
-            <SettingRow title="Alamat toko">
+            <SettingRow
+              title="Alamat toko"
+              note={<>Mau ganti? Minta tim Bukalaris sebelum ada pesanan pertama, termasuk pesanan cobamu. Setelah itu alamat ini tetap, tapi kamu bisa pakai {can(scope, "domains.manage") ? <Link href="/seller/settings/domains" className="underline underline-offset-4">domain sendiri</Link> : "domain sendiri"}.</>}
+            >
               <a href={address} aria-label={address} className="min-w-0 truncate text-sm underline underline-offset-4">{address.replace(/^https?:\/\//, "")}</a>
               <CopyButton value={address} label="alamat toko" />
             </SettingRow>
@@ -72,7 +76,7 @@ async function profile(scope: SellerScope, owner: boolean) {
             </SettingRow>
           </fieldset>
         </ConsoleSection>
-        <ConsoleSection id="contact" title="Kontak publik" description="Tampil di bagian bawah toko. Isi yang perlu saja.">
+        <ConsoleSection id="contact" title="Kontak publik" description="Tampil di bagian bawah toko. Alamat dan email juga tercetak di struk pesanan dan invoice langganan.">
           <fieldset disabled={!owner} aria-label="Kontak publik" className="min-w-0 divide-y max-sm:[&>div>div:last-child]:w-full">
             <SettingRow title="Alamat" htmlFor="publicAddress">
               <Textarea id="publicAddress" name="publicAddress" rows={2} maxLength={300} defaultValue={s.publicAddress ?? ""} className={FIELD} />
