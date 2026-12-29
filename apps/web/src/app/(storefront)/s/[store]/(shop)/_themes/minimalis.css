@@ -61,6 +61,9 @@
     .sf-shell:has(.sf-stack) > * {
       --sf-section: 2rem;
     }
+    .sf-nav:popover-open [aria-current] {
+      box-shadow: inset 2px 0 0 var(--foreground);
+    }
   }
   @container sf-head (width >= 48rem) {
     .sf-shell > * {
@@ -87,6 +90,7 @@
     .sf-nav-list :is(.sf-nav-item, li summary) {
       background: none;
       font-weight: 400;
+      text-decoration-color: currentColor;
       text-decoration-thickness: 1px;
       text-underline-offset: 0.375rem;
     }
@@ -132,9 +136,14 @@
   }
 
   /* Words: large quiet headings, cards without weight. */
+  .sf-main h1:not(.sr-only),
+  .sf-banner :is(h1, h2) {
+    font-size: 1.75rem;
+    line-height: 1.18;
+  }
   :is(.sf-part-title, .sf-main h2.text-lg) {
     scroll-margin-top: calc(var(--sf-head) + 1rem);
-    font-size: 1.5rem;
+    font-size: 1.375rem;
     line-height: 1.25;
   }
   .sf-main :is(h1, h2) {
@@ -142,6 +151,23 @@
   }
   :is(.sf-card-title, .sf-card-price, .sf-band li p) {
     font-weight: 400;
+  }
+  .sf-sort-tabs a[aria-current] {
+    border-color: var(--foreground);
+    font-weight: 500;
+  }
+  .sf-sale-badge {
+    background: var(--background);
+    color: var(--foreground);
+    font-weight: 500;
+    box-shadow: inset 0 0 0 1px var(--border);
+  }
+  .sf-prose-page {
+    margin-inline: auto;
+  }
+  .prose-lite :is(h2, h3, h4),
+  [data-testid="cart-subtotal"] {
+    font-weight: 500;
   }
   .sf-words {
     justify-self: center;
@@ -164,21 +190,21 @@
   .sf-banner > :first-child {
     margin-inline: calc(var(--sf-bleed) * -1);
   }
-  h1 + .sf-banner {
+  :is(h1 + .sf-banner, .sf-promo-hero:first-child > .sf-banner:first-child) {
     margin-top: calc(var(--sf-main-pt) * -1);
   }
   .sf-banner img {
-    aspect-ratio: 2 / 1;
+    aspect-ratio: 16 / 10;
     border-radius: 0;
-    object-position: 85% 50%;
+    object-position: center;
   }
   @container (width >= 48rem) {
     .sf-banner {
       position: relative;
       grid-template-columns: minmax(0, 1fr);
       align-items: end;
-      min-height: min(38cqi, 36rem);
-      padding-block: 3rem;
+      min-height: min(44cqi, 34rem);
+      padding-block: 2rem;
     }
     .sf-banner > :first-child {
       position: absolute;
@@ -191,13 +217,23 @@
     }
     .sf-banner img {
       aspect-ratio: auto;
+      object-position: 80% 50%;
     }
     .sf-banner > :last-child {
       position: relative;
-      width: min(24rem, 100%);
+      width: min(21rem, 48%);
       border-radius: var(--radius);
       background: var(--background);
-      padding: 2rem;
+      padding: 1.5rem;
+    }
+  }
+  @container (width >= 60rem) {
+    .sf-banner {
+      padding-block: 3rem;
+    }
+    .sf-banner > :last-child {
+      width: min(25rem, 100%);
+      padding: 2.25rem;
     }
   }
 
@@ -255,6 +291,13 @@
     text-align: center;
   }
 
+  /* Tablet: three columns match Koleksi and give each photo calm breathing room. */
+  @container (width >= 48rem) and (width < 60rem) {
+    &[data-wide="4"] .sf-grid {
+      --cols: 3;
+    }
+  }
+
   /* A store with few products shows them large, and a single one beside its words, instead of a row with holes. */
   [data-home] .sf-grid:not(:has(> :nth-child(2))) {
     --cols: 1;
@@ -295,9 +338,6 @@
   .sf-buy-head [data-testid="price"] span {
     font-weight: 400;
   }
-  .sf-about .sf-part-title {
-    font-size: 1rem;
-  }
   /* The swiped row of a phone, laid out on a wide page: the first photo large, the others two by two, a last lone one large again. */
   @container (width >= 48rem) {
     .sf-stack > div {
@@ -322,13 +362,36 @@
     #foto img {
       border-radius: var(--radius);
     }
+    .sf-main h1:not(.sr-only),
     .sf-product-title {
       font-size: 2rem;
+      line-height: 1.15;
+    }
+    .sf-banner :is(h1, h2) {
+      font-size: 1.75rem;
+      line-height: 1.18;
+    }
+    :is(.sf-part-title, .sf-main h2.text-lg) {
+      font-size: 1.5rem;
+      line-height: 1.25;
     }
   }
   @container (width >= 60rem) {
-    :is(.sf-part-title, .sf-main h2.text-lg) {
-      font-size: 2rem;
+    .sf-main h1:not(.sr-only),
+    .sf-product-title {
+      font-size: 2.25rem;
+      line-height: 1.12;
     }
+    .sf-banner :is(h1, h2) {
+      font-size: 2rem;
+      line-height: 1.15;
+    }
+    :is(.sf-part-title, .sf-main h2.text-lg) {
+      font-size: 1.75rem;
+      line-height: 1.2;
+    }
+  }
+  .sf-about .sf-part-title {
+    font-size: 1rem;
   }
 }

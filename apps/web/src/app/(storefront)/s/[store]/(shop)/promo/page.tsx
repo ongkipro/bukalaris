@@ -58,7 +58,7 @@ export default async function PromoPage({ params }: PageProps<"/s/[store]/promo"
       action={<Link href={base || "/"} className={buttonVariants({ variant: "outline", className: "h-11 px-5" })}>Lihat semua produk</Link>}
     />
   );
-  const h2 = "text-lg font-semibold tracking-tight @3xl:text-xl";
+  const h2 = "sf-part-title text-lg font-semibold tracking-tight @3xl:text-xl";
   // A voucher for the whole store names no products of its own: whole rows of what the flash sale above does not show already, and the way to the rest.
   const others = promo.products.filter((p) => !promo.flashes.some((f) => f.productId === p.id));
   const row = fullRow(profile.look);
@@ -66,14 +66,14 @@ export default async function PromoPage({ params }: PageProps<"/s/[store]/promo"
   const products = some ? others.slice(0, Math.floor(others.length / row) * row) : afterFlash(promo.products, promo.flashes, row, true);
   return (
     <div className="grid grid-cols-[minmax(0,1fr)] gap-(--sf-section)">
-      <div className="grid gap-4">
-        <Hero base={base} image={promo.banner} title={promo.hub.title} subtitle={promo.hub.subtitle} ctaLabel={promo.hub.bannerCtaLabel} ctaHref={promo.hub.bannerCtaHref} as="h1" className={promo.banner ? "-mt-(--sf-main-pt) @2xl:mt-0" : ""} />
+      <div className="sf-promo-hero grid gap-4">
+        <Hero base={base} image={promo.banner} title={promo.hub.title} subtitle={promo.hub.subtitle} ctaLabel={promo.hub.bannerCtaLabel} ctaHref={promo.hub.bannerCtaHref} as="h1" sizes={profile.template === "minimalis" ? "100vw" : undefined} className={promo.banner ? (profile.template === "minimalis" ? "sf-banner" : "-mt-(--sf-main-pt) @2xl:mt-0") : ""} />
         {freeShipping && <div className="text-muted-foreground">{freeShipping}</div>}
       </div>
       {empty && emptyState}
       {promo.flashes.length > 0 && <FlashStrip base={base} items={promo.flashes} covers={covers} all />}
       {promo.vouchers.length > 0 && (
-        <section aria-labelledby="voucher" className="grid gap-3">
+        <section aria-labelledby="voucher" className="sf-promo-vouchers grid gap-3">
           <div className="flex flex-wrap items-baseline justify-between gap-x-4">
             <h2 id="voucher" className={h2}>Voucher toko</h2>
             <p className="text-sm text-muted-foreground">Masukkan kode di checkout</p>
@@ -87,7 +87,7 @@ export default async function PromoPage({ params }: PageProps<"/s/[store]/promo"
             <section aria-labelledby="discounted" className="grid gap-5">
               <div className="flex items-baseline justify-between gap-4">
                 <h2 id="discounted" className={h2}>Produk dengan voucher</h2>
-                {some && <Link href={`${gridHref(base || "/", "default", null, GRID_PAGE * 2)}#produk`} className="inline-flex min-h-7 shrink-0 items-center text-sm font-medium underline-offset-4 hover:underline">Lihat semua<span className="sr-only"> produk</span></Link>}
+                {some && <Link href={`${gridHref(base || "/", "default", null, GRID_PAGE * 2)}#produk`} className="-my-2 inline-flex min-h-11 shrink-0 items-center text-sm font-medium underline-offset-4 hover:underline @3xl:my-0 @3xl:min-h-7">Lihat semua<span className="sr-only"> produk</span></Link>}
               </div>
               <ProductGrid base={base} products={products} covers={covers} flash={flash} ratings={ratings} view={profile} priorityCount={0} />
             </section>

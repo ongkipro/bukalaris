@@ -38,7 +38,7 @@ export default async function SearchPage({ params, searchParams }: PageProps<"/s
   return (
     <section className="grid gap-5 @3xl:gap-6">
       <nav aria-label="Jalur halaman" className={`text-sm text-muted-foreground ${browse && collections.length > 0 ? "@max-3xl:hidden" : ""}`}>
-        <Link href={base || "/"} className="inline-flex min-h-8 items-center gap-1 rounded-sm py-1 transition-colors hover:text-foreground">
+        <Link href={base || "/"} className="-my-1.5 inline-flex min-h-11 items-center gap-1 rounded-sm py-1 transition-colors hover:text-foreground @3xl:my-0 @3xl:min-h-8">
           <ChevronLeftIcon className="size-4" aria-hidden />
           Beranda
         </Link>
@@ -63,7 +63,7 @@ export default async function SearchPage({ params, searchParams }: PageProps<"/s
         {browse ? (
           <>
             {collections.length > 0 && (
-              <ul className="-mt-2 grid @2xl:grid-cols-2 @2xl:gap-x-10">
+              <ul className="sf-cat-list -mt-2 grid @2xl:grid-cols-2 @2xl:gap-x-10">
                 {collections.map((c) => (
                   <li key={c.id} className="border-b border-border">
                     <Link href={`${base}/collections/${c.slug}`} className="flex min-h-13 items-center justify-between gap-4 py-2 underline-offset-4 hover:underline">
@@ -77,7 +77,7 @@ export default async function SearchPage({ params, searchParams }: PageProps<"/s
             {products.length > 0 && (
               <section aria-labelledby="terbaru" className="mt-2 grid gap-5">
                 <div className="flex items-center justify-between gap-4">
-                  <h2 id="terbaru" className="text-lg font-semibold tracking-tight @3xl:text-xl">Produk terbaru</h2>
+                  <h2 id="terbaru" className="sf-part-title text-lg font-semibold tracking-tight @3xl:text-xl">Produk terbaru</h2>
                   <Link href={base || "/"} className="inline-flex min-h-11 items-center text-sm font-medium underline-offset-4 hover:underline">Lihat semua</Link>
                 </div>
                 <ProductGrid base={base} products={products} covers={covers} flash={flash} ratings={ratings} view={profile} />

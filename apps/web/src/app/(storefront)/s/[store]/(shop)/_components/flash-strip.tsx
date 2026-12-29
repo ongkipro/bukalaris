@@ -63,14 +63,14 @@ export function FlashStrip({ base, items, covers, all = false, imageBase }: {
   const rows = n === 1 || (all && n <= 4);
   // Up to four products share a wide row the same way, so the band has no empty half.
   const row = rows ? "flex items-center gap-4" : n <= 3 ? "@2xl:flex @2xl:items-center @2xl:gap-3 @4xl:gap-4" : n === 4 ? "@5xl:flex @5xl:items-center @5xl:gap-4" : "";
-  const media = rows ? "w-28 shrink-0 @2xl:w-32" : n <= 3 ? "@2xl:w-24 @2xl:shrink-0 @4xl:w-32" : n === 4 ? "@5xl:w-32 @5xl:shrink-0" : "";
-  const list = rows ? `grid-cols-[minmax(0,1fr)] ${all ? "@2xl:grid-cols-2" : ""}` : all ? `grid-cols-2 @2xl:grid-cols-3 ${n > 6 ? "@5xl:grid-cols-4" : ""}` : strip(n);
+  const media = rows ? (all && n === 3 ? "w-28 shrink-0 @2xl:w-20 @4xl:w-28" : "w-28 shrink-0 @2xl:w-32") : n <= 3 ? "@2xl:w-24 @2xl:shrink-0 @4xl:w-32" : n === 4 ? "@5xl:w-32 @5xl:shrink-0" : "";
+  const list = rows ? `grid-cols-[minmax(0,1fr)] ${all ? (n === 3 ? "@2xl:grid-cols-3" : "@2xl:grid-cols-2") : ""}` : all ? `grid-cols-2 @2xl:grid-cols-3 ${n > 6 ? "@5xl:grid-cols-4" : ""}` : strip(n);
   const oneEnd = ends.every((e) => e === firstEnd.getTime());
   return (
     <section aria-labelledby="flash" data-testid="flash-strip" className="sf-band grid grid-cols-[minmax(0,1fr)] gap-5 py-6 @3xl:py-8">
       <div className="flex items-start justify-between gap-4 @2xl:items-baseline">
         <div className="grid gap-0.5 @2xl:flex @2xl:items-baseline @2xl:gap-4">
-          <h2 id="flash" className="text-lg font-semibold tracking-tight @3xl:text-xl">Flash sale</h2>
+          <h2 id="flash" className="sf-part-title text-lg font-semibold tracking-tight @3xl:text-xl">Flash sale</h2>
           {/* One countdown stands for all only when all end together; otherwise the first end is named. The date gives way to it once it runs. */}
           <p className="group text-sm tabular-nums text-muted-foreground">
             {oneEnd ? "Berakhir " : "Mulai berakhir "}
@@ -78,7 +78,7 @@ export function FlashStrip({ base, items, covers, all = false, imageBase }: {
             {(oneEnd || all) && <> <Countdown endsAtIso={firstEnd.toISOString()} /></>}
           </p>
         </div>
-        {!all && <Link href={`${base}/promo`} className="inline-flex min-h-7 shrink-0 items-center text-sm font-medium underline-offset-4 hover:underline">Lihat semua<span className="sr-only"> flash sale</span></Link>}
+        {!all && <Link href={`${base}/promo`} className="-my-2 inline-flex min-h-11 shrink-0 items-center text-sm font-medium underline-offset-4 hover:underline @3xl:my-0 @3xl:min-h-7">Lihat semua<span className="sr-only"> flash sale</span></Link>}
       </div>
       {/* `relative`: hidden text for readers inside a scroller stays inside it, instead of widening the page. */}
       <ul className={`relative grid gap-x-(--sf-gap-x) gap-y-(--sf-gap-y) ${list}`}>

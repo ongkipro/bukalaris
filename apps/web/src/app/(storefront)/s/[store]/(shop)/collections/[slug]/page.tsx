@@ -48,7 +48,7 @@ export default async function CollectionPage(props: Props) {
         <GalleryChips base={base} collections={collections} current={c.slug} />
       ) : (
         <nav aria-label="Jalur halaman" className="text-sm text-muted-foreground">
-          <Link href={base || "/"} className="inline-flex min-h-8 items-center gap-1 rounded-sm py-1 transition-colors hover:text-foreground">
+          <Link href={base || "/"} className="-my-1.5 inline-flex min-h-11 items-center gap-1 rounded-sm py-1 transition-colors hover:text-foreground @3xl:my-0 @3xl:min-h-8">
             <ChevronLeftIcon className="size-4" aria-hidden />
             Beranda
           </Link>

@@ -53,6 +53,19 @@
   .sf[data-template="galeri"] .sf-brand {
     max-width: 18rem;
   }
+  .sf[data-template="galeri"] .sf-nav-list {
+    margin-left: 0;
+  }
+  .sf[data-template="galeri"] .sf-nav-item {
+    border-radius: 999px;
+    padding-inline: 0.875rem;
+  }
+  .sf[data-template="galeri"] .sf-nav-item[aria-current],
+  .sf[data-template="galeri"] .sf-nav-list > li:has([aria-current]) summary {
+    background: var(--muted);
+    color: var(--foreground);
+    font-weight: 600;
+  }
 }
 
 /* Collections as chips. */
@@ -79,6 +92,43 @@
   background: var(--foreground);
   color: var(--background);
 }
+.sf[data-template="galeri"] .sf-sort-tabs {
+  border-color: color-mix(in srgb, var(--border) 60%, transparent);
+}
+.sf[data-template="galeri"] .sf-sort-tabs a[aria-current] {
+  border-color: var(--foreground);
+}
+.sf[data-template="galeri"] .sf-cat-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-top: 0;
+}
+.sf[data-template="galeri"] .sf-cat-list > li {
+  border: 0;
+}
+.sf[data-template="galeri"] .sf-cat-list a {
+  min-height: 2.75rem;
+  border-radius: 999px;
+  background: var(--muted);
+  padding: 0 1.125rem;
+  font-size: 0.875rem;
+  font-weight: 500;
+  text-decoration: none;
+}
+.sf[data-template="galeri"] .sf-cat-list a:hover {
+  background: color-mix(in oklch, var(--foreground) 12%, var(--background));
+}
+.sf[data-template="galeri"] .sf-cat-list svg {
+  display: none;
+}
+.sf[data-template="galeri"] .sf-cart-page,
+.sf[data-template="galeri"] .sf-promo-hero {
+  max-width: 72rem;
+}
+.sf[data-template="galeri"] .sf-promo-vouchers {
+  max-width: 56rem;
+}
 
 /* A product's photo is whole, in its own shape, and never higher than the screen leaves room for. */
 .sf[data-template="galeri"] #foto {
@@ -95,6 +145,9 @@
 @container sf-head (width < 42rem) {
   .sf[data-template="galeri"] .sf-photo {
     margin-top: calc(0.5rem - var(--sf-main-pt));
+  }
+  .sf[data-template="galeri"] .sf-photo > .sf-back {
+    left: 0.25rem;
   }
   .sf[data-template="galeri"] .sf-photo > :not(.sf-back) {
     margin-inline: -0.5rem;

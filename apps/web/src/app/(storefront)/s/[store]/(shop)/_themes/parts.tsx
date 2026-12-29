@@ -73,7 +73,7 @@ export function PartHead({ id, title, more }: { id: string; title: string; more?
   return (
     <div className="flex items-baseline justify-between gap-4">
       <h2 id={id} className="sf-part-title min-w-0 scroll-mt-28 text-lg font-semibold tracking-tight wrap-anywhere @3xl:text-xl">{title}</h2>
-      {more && <Link href={more.href} className="inline-flex min-h-7 shrink-0 items-center text-sm font-medium underline-offset-4 hover:underline">Lihat semua<span className="sr-only"> {more.of}</span></Link>}
+      {more && <Link href={more.href} className="-my-2 inline-flex min-h-11 shrink-0 items-center text-sm font-medium underline-offset-4 hover:underline @3xl:my-0 @3xl:min-h-7">Lihat semua<span className="sr-only"> {more.of}</span></Link>}
     </div>
   );
 }
