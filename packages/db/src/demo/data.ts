@@ -48,7 +48,6 @@ export type DemoLanding = {
   slug: string;
   headline: string;
   subheadline: string;
-  ctaLabel: string;
   benefitsTitle: string;
   /** Under the close-up `lp-detail.webp`. */
   detailCaption: string;
@@ -144,7 +143,6 @@ export const DEMO_STORES: DemoStore[] = [
       slug: "promo-pekan-ini",
       headline: "Kaos Oversize Heavy Cotton",
       subheadline: "Tebal, adem, dan jatuhnya rapi. Satu kaos untuk kuliah, nongkrong, sampai kerja. Bisa bayar di tempat (COD).",
-      ctaLabel: "Pesan sekarang",
       signsTitle: "Pernah punya kaos seperti ini?",
       signs: [
         { title: "Menerawang saat kena cahaya", body: "" },
@@ -241,7 +239,6 @@ export const DEMO_STORES: DemoStore[] = [
       slug: "promo-pekan-ini",
       headline: "Dimsum Ayam Udang Rumahan Tanpa Pengawet",
       subheadline: "Daging ayam dan udang segar terasa penuh di setiap gigitan. Cukup kukus 10 menit dari freezer, cocok untuk sarapan dan bekal keluarga.",
-      ctaLabel: "Pesan dimsum sekarang",
       signsTitle: "Pagi di rumah sering begini?",
       signs: [
         { title: "Belum sempat masak, anak sudah harus berangkat", body: "" },
@@ -338,7 +335,6 @@ export const DEMO_STORES: DemoStore[] = [
       slug: "promo-pekan-ini",
       headline: "Pembersih Wajah Busa Lembut pH Seimbang",
       subheadline: "Membersihkan minyak dan debu harian tanpa membuat kulit terasa ketarik. Ringan, bebas pewangi menyengat, dan nyaman dipakai pagi maupun malam.",
-      ctaLabel: "Coba sekarang",
       signsTitle: "Terasa begini setelah cuci muka?",
       signs: [
         { title: "Kulit ketarik dan kering", body: "" },
@@ -437,7 +433,6 @@ export const DEMO_STORES: DemoStore[] = [
       slug: "promo-pekan-ini",
       headline: "Kabel USB-C Anyam Nilon 60 W Tahan Tekuk",
       subheadline: "Pengisian cepat untuk ponsel, tablet, dan laptop ringan. Jaket anyaman nilon tidak mudah kusut, konektor aluminium kokoh, dan bergaransi tukar 7 hari.",
-      ctaLabel: "Pesan kabel sekarang",
       signsTitle: "Kabel lamamu mulai begini?",
       signs: [
         { title: "Harus digoyang dulu supaya mengisi", body: "" },

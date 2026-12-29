@@ -139,7 +139,6 @@ function Fields({ block: b, f, ctx }: { block: LandingBlock; f: (n: string) => s
         <>
           <Field id={f("headline")} label="Judul utama"><Input id={f("headline")} name="headline" required maxLength={160} defaultValue={b.headline} /></Field>
           <Field id={f("subheadline")} label="Kalimat pendukung"><Textarea id={f("subheadline")} name="subheadline" rows={2} maxLength={400} defaultValue={b.subheadline} /></Field>
-          <Field id={f("ctaLabel")} label="Label tombol pesan" help="Kosong: tombol tidak tampil."><Input id={f("ctaLabel")} name="ctaLabel" maxLength={60} defaultValue={b.ctaLabel} /></Field>
           <ImagePicker id={f("mediaId")} name="mediaId" label="Gambar utama" value={String(b.mediaId ?? "")} images={ctx.media} upload={ctx.write} />
         </>
       );

@@ -133,6 +133,9 @@ test("seller builds and publishes a landing page; buyer orders from it in either
   await page.goto(lpUrl);
   await expect(page.getByRole("heading", { level: 1, name: `Kaos katun adem ${tag}` })).toBeVisible();
   await expect(page.getByTestId("lp-root")).toHaveAttribute("data-accent", "teal");
+  // D-115: no button in the opening; the header leads to the order section.
+  await expect(page.locator("#lp-main > section").first().locator("a, button")).toHaveCount(0);
+  await expect(page.getByRole("banner").getByRole("link", { name: "Pesan" })).toHaveAttribute("href", "#order");
   const responsiveLook = await lpLook(page);
   expect(responsiveLook.shell).toBe(false);
   await evidence(page, info, "62-landing-public");

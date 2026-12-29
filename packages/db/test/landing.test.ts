@@ -214,6 +214,8 @@ describe("landing: block helpers", () => {
     for (const type of ["faq", ...ADDABLE_BLOCKS.filter((t) => t !== "order")] as const) {
       expect(() => landingDocument.parse({ ...defaultDocument("x"), blocks: [newBlock(type)] }), type).not.toThrow();
     }
+    // A page saved while the opening still had a button.
+    expect(() => landingDocument.parse({ ...defaultDocument("x"), blocks: [{ ...newBlock("hero"), ctaLabel: "Pesan sekarang" }] })).not.toThrow();
     const points = (type: string, n: number) => ({ ...defaultDocument("x"), blocks: [{ id: "abcd1234", type, items: Array.from({ length: n }, () => ({ title: "a" })) }] });
     expect(() => landingDocument.parse(points("steps", 8))).not.toThrow();
     expect(() => landingDocument.parse(points("steps", 9))).toThrow();

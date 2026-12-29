@@ -111,7 +111,7 @@ function blockFromForm(type: BlockType, id: string, f: FormData): unknown {
   const rows = (max: number, keys: string[], first: string) =>
     Array.from({ length: max }, (_, i) => Object.fromEntries(keys.map((k) => [k, t(`items.${i}.${k}`)]))).filter((r) => r[first]!.trim() !== "");
   switch (type) {
-    case "hero": return { id, type, headline: t("headline"), subheadline: t("subheadline"), mediaId: nullableId(t("mediaId")), ctaLabel: t("ctaLabel") };
+    case "hero": return { id, type, headline: t("headline"), subheadline: t("subheadline"), mediaId: nullableId(t("mediaId")) };
     case "text": return { id, type, body: t("body") };
     case "image": return { id, type, mediaId: nullableId(t("mediaId")), caption: t("caption") };
     case "video": return { id, type, videoId: t("videoId"), title: t("title"), portrait: t("portrait") === "1", mediaId: nullableId(t("mediaId")) };

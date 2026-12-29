@@ -448,7 +448,7 @@ export async function seedDemo(db: Db, opts: SeedDemoOptions = {}): Promise<Seed
       const lpId = await createLandingPage(owner, { title: s.landing.title, slug: s.landing.slug });
       const lpImage = async (name: string, alt: string) => (await addStoreImage(owner, await loadDemoImage(s.slug, `${name}.webp`, () => placeholderPng({ hue: s.hue + 30, initials: initialsOf(s.name), size: placeholderSize }), forcePlaceholder), alt, persist)).id;
       const lpBlocks: LandingBlock[] = [
-        { ...(newBlock("hero", "demohero") as Extract<LandingBlock, { type: "hero" }>), headline: s.landing.headline, subheadline: s.landing.subheadline, mediaId: await lpImage("lp-hero", s.landing.headline), ctaLabel: s.landing.ctaLabel },
+        { ...(newBlock("hero", "demohero") as Extract<LandingBlock, { type: "hero" }>), headline: s.landing.headline, subheadline: s.landing.subheadline, mediaId: await lpImage("lp-hero", s.landing.headline) },
         { ...(newBlock("signs", "demosgn1") as Extract<LandingBlock, { type: "signs" }>), title: s.landing.signsTitle, items: s.landing.signs },
         { ...(newBlock("benefits", "demoben1") as Extract<LandingBlock, { type: "benefits" }>), title: s.landing.benefitsTitle, items: s.landing.benefits },
         { ...(newBlock("image", "demoimg1") as Extract<LandingBlock, { type: "image" }>), mediaId: await lpImage("lp-detail", s.landing.detailCaption), caption: s.landing.detailCaption },

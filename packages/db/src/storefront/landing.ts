@@ -61,8 +61,8 @@ export const blockSchemas = {
     headline: required(160, "Judul utama wajib diisi."),
     subheadline: short(400).default(""),
     mediaId: mediaRef.default(null),
-    /** Label of the scroll-to-order button; empty hides it. */
-    ctaLabel: short(60).default("Pesan sekarang"),
+    /** D-115: no longer shown or asked for; kept so a saved page still parses. */
+    ctaLabel: short(60).optional(),
   }),
   text: z.strictObject({ id: blockId, type: z.literal("text"), body: z.string().max(20_000).default("") }),
   image: z.strictObject({ id: blockId, type: z.literal("image"), mediaId: mediaRef.default(null), caption: short(300).default("") }),
@@ -153,7 +153,7 @@ export const newBlockId = () => Math.random().toString(36).slice(2, 10).padEnd(8
 export function newBlock(type: BlockType, id = newBlockId()): LandingBlock {
   const base = { id };
   switch (type) {
-    case "hero": return { ...base, type, headline: "Judul utama", subheadline: "", mediaId: null, ctaLabel: "Pesan sekarang" };
+    case "hero": return { ...base, type, headline: "Judul utama", subheadline: "", mediaId: null };
     case "text": return { ...base, type, body: "" };
     case "image": return { ...base, type, mediaId: null, caption: "" };
     case "video": return { ...base, type, videoId: "", title: "", portrait: false, mediaId: null };

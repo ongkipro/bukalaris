@@ -3399,3 +3399,4 @@ the one failure was the sign-in limit above. Screens were read at 320 px and des
 - Database: `landing.test.ts` and `t170-menus.test.ts` 26 of 26, `demo.test.ts` 4 of 4.
 - Browser: 17 of 17 at 320 px and 17 of 17 at desktop (landing, offers, availability, store, shell).
 - Lint, type checks and production build pass. The demo pages were read at 320, 390 and 1280 px: no FAQ, nothing wider than the screen.
+- 2026-12-30: the button under the subheadline is gone from the page, the editor and the demo. Again 26 of 26 and 4 of 4 in the database files, and 14 of 14 at 320 px and at desktop (landing, offers, availability, affiliate links).

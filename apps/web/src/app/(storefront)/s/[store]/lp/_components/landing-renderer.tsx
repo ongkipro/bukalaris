@@ -134,11 +134,6 @@ function Block({
           <div className="grid gap-4">
             <h1 id={`h-${b.id}`} className="lp-h1">{b.headline}</h1>
             {b.subheadline && <p className="lp-lead">{b.subheadline}</p>}
-            {!paused && hasOrder && b.ctaLabel && (
-              <div>
-                <a href="#order" className="lp-btn">{b.ctaLabel}</a>
-              </div>
-            )}
           </div>
           {b.mediaId && <Img media={img(b.mediaId)} label="Gambar utama belum tersedia" priority={first} />}
         </section>
