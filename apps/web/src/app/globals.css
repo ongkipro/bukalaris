@@ -569,8 +569,8 @@ main:has(.awning) {
     width: 100%;
   }
 }
-/* Disabled fields stay legible on the light admin surface (the shared primitive uses a tint of the control boundary). */
-.admin-ui :is(input, textarea, select):disabled {
+/* Disabled fields stay legible on the light admin surface (the shared primitive uses a tint of the control boundary); a tick or a switch still shows whether it is on. */
+.admin-ui :is(input:not([type="checkbox"]), textarea, select):disabled {
   background-color: var(--muted);
 }
 /* One visible focus indicator (2 px, ≥ 3:1 on every admin background) instead of the 50 % ring; not on <main> after the skip link. */

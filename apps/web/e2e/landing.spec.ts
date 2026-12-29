@@ -13,8 +13,8 @@ const atRevision = async (page: Page, n: number) => {
 };
 
 async function setTheme(page: Page, theme: "responsive" | "mobile") {
-  await page.goto("/seller/theme");
-  await page.getByRole("radio", { name: theme === "mobile" ? /Mobile/ : /Responsif/ }).check();
+  await page.goto("/seller/theme/atur");
+  await page.getByRole("group", { name: "Tata letak toko" }).getByText(theme === "mobile" ? /Mobile/ : /Responsif/).click();
   await page.getByRole("button", { name: "Simpan", exact: true }).click();
   await saved(page);
 }

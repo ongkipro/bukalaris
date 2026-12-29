@@ -5,7 +5,8 @@ type Answer = { id: string; q: string; a: string; href: string; go: string; cap?
 const TOPICS: { id: string; title: string; answers: Answer[] }[] = [
   { id: "mulai", title: "Memulai", answers: [
     { id: "tanya-syarat", q: "Apa saja yang wajib sebelum toko bisa menerima pesanan?", a: "Setujui syarat penjual, siapkan pengiriman, dan aktifkan satu cara bayar. COD saja cukup.", href: "/seller", go: "Buka Ringkasan" },
-    { id: "tanya-logo", q: "Bagaimana mengganti logo dan warna toko?", a: "Unggah logo, lalu pilih warna dan tata letak di Tema.", href: "/seller/theme", go: "Buka Tema" },
+    { id: "tanya-logo", q: "Bagaimana mengganti logo dan warna toko?", a: "Unggah logo dan pilih warna di Atur tema, lalu simpan.", href: "/seller/theme/atur#accent", go: "Buka Atur tema" },
+    { id: "tanya-tema", q: "Apa yang berubah saat tema toko diganti?", a: "Hanya tampilannya. Produk, harga, warna, dan logo tetap, dan pengaturan tema lama tersimpan kalau mau kembali.", href: "/seller/theme", go: "Buka Pilih tema" },
     { id: "tanya-anggota", q: "Bagaimana mengajak orang lain mengelola toko?", a: "Undang lewat email. Staf mengurus pesanan dan produk, bukan keuangan dan rekening.", href: "/seller/members", go: "Buka Anggota", cap: "members.manage" },
     { id: "tanya-hp-hilang", q: "HP untuk verifikasi dua langkah hilang, bagaimana masuk?", a: "Masuk dengan satu kode cadangan. Lalu di Keamanan akun, nonaktifkan verifikasinya dengan kode cadangan lain dan aktifkan lagi di HP baru. Kode cadangan juga hilang? Hubungi Bukalaris. Mengganti kata sandi tidak mematikan verifikasi.", href: "/account/security", go: "Buka Keamanan akun" },
   ] },

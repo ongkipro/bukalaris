@@ -52,7 +52,7 @@ test("the owner's accent and logo restyle the storefront; checkout shows the log
 
   // Settings: each accent is drawn as the store's own button; the owner picks teal and saves.
   await login(page, email);
-  await page.goto("/seller/theme");
+  await page.goto("/seller/theme/atur");
   const accents = page.getByRole("group", { name: "Warna aksen toko" });
   await expect(accents.getByRole("radio")).toHaveCount(6);
   await expect(accents.getByRole("radio", { name: /Hitam/ })).toBeChecked();
@@ -138,7 +138,7 @@ test("the owner's accent and logo restyle the storefront; checkout shows the log
   expect((await page.request.get(`/s/${slug}/logo/1?w=777`)).status()).toBe(404);
 
   // Removal: the name is back in the header, and the old URL is gone.
-  await page.goto("/seller/theme");
+  await page.goto("/seller/theme/atur");
   await page.getByLabel("Hapus logo").click();
   await page.getByRole("button", { name: "Simpan", exact: true }).click();
   await expect(page.getByRole("status")).toHaveText("Tersimpan.");
