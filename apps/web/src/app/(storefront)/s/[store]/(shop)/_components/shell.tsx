@@ -32,10 +32,11 @@ const SUB_ITEM = "flex min-h-11 items-center rounded-md px-3 py-2 break-words ou
 /**
  * Whether the menu fits beside the name, a search field of 9rem and the cart at the width where the header becomes one line (67rem).
  * An estimate from the letters, so the server decides and the header's height is known without a script; a longer menu keeps a line of its own.
+ * Minimalis has an icon in place of the field.
  */
-function fitsOneLine(storeName: string, logo: LogoImage | null, menu: MenuEntry[]) {
+function fitsOneLine(storeName: string, logo: LogoImage | null, menu: MenuEntry[], room: number) {
   const brand = logo && logo.width >= logo.height * 1.6 ? 224 : Math.min(224, storeName.length * 10 + (logo ? 48 : 0));
-  return brand + menu.reduce((n, i) => n + i.label.length * 7.5 + 24 + (i.children.length > 0 ? 20 : 0), 0) <= 690;
+  return brand + menu.reduce((n, i) => n + i.label.length * 7.5 + 24 + (i.children.length > 0 ? 20 : 0), 0) <= room;
 }
 
 /** D-116: the seller's line above the header, in the store's accent. It leaves with the page, the header stays. */
@@ -54,7 +55,7 @@ export function Announcement({ text }: { text: string }) {
 export function ShellHeader({ storeName, base, view, menus: { header }, logo, cartCount = 0 }: ShellData & { cartCount?: number }) {
   const home = base || "/";
   // A name in the middle has the menu under it, and Galeri's row belongs to its wide search field.
-  const oneLine = view.look.logo === "kiri" && view.template !== "galeri" && fitsOneLine(storeName, logo, header);
+  const oneLine = view.look.logo === "kiri" && view.template !== "galeri" && fitsOneLine(storeName, logo, header, view.template === "minimalis" ? 790 : 690);
   return (
   <header data-menu={header.length === 0 ? undefined : oneLine ? "inline" : "line"} className="sf-header sticky top-0 z-20 border-b bg-background/95 backdrop-blur supports-backdrop-filter:bg-background/80">
     <div className="sf-header-in">

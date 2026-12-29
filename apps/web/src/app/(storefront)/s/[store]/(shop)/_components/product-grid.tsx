@@ -12,9 +12,11 @@ export type CardProduct = { id: number; catalogId: string; title: string; slug: 
 
 /** Width of the page between its margins (`--sf-wrap`), and of one card in it: the phone's columns, four from a 704 px screen on, the seller's number on a wide one. */
 const PAGE = { etalase: 1104, minimalis: 1104, galeri: 1360 };
-function cardSizes({ template, look }: ThemeView) {
-  const wide = Number(look.wide);
-  return `(min-width: ${PAGE[template] + 48}px) ${Math.round((PAGE[template] - (wide - 1) * 24) / wide)}px, (min-width: 704px) ${Math.round(100 / Math.min(4, wide))}vw, ${100 / Number(look.phone)}vw`;
+function cardSizes({ template, look }: ThemeView, n: number) {
+  // Minimalis shows few products large (minimalis.css).
+  const most = template === "minimalis" ? n : Infinity;
+  const wide = Math.min(Number(look.wide), Math.max(2, most));
+  return `(min-width: ${PAGE[template] + 48}px) ${Math.round((PAGE[template] - (wide - 1) * 24) / wide)}px, (min-width: 704px) ${Math.round(100 / Math.min(4, wide))}vw, ${100 / Math.min(Number(look.phone), most)}vw`;
 }
 
 /**
@@ -33,7 +35,7 @@ export function ProductGrid({ base, products, covers, flash, ratings, view, prio
   priorityCount?: number;
   imageBase?: (productId: number) => string;
 }) {
-  const sizes = cardSizes(view);
+  const sizes = cardSizes(view, products.length);
   // Etalase says the percent beside the price, the quieter cards on the photo.
   const onPhoto = view.template !== "etalase";
   return (

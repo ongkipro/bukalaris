@@ -7,7 +7,7 @@ import { StoreImage } from "./store-image";
  * Etalase: the store's promo picture with its own words beside it (under it on a phone), on the home and the promo page. The picture is cut to 9:4
  * at its right end, because a wide promo picture usually keeps the left for a text. `imageBase`: see ProductGrid; `linked`: the picture opens the promo page.
  */
-export function Hero({ base, imageBase = base, image, title, subtitle, ctaLabel, ctaHref, as: Heading, linked, className = "" }: {
+export function Hero({ base, imageBase = base, image, title, subtitle, ctaLabel, ctaHref, as: Heading, linked, sizes = "(min-width: 1152px) 720px, (min-width: 816px) 60vw, 100vw", className = "" }: {
   base: string;
   imageBase?: string;
   image: Cover | null;
@@ -17,9 +17,10 @@ export function Hero({ base, imageBase = base, image, title, subtitle, ctaLabel,
   ctaHref: string;
   as: "h1" | "h2";
   linked?: boolean;
+  sizes?: string;
   className?: string;
 }) {
-  const picture = image && <StoreImage base={imageBase} image={image} sizes="(min-width: 1152px) 720px, (min-width: 816px) 60vw, 100vw" priority className="aspect-[9/4] w-full object-right @2xl:rounded-lg" />;
+  const picture = image && <StoreImage base={imageBase} image={image} sizes={sizes} priority className="aspect-[9/4] w-full object-right @2xl:rounded-lg" />;
   return (
     <div className={`grid gap-5 ${image ? "@3xl:grid-cols-[minmax(0,5fr)_minmax(0,7fr)] @3xl:items-center @3xl:gap-8 @5xl:gap-12" : ""} ${className}`}>
       {picture && (
