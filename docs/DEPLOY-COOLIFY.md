@@ -11,7 +11,7 @@ both zones are in Cloudflare (checked 2026-12-24).
 
 Status 2026-12-24: the server with Coolify exists and shares nothing with the other project on it. Done: PostgreSQL 17.11 (internal only, roles and
 migrations applied), hourly backups on the server, the application with `docker-compose.production.yml` and its runtime settings, the sender domain.
-The application was built once from #87 without a public address. Open: the mail token, certificates, DNS, the first public deploy ("First public deploy"). Every further live step needs the owner's approval. Coolify behaviour quoted below was read on 2026-10-06
+Online since 2026-12-31: steps 1 to 9 of "First public deploy" are done, step 10 (operators and one real mail) is open. Every further live step needs the owner's approval. Coolify behaviour quoted below was read on 2026-10-06
 unless a line says otherwise; what was seen on the real server (4.7.13) is in "What the real server showed".
 
 ## What the real server showed (2026-12-24, Coolify 4.7.13)
@@ -80,6 +80,25 @@ The order matters: each step needs the one before it. Every step that changes so
 11. Continue with `docs/RUNBOOK.md` "Opening the first store" and write date, commit and results in `BUILD-LOG.md`.
 
 If step 7 or 9 fails, take the DNS records out of the way again or go to "Rollback".
+
+## Staging
+
+`docker-compose.staging.yml` runs the production images on demo data on the server, beside production. Use it to see a commit run on the real machine before it is deployed.
+
+- **Start or update:** `scripts/staging.sh up` in a checkout of the commit on the server. `reset` starts over with fresh demo data, `down` stops it and keeps the data. Secrets are made once in `~/.config/bukalaris-staging.env`; none is shared with production.
+- **Address.** With `STAGING_HOST=stag-on.bukalaris.com scripts/staging.sh up` a small gateway (`scripts/staging-gateway.mjs`) opens it at that name: user `staging`, password `STAGING_PASSWORD` in the secrets file, hidden from search engines. Without `STAGING_HOST` it answers only on `127.0.0.1:3630` of the server.
+- **Proxy file.** `/data/coolify/proxy/dynamic/bukalaris-staging.yaml`: router with the rule ``Host(`stag-on.bukalaris.com`)``, entry point `https`, `tls: {}`, service `bukalaris-staging@docker` and priority 200, above the production rule, which also matches the name.
+- **Nothing real leaves it.** The application itself only knows localhost, and that alone switches on the simulated couriers and payments and the local mailbox (`/dev/outbox`). Keep it so: with a public name in its own settings it would refuse to start. The demo passwords are public, so the gateway's password is what protects it.
+- **What it does not prove:** hosts per surface, certificates, Cloudflare, real mail, and the production roles' passwords. Those are the steps of "First public deploy". It shows every surface on one host (`/seller`, `/admin`, `/s/<store>`); separate hosts would need a certificate for two-label names, which Universal SSL does not cover.
+
+## One server, and what a second one needs
+
+Read on 2026-12-30; a recommendation, not yet a decision of the owner.
+
+- **Load balancing.** Traefik of Coolify is the only proxy needed. A load balancer helps when there is a second origin, and one is not enough: product images and transfer proofs are on a disk of this server and the database has no replica. Order when traffic asks for it: a larger server, then shared media storage and a database replica, then a second web server with Cloudflare Load Balancing (a paid add-on).
+- **When the server is lost.** The way back is a new server from this document, the encrypted offsite copy (`docs/RUNBOOK.md` "Offsite copy") and changed DNS records. Until that copy runs, losing the server loses the data: the hourly dumps are on the same disk. Cloudflare Always Online stays off: it shows old static copies and cannot take an order.
+- **Backups through Coolify's own S3 target** are not used: its documentation does not mention encryption, and the dumps hold buyers' data.
+- **Ahrefs.** `robots.txt` of the platform and of the stores already lets AhrefsBot in, and Cloudflare lists it as a verified bot. After launch: verify `bukalaris.com` in Ahrefs Webmaster Tools with a DNS record and submit the sitemap. AhrefsBot respects `Crawl-delay`; add one only when its load shows.
 
 ## HSTS (T-94, D-81)
 

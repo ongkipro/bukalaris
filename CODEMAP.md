@@ -62,7 +62,7 @@ docs/*
 
 | Coverage pattern | Members |
 |---|---|
-| `*` | 12 |
+| `*` | 13 |
 | `apps/*` | 1 |
 | `apps/web/*` | 12 |
 | `apps/web/src/*` | 6 |
@@ -86,8 +86,8 @@ docs/*
 | `packages/db/src/*` | 26 |
 | `packages/db/src/*/*` | 208 |
 | `packages/db/src/*/*/*.ts` | 58 |
-| `packages/db/docker/*` | 2 |
-| `scripts/*` | 19 |
+| `packages/db/docker/*` | 3 |
+| `scripts/*` | 21 |
 | `docs/*` | 32 |
 
 <!-- codemap:inventory:end -->
@@ -653,6 +653,7 @@ docs/*
 - [packages/db/docker](packages/db/docker): local Postgres Compose init scripts creating the five isolation roles and local databases on fresh volumes.
 - [packages/db/docker/05-roles.sql](packages/db/docker/05-roles.sql): idempotent cluster-level creation of `bukalaris_owner`, `bukalaris_app`, `bukalaris_platform`, `bukalaris_restricted`, and `bukalaris_resolver` (local dev passwords only).
 - [packages/db/docker/10-dbs.sql](packages/db/docker/10-dbs.sql): fresh-volume database creation granting ownership of local databases to `bukalaris_owner`.
+- [packages/db/docker/staging-owner.sql](packages/db/docker/staging-owner.sql): makes the migration role the owner of the staging database.
 - [packages/db/data](packages/db/data): static reference datasets committed to the repository, currently the Google Product Taxonomy text list.
 - [packages/db/src/local-roles.ts](packages/db/src/local-roles.ts): local-dev and test-only helper deriving role URLs and preparing/wiping disposable local databases; never used in production.
 - [packages/db/src/seed.ts](packages/db/src/seed.ts): idempotent local dev/E2E seed creating two demo stores, operator, owners, and staff with documented dev password.
@@ -872,6 +873,7 @@ Route-by-route inventory, service links, capabilities, and status live in the co
 - [.github/workflows/ci.yml](.github/workflows/ci.yml): CI workflow (GitHub Actions) on pull requests and pushes to `main`: the gates of `pnpm verify` in parallel parts plus the image smoke test. Read-only token, no secrets, no deploy; actions are pinned to full commit SHAs.
 - [docker-compose.yml](docker-compose.yml): local-dev PostgreSQL 17 service on `127.0.0.1:5442` with fixed project name `bukalaris` and role/DB init mounts.
 - [docker-compose.production.yml](docker-compose.production.yml): production Compose stack for Coolify, not public yet: `migrate` runs before `web`, `worker` and `cleanup` (every 10 minutes). Seller domains stay off until `CUSTOM_DOMAIN_PROVIDER` is set; the provider's zone and token are never given to `web`.
+- [docker-compose.staging.yml](docker-compose.staging.yml): staging on a server: the production images on demo data, behind a password, everything simulated; started with `scripts/staging.sh`.
 - [apps/web/Dockerfile](apps/web/Dockerfile): multi-stage Docker build producing both `bukalaris-web` (Next.js standalone) and `bukalaris-migrate` (DB/worker/cleanup) images.
 - [apps/web/public](apps/web/public): files served as they are; holds only `favicon.ico`, the icon of pages without a store logo.
 - [apps/web/package.json](apps/web/package.json): web package scripts (`dev`, `build`, `lint`, `typecheck`, `e2e`) and Next.js/React/Better Auth dependencies.
@@ -889,6 +891,8 @@ Route-by-route inventory, service links, capabilities, and status live in the co
 - [scripts/_registry.sh](scripts/_registry.sh): shared Bash assertion helper checking live database tables, RLS policies, grants, and definer functions against `isolation-registry.ts`.
 - [scripts/db-roles.sh](scripts/db-roles.sh): local-only helper upgrading an existing compose database to the five ADR-0005 roles.
 - [scripts/production-env.sh](scripts/production-env.sh): generates fresh production secrets into a new `0600` file outside Git without printing any secret values.
+- [scripts/staging-gateway.mjs](scripts/staging-gateway.mjs): the public door of the staging stack: asks for a password and passes requests on as localhost, so the simulations stay on.
+- [scripts/staging.sh](scripts/staging.sh): `up`, `reset` and `down` of the staging stack; makes its secrets once, outside the checkout.
 - [scripts/db-backup.sh](scripts/db-backup.sh): atomic `pg_dump -Fc` backup into `var/backups/`, readability proof via `pg_restore --list`, and age-based retention pruning.
 - [scripts/db-backup-health.sh](scripts/db-backup-health.sh): self-contained Bash monitor checking latest backup age, offsite marker, and retention pruning status.
 - [scripts/backup-offsite.sh](scripts/backup-offsite.sh): encrypts the newest dump (hourly) and file folders (daily) with `age` and stores them in Cloudflare R2, create-only, writing the marker `db-backup-health.sh` reads.

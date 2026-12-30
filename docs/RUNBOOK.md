@@ -153,7 +153,9 @@ prints size, duration and TOC entries, and prunes older dumps **strictly by age*
 The script refuses database names outside `bukalaris*`.
 Against another Postgres container: `DB_CONTAINER=<name> PG_USER=<user>`; on a local host running native PostgreSQL 17 without Docker: `DB_CLIENT=host PGHOST=127.0.0.1 PGPORT=5442`.
 
-## Offsite copy (D-19, DR-1; built, not running on the server yet)
+## Offsite copy (D-19, DR-1; on the server, not running yet)
+
+Ready since 2026-12-31: the private bucket `bukalaris-backup` with both rules of step 2, `age`, the scripts in `/opt/bukalaris-backup` and the units `bukalaris-offsite.service` and `.timer` (15 minutes past the hour). Missing: the bucket's token and the recipient in `/etc/bukalaris-offsite.env`; then `systemctl enable --now bukalaris-offsite.timer`.
 
 `scripts/backup-offsite.sh` encrypts the newest dump with [age](https://age-encryption.org) and stores it in a Cloudflare R2 bucket; once a day it does the same with the picture and proof folders. The server holds the public key only, so neither the server nor the bucket can open a copy.
 

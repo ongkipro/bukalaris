@@ -1,31 +1,33 @@
 # Bukalaris — status
 
-Updated: 2026-12-30. `main` is at `git log -1 origin/main` and holds T-159 to T-221 (#87 to #96), migrations up to `0069`. Repository PUBLIC on GitHub. **The site is not online yet.**
+Updated: 2026-12-31. `main` is at `git log -1 origin/main` and holds T-159 to T-222 (#87 to #97), migrations up to `0071`. Repository PUBLIC on GitHub. **Online since 2026-12-31 at https://bukalaris.com, with one operator and no store yet.**
 
-**Merged with #95 (`223e6e83`, 2026-12-30), not deployed:** T-211 to T-217: encrypted offsite backup, flash price and video on landing pages, quantity price (migration `0068`), the gaps of a page-by-page audit, and a checkout with less text and no affiliate code (D-113), and a phone view with a bottom bar and a sticky order button (D-114), and landing pages without a FAQ (D-115). Checks are in `BUILD-LOG.md` 2026-12-29. The owner confirmed D-112 (quantity price) on 2026-12-29.
+**Merged with #95 (`223e6e83`, 2026-12-30):** T-211 to T-217: encrypted offsite backup, flash price and video on landing pages, quantity price (migration `0068`), the gaps of a page-by-page audit, and a checkout with less text and no affiliate code (D-113), and a phone view with a bottom bar and a sticky order button (D-114), and landing pages without a FAQ (D-115). Checks are in `BUILD-LOG.md` 2026-12-29. The owner confirmed D-112 (quantity price) on 2026-12-29.
 
-**Merged with #96 (`d07b704b`, 2026-12-30), not deployed:** T-218 to T-221: three storefront themes with their own settings (D-116, migration `0069`), testimonials with photos, shipping quotes with fewer provider calls, and an audit of orders, settings, invoices, roles and the Owner console with its repairs. Checks are in `BUILD-LOG.md` 2026-12-30.
+**Merged with #96 (`d07b704b`, 2026-12-30):** T-218 to T-221: three storefront themes with their own settings (D-116, migration `0069`), testimonials with photos, shipping quotes with fewer provider calls, and an audit of orders, settings, invoices, roles and the Owner console with its repairs. Checks are in `BUILD-LOG.md` 2026-12-30.
 
-**In a pull request from `task/after-96` (2026-12-30), not merged:** T-222: "Ubah pesanan" for an order nobody confirmed, paid or booked (D-117, migration `0070`), the faktur register by month and one rule for the month of subscription income (D-118, migration `0071`), an invoice CSV that equals the invoice, a notice when a person is moved to another store, and repairs of the theme screens. The owner confirmed D-117 and the month rule of D-118. Checks are in `BUILD-LOG.md` 2026-12-30.
+**Merged with #97 (`0bd70434`, 2026-12-30):** T-222: "Ubah pesanan" for an order nobody confirmed, paid or booked (D-117, migration `0070`), the faktur register by month and one rule for the month of subscription income (D-118, migration `0071`), an invoice CSV that equals the invoice, a notice when a person is moved to another store, and repairs of the theme screens. The owner confirmed D-117 and the month rule of D-118. Checks are in `BUILD-LOG.md` 2026-12-30.
+
+**Local on `task/after-97` (worktree `bukalaris-wt/after-93`), not pushed:** tests and records only, after #97; no change to the application. Next: push, pull request and merge after the owner's approval.
 
 **Production, prepared on 2026-12-24:** the server with Coolify, PostgreSQL 17 without a public port (five roles, 50 migrations, no data), hourly backups on the server with a proven restore, the application's settings, and the sender domain for mail (D-106). Procedure and order: `docs/DEPLOY-COOLIFY.md`.
 
 **Review of T-204 to T-209:** two independent passes on 2026-12-26; findings and what was not covered are under T-209 in `docs/TASKS.md`. The owner confirmed D-110.
 
-**Checks:** all eight CI checks passed on #96 at `1f2a7e10` before its merge (2026-12-30).
+**Checks:** all eight CI checks passed on #97 at `3dc02aaa` before its merge (2026-12-30).
 
 **Payment at launch:** bank transfer, confirmed by the owner on 2026-12-28; the gateway stays off (D-79).
 
-**Deploys:** the server's automatic deploy is off (read from Coolify on 2026-12-27), so a merge to `main` does not deploy; a deploy is started by hand after the owner approves it. The server still runs the build of #87 from 2026-12-24, without a public address. The deploy of #88 that day failed because `CLOUDFLARE_EMAIL_API_TOKEN` is empty there and the compose file requires it; on 2026-12-27 it was the only required setting without a value. The database was prepared with 50 migrations, so the next deploy must apply the newer ones.
+**Deploys:** the server's automatic deploy is off, so a merge to `main` does not deploy; a deploy is started by hand after the owner approves it. Production runs `0bd70434` (#97) since 2026-12-31 with all 72 migrations. A backup from just before is on the server.
 
-**Waits for the owner (asked on 2026-12-28, not ready yet):**
-1. Workers Paid on the Cloudflare account that holds `bukalaris.com`; without it mail reaches verified addresses only. Not checked whether it is active.
-2. A mail token with Account > Email Sending > Edit, pasted in Coolify as `CLOUDFLARE_EMAIL_API_TOKEN` (production). No deploy succeeds without it.
-3. A short-lived token for the zones `bukalaris.com` and `bukalaris.id` with DNS, SSL and Certificates, and Zone Settings (all Edit), kept in the local secrets file as `CLOUDFLARE_BUKALARIS_API_TOKEN`, never in Coolify.
+**Live:** proxied DNS for both zones, Origin CA certificates (to 2041-12-26), Full (strict), HTTPS only, TLS 1.2 or newer. The probe passed 30 of 30 from outside, and the server's address does not answer directly. Stores live on `<slug>.bukalaris.id`; the apex and `www` of `bukalaris.id` go to `bukalaris.com`; `cname.bukalaris.id` exists for sellers' own domains, which stay off until Cloudflare for SaaS is set up. Staging on demo data: `stag-on.bukalaris.com`, behind a password (`docs/DEPLOY-COOLIFY.md` "Staging").
+1. Waits for the owner: whether the password mail of the first operator reached the inbox (Cloudflare accepted it on 2026-12-31), and the address of a third operator. The second and third are created in one run: with two holders the command refuses, and a sensitive permission takes three people (D-85).
+2. Waits for the owner: whether Workers Paid is active on the Cloudflare account of `bukalaris.com`; without it mail reaches verified addresses only.
+3. Waits for the owner: an end date for the zone token `CLOUDFLARE_BUKALARIS_API_TOKEN` (local secrets file, never in Coolify), or its removal after the DNS step; the server also asks for a restart, which stops another live service on it for a moment.
 
-**Resume here** when the tokens are there: check the server without changing it; show the owner the plan for the Origin CA certificates, the proxy file, Full (strict) and the proxied DNS records (apex and `*` of both zones); check that the Vultr firewall lets only Cloudflare reach 80/443; then ask for the first deploy. Read on 2026-12-28: both zones use Cloudflare's name servers and have no address records; the SPF, DKIM and DMARC records of the sender domain are public.
+**Resume here:** step 10 of "First public deploy" in `docs/DEPLOY-COOLIFY.md` (operators and one real mail), then "Opening the first store" in `docs/RUNBOOK.md`. HSTS stays off until sign-in has been used for some days. Load balancing, spare server and crawlers: "One server, and what a second one needs".
 
-**Before the first store:** DNS, certificates and the first deploy, one proven mail, backups that leave the server encrypted, the console staff accounts, the adviser review of the seller terms, and a live proof of a Mengantar booking.
+**Before the first store:** one proven mail, backups that leave the server encrypted, the console staff accounts, the adviser review of the seller terms, and a live proof of a Mengantar booking.
 
 `main` is protected by the repository ruleset `main` (id 29667816):
 - every change reaches it through a pull request with the required checks `verify` and `image` from GitHub Actions green;
@@ -50,7 +52,7 @@ This file owns the current state and the next task. Evidence: `BUILD-LOG.md`, `d
 
 ## Next
 
-1. The live steps of "Resume here" above, when the tokens are there.
+1. The live steps of "Resume here" above.
 2. Then `docs/RUNBOOK.md` "Opening the first store" with the first invited store.
 
 Later work and what each waits for: the open-task index in `docs/TASKS.md` and `docs/design/DASHBOARD-NEEDS.md` section 7. Two major upgrades wait on purpose: postgres.js 4 (until a stable Drizzle supports it) and TypeScript 7 (until typescript-eslint does).
@@ -59,8 +61,8 @@ Later work and what each waits for: the open-task index in `docs/TASKS.md` and `
 
 | Item | Who | Blocks |
 |---|---|---|
-| Mail token and Workers Paid, the short-lived DNS token, approval of the first deploy | Owner | The site going online |
-| R2 bucket, its token and the offline key pair of the offsite backup (`docs/RUNBOOK.md` "Offsite copy") | Owner | The first real store (D-19) |
+| Workers Paid, the addresses of three operators | Owner | Signing in to production |
+| The R2 token and the offline key of the offsite backup (bucket, rules and hourly job are ready, the job is off) (`docs/RUNBOOK.md` "Offsite copy") | Owner | The first real store (D-19) |
 | Names of three console people, and of who leads when data leaks | Owner | Opening a store |
 | Subscription bank account, NPWP, address and PKP date (`/admin/settings`) | Owner | The first subscription payment and faktur |
 | Seller terms v2, privacy position of D-33, affiliate terms | Privacy or legal adviser | Production shipping switch (T-116) |

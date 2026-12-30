@@ -1,6 +1,7 @@
 import { expect, type Page } from "@playwright/test";
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
+import { once } from "node:events";
 import { resolve } from "node:path";
 import { chooseDestination, evidence, login, seedFixtureStore, testPhone, test } from "./helpers";
 
@@ -22,6 +23,24 @@ function node<T>(body: string): T {
   `;
   const stdout = execFileSync("node", ["--input-type=module", "-e", script], { cwd: DB_CWD, env: process.env, encoding: "utf8", stdio: ["ignore", "pipe", "inherit"] });
   return JSON.parse(stdout.slice(stdout.lastIndexOf("@@") + 2)) as T;
+}
+
+/** Locks one order from another connection until the returned function is called; reading it stays possible. */
+async function holdOrder(orderId: number): Promise<() => Promise<void>> {
+  const child = spawn("node", ["--input-type=module", "-e", `
+    import postgres from "postgres";
+    const sql = postgres(process.env.E2E_DATABASE_URL, { max: 1 });
+    await sql.begin(async (tx) => {
+      await tx.unsafe('select 1 from "order" where id = ${orderId} for update');
+      console.log("held");
+      await new Promise((done) => process.stdin.once("data", done));
+    });
+    await sql.end();
+    process.exit(0);
+  `], { cwd: DB_CWD, env: process.env, stdio: ["pipe", "pipe", "inherit"] });
+  const ended = once(child, "exit");
+  await Promise.race([once(child.stdout, "data"), ended.then(([code]) => { throw new Error(`the order was not locked (exit ${code})`); })]);
+  return async () => { child.stdin.write("release\n"); expect((await ended)[0]).toBe(0); };
 }
 
 /**
@@ -100,12 +119,15 @@ test("bank transfer: the buyer pays the seller's own account and sends a private
     await tx.unsafe("set local session_replication_role = replica");
     await tx.unsafe("update order_bank_transfer set expires_at = ${when} where order_id = ${orderId}");
   }); return null;`);
+  // The sweep of the worker cancels an expired order within a minute. It waits for the order's row, and looks again once it has it.
+  const release = await holdOrder(orderId);
   windowEnds("created_at + interval '1 millisecond'");
   await bp.reload();
   await expect(bp.getByTestId("bank-transfer-expired")).toContainText("Jangan transfer lagi");
   await expect(bp.getByRole("main")).not.toContainText(account);
   await evidence(bp, info, "t214-confirmation-expired");
   windowEnds("created_at + interval '1 day'");
+  await release();
   await bp.reload();
   await expect(bp.getByTestId("bank-account")).toContainText(account);
 

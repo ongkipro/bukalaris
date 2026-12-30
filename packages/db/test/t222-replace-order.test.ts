@@ -332,6 +332,17 @@ describe("T-222: what the buyer is told and what is counted", () => {
     expect((await sellerDashboard(s.owner, "7d", new Date(Date.now() + 1000))).kpi.cancelled).toBe(1);
   });
 
+  it("a replaced order does not count towards the usual COD amount: two sales are too few to call a third one high", async () => {
+    const s = await makeStore("ubah-a", { stock: 50 });
+    await place(s, 1);
+    await replace(s.owner, await place(s, 1), change([{ variantId: s.variantId, quantity: 1 }]));
+    const high = async (id: number) => (await codRisks(s.owner, [id])).get(id)!.some((r) => r.code === "high_amount");
+    const large = await place(s, 5);
+    expect(await high(large)).toBe(false);
+    await place(s, 1); // the third sale makes a usual amount
+    expect(await high(large)).toBe(true);
+  });
+
   it("nothing of the affiliate or the ad goes along: the commission is void, one Purchase stands, and the form can say so before", async () => {
     const s = await makeStore("ubah-a", { stock: 50 });
     await openStore(s, 1_000);
