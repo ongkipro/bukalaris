@@ -219,6 +219,19 @@ test("owner sets a theme up beside a live preview; the shop changes only with th
   await evidence(page, info, "theme-atur-saved");
 });
 
+test("a store with many collections never widens the page, in any theme", async ({ page }) => {
+  const { slug } = seedFixtureStore("koleksi");
+  adminSql(`insert into collection (store_id, title, slug, status) select s.id, 'Koleksi nama panjang ' || n, 'koleksi-' || n, 'published' from store s, generate_series(1, 9) n where s.slug = $1`, slug);
+  for (const template of ["etalase", "minimalis", "galeri"]) {
+    adminSql("update store set template = $2 where slug = $1", slug, template);
+    for (const path of ["", "/collections/koleksi-9"]) {
+      await page.goto(`/s/${slug}${path}`);
+      await expect(page.getByText("Koleksi nama panjang 9").first()).toBeAttached();
+      expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth), `${template}${path}`).toBe(0);
+    }
+  }
+});
+
 test("staff read the theme pages; a preview or a save posted by staff is refused", async ({ page, browser }) => {
   const { email, slug } = seedFixtureStore("temastaf");
   // The same person first owns the store, so the browser holds a real form, and is made staff before sending it.
