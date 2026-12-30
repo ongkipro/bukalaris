@@ -1,6 +1,6 @@
-# Staging on a server: the production images on demo data, reachable only from the server itself (docs/DEPLOY-COOLIFY.md "Staging").
-# No real mail, courier, payment or ad platform: every origin is localhost, which is what switches the simulations on. Never give it a domain.
-# All services share the network of `db`, so the database and the app are loopback for each other and nothing joins the proxy's network.
+# Staging on a server: the production images on demo data, behind a password (docs/DEPLOY-COOLIFY.md "Staging").
+# No real mail, courier, payment or ad platform: every origin is localhost, which is what switches the simulations on. The public name exists only in `gateway`.
+# All services share the network of `db`, so the database and the app are loopback for each other; only `gateway` joins the proxy's network.
 # Use: scripts/staging.sh up | reset | down
 name: bukalaris-staging
 
@@ -96,6 +96,30 @@ services:
     volumes: [private-media:/data/private-media]
     restart: unless-stopped
     mem_limit: 256m
+
+  # Off unless STAGING_HOST is set (scripts/staging.sh turns the profile on). The proxy file on the server sends the host here.
+  gateway:
+    image: bukalaris-staging-jobs
+    profiles: [public]
+    command: ["node", "/gateway.mjs"]
+    environment: { STAGING_HOST: "${STAGING_HOST:-}", STAGING_UPSTREAM: bukalaris-staging-db-1 }
+    env_file: ${STAGING_ENV_FILE:?}
+    volumes: ["./scripts/staging-gateway.mjs:/gateway.mjs:ro"]
+    networks: [default, proxy]
+    labels:
+      traefik.enable: "true"
+      traefik.docker.network: ${STAGING_PROXY_NETWORK:-coolify}
+      traefik.http.services.bukalaris-staging.loadbalancer.server.port: "8080"
+    healthcheck: { test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8080/gateway-health || exit 1"], interval: 30s, timeout: 3s, start_period: 5s }
+    depends_on: { web: { condition: service_healthy } }
+    restart: unless-stopped
+    mem_limit: 128m
+    logging: *logging
+
+networks:
+  proxy:
+    name: ${STAGING_PROXY_NETWORK:-coolify}
+    external: true
 
 volumes:
   pgdata:

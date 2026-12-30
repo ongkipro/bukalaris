@@ -86,9 +86,10 @@ If step 7 or 9 fails, take the DNS records out of the way again or go to "Rollba
 `docker-compose.staging.yml` runs the production images on demo data on the server, beside production. Use it to see a commit run on the real machine before it is deployed.
 
 - **Start or update:** `scripts/staging.sh up` in a checkout of the commit on the server. `reset` starts over with fresh demo data, `down` stops it and keeps the data. Secrets are made once in `~/.config/bukalaris-staging.env`; none is shared with production.
-- **Private.** It listens on `127.0.0.1:3630` of the server only and is outside the proxy's network. Open it with `ssh -N -L 3630:127.0.0.1:3630 <server>`, then `http://localhost:3630`.
-- **Nothing real leaves it.** All its addresses are localhost, and that alone switches on the simulated couriers and payments and the local mailbox (`/dev/outbox`). Do not give it a domain: the simulations would stop and the application would refuse to start.
-- **What it does not prove:** hosts per surface, certificates, Cloudflare, real mail, and the production roles' passwords. Those are the steps of "First public deploy". A staging with public names would need a certificate for two-label hosts (`app.staging.bukalaris.com`), which Universal SSL does not cover.
+- **Address.** With `STAGING_HOST=stag-on.bukalaris.com scripts/staging.sh up` a small gateway (`scripts/staging-gateway.mjs`) opens it at that name: user `staging`, password `STAGING_PASSWORD` in the secrets file, hidden from search engines. Without `STAGING_HOST` it answers only on `127.0.0.1:3630` of the server.
+- **Proxy file.** `/data/coolify/proxy/dynamic/bukalaris-staging.yaml`: router with the rule ``Host(`stag-on.bukalaris.com`)``, entry point `https`, `tls: {}`, service `bukalaris-staging@docker` and priority 200, above the production rule, which also matches the name.
+- **Nothing real leaves it.** The application itself only knows localhost, and that alone switches on the simulated couriers and payments and the local mailbox (`/dev/outbox`). Keep it so: with a public name in its own settings it would refuse to start. The demo passwords are public, so the gateway's password is what protects it.
+- **What it does not prove:** hosts per surface, certificates, Cloudflare, real mail, and the production roles' passwords. Those are the steps of "First public deploy". It shows every surface on one host (`/seller`, `/admin`, `/s/<store>`); separate hosts would need a certificate for two-label names, which Universal SSL does not cover.
 
 ## One server, and what a second one needs
 

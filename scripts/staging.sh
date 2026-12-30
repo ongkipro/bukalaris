@@ -14,10 +14,13 @@ if [ ! -s "$STAGING_ENV_FILE" ]; then
     done) > "$STAGING_ENV_FILE"
   chmod 600 "$STAGING_ENV_FILE"
 fi
-dc() { docker compose -f docker-compose.staging.yml "$@"; }
+grep -q '^STAGING_PASSWORD=' "$STAGING_ENV_FILE" || echo "STAGING_PASSWORD=$(openssl rand -hex 12)" >> "$STAGING_ENV_FILE"
+# STAGING_HOST=<name> opens it behind a password through the proxy; without it the stack stays on 127.0.0.1:3630.
+public=(); [ -z "${STAGING_HOST:-}" ] || public=(--profile public)
+dc() { docker compose -f docker-compose.staging.yml "${public[@]}" "$@"; }
 case "${1:-}" in
-  up) dc build migrate; dc build web; dc build seed; dc up -d --wait web worker cleanup ;;
-  reset) dc down -v; exec "$0" up ;;
-  down) dc down ;;
+  up) dc build migrate; dc build web; dc build seed; dc up -d --wait web worker cleanup ${STAGING_HOST:+gateway} ;;
+  reset) docker compose -f docker-compose.staging.yml --profile public down -v; exec "$0" up ;;
+  down) docker compose -f docker-compose.staging.yml --profile public down ;;
   *) echo "usage: scripts/staging.sh up | reset | down" >&2; exit 2 ;;
 esac
