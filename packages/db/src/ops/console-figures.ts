@@ -4,6 +4,7 @@ import { DAY_MS, jakartaDate, jakartaMidnight } from "../billing/period.ts";
 import { storeSubscription } from "../billing/schema-billing.ts";
 import type { OperatorScope } from "../platform/scoped.ts";
 import { requirePlatformCap } from "./capabilities.ts";
+import { isReplaced } from "../seller/commerce/order-replace.ts";
 
 // Figures over all stores for the Owner console (C19, C23). The definitions are those of `seller/commerce/analytics.ts`, so a sum here equals
 // the sum of what the sellers read themselves: test orders never count, `orders` leaves cancelled ones out, the order value is the buyer's
@@ -59,7 +60,7 @@ export async function consoleOrders(op: OperatorScope, days: OrderDays = 7, now 
       from "order" o
       join store s on s.id = o.store_id
       left join order_financials f on f.store_id = o.store_id and f.order_id = o.id
-      where not o.test_order and ${realStore} and o.created_at >= ${at(before)} and o.created_at < ${at(to)}
+      where not o.test_order and not ${isReplaced()} and ${realStore} and o.created_at >= ${at(before)} and o.created_at < ${at(to)}
     )
     select current, day, store_id, name,
       count(*) filter (where status <> 'cancelled')::int as orders,
@@ -191,6 +192,6 @@ export async function storeOrders(op: OperatorScope, storeId: number, now = new 
     select count(*) filter (where o.status <> 'cancelled')::int as orders, count(*) filter (where o.status = 'cancelled')::int as cancelled,
       count(*) filter (where o.status = 'returned')::int as returned, coalesce(sum(coalesce(f.payable_idr + f.buyer_fee_idr, o.total)), 0)::text as value
     from "order" o left join order_financials f on f.store_id = o.store_id and f.order_id = o.id
-    where o.store_id = ${storeId} and not o.test_order and o.created_at >= ${at(from)} and o.created_at < ${at(to)}`);
+    where o.store_id = ${storeId} and not o.test_order and not ${isReplaced()} and o.created_at >= ${at(from)} and o.created_at < ${at(to)}`);
   return { orders: r!.orders, valueIdr: Number(r!.value), cancelled: r!.cancelled, returned: r!.returned };
 }

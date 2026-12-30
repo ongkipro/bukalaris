@@ -231,7 +231,7 @@ export default async function OrdersPage({ searchParams }: PageProps<"/seller/or
                           <TableCell place="state" className="max-sm:-ml-2">
                             <span className="grid justify-items-start gap-0.5">
                               {fulfil ? <StatusMenu id={o.id} status={o.status} hasPhysical={o.hasPhysical} back={here} /> : <OrderStatusBadge status={o.status} />}
-                              <Standing order={o} f={f} back={here} />
+                              {o.replacedBy ? <span className="text-xs text-muted-foreground" data-testid="order-replaced">Diganti #{o.replacedBy}</span> : <Standing order={o} f={f} back={here} />}
                             </span>
                           </TableCell>
                           <TableCell place="step" className="text-right">
@@ -359,7 +359,7 @@ const filtersOf = (n: Narrowing, pickDays: boolean, couriers: readonly { code: s
   // Set by a link of a report; here they can only be taken off again.
   ...(n.source ? [{ name: "source", label: "Asal", icon: <ListFilterIcon />, value: n.source, options: Object.entries(SOURCE_LABEL).map(([value, label]) => ({ value, label })) }] : []),
   ...(n.counted ? [{ name: "counted", label: "Isi", icon: <ListFilterIcon />, value: "1", options: [{ value: "1", label: "Tanpa batal & uji" }] }] : []),
-  ...(n.real ? [{ name: "real", label: "Isi", icon: <ListFilterIcon />, value: "1", options: [{ value: "1", label: "Tanpa pesanan uji" }] }] : []),
+  ...(n.real ? [{ name: "real", label: "Isi", icon: <ListFilterIcon />, value: "1", options: [{ value: "1", label: "Tanpa pesanan uji atau yang diganti" }] }] : []),
 ];
 
 const Views = ({ current, narrowing }: { current: "list" | "board"; narrowing: Narrowing }) => {

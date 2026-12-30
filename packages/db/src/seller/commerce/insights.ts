@@ -16,6 +16,7 @@ import { inventoryPage, listOrders, orderStatusCounts } from "./orders.ts";
 import { REDACTED } from "./privacy.ts";
 import { shipQueue } from "./ship-queue.ts";
 import { LATE_HOURS, REFUND_OWED, RETURN_TO_CHECK, TRANSFER_TO_CHECK, TRANSFER_UNPAID } from "./waiting.ts";
+import { isReplaced } from "./order-replace.ts";
 
 // Seller home and analytics read service (T-180, D-96). Read-only, store-scoped, one bounded aggregate per figure.
 //
@@ -300,7 +301,7 @@ export async function sellerTrend(scope: SellerScope, input: InsightsRange, now:
         select floor(extract(epoch from (o.created_at - ${ts(both.from)})) / ${step}::int)::int as i,
                count(*) filter (where o.status <> 'cancelled')::int as orders, count(*) filter (where o.status <> 'cancelled' and o.source = 'chat')::int as chat, count(*) filter (where o.status = 'cancelled')::int as cancelled,
                coalesce(sum(o.subtotal) filter (where o.status <> 'cancelled'), 0)::bigint as value
-          from ${order} o where o.store_id = ${storeId} and not o.test_order and ${within(both)} group by 1`),
+          from ${order} o where o.store_id = ${storeId} and not o.test_order and not ${isReplaced()} and ${within(both)} group by 1`),
       rows<{ units: Num; prev: Num }>(exec, sql`
         select coalesce(sum(l.quantity) filter (where o.created_at >= ${ts(range.from)}), 0) as units, coalesce(sum(l.quantity) filter (where o.created_at < ${ts(range.from)}), 0) as prev
           from ${order} o join ${orderLine} l on l.store_id = o.store_id and l.order_id = o.id
@@ -616,7 +617,7 @@ export async function sellerFulfilment(scope: SellerScope, input: InsightsRange,
       rows<{ n: number }>(exec, sql`select count(*)::int as n from ${order} o where o.store_id = ${storeId} and not o.test_order and o.has_physical and o.status in ('placed', 'processing') and ${READY_AT} < ${ts(lateBefore)}`),
       rows<{ status: OrderStatus; n: number; sent: number }>(exec, sql`
         select o.status, count(*)::int as n, count(*) filter (where o.has_physical and o.status in ('shipped', 'completed', 'returned'))::int as sent
-          from ${order} o where o.store_id = ${storeId} and not o.test_order and ${within(range)} group by o.status`),
+          from ${order} o where o.store_id = ${storeId} and not o.test_order and not ${isReplaced()} and ${within(range)} group by o.status`),
       rows<{ method: CollectedMethod; orders: number; value: Num }>(exec, sql`
         select x.method, count(*)::int as orders, sum(x.subtotal)::bigint as value from (select ${COLLECTED_METHOD} as method, o.subtotal from ${order} o where o.store_id = ${storeId} and ${COUNTED} and ${within(range)}) x
          group by x.method order by value desc, orders desc, x.method`),
@@ -758,7 +759,7 @@ export async function recentOrders(scope: SellerScope, limit = 6, now: Date = ne
         from ${order} o left join ${orderFinancials} m on m.store_id = o.store_id and m.order_id = o.id left join lateral (
           select v.product_id, l.product_title as title, count(*) over ()::int as lines from ${orderLine} l join ${variant} v on v.store_id = l.store_id and v.id = l.variant_id
            where l.store_id = o.store_id and l.order_id = o.id order by l.variant_id limit 1) f on true
-       where o.store_id = ${storeId} and not o.test_order order by o.id desc limit ${size}`);
+       where o.store_id = ${storeId} and not o.test_order and not ${isReplaced()} order by o.id desc limit ${size}`);
     const covers = await coverImages(scoped, [...new Set(found.flatMap((r) => (r.product_id === null ? [] : [Number(r.product_id)])))]);
     return found.map((r) => ({
       id: Number(r.id),

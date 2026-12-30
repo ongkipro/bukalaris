@@ -11,6 +11,7 @@ import { orderPaymentOutcome } from "../../payments/view.ts";
 import { supportContact } from "../../platform/support.ts";
 import { resolveOrderStore } from "../../platform/resolvers.ts";
 import { enqueue, registerHandler } from "./jobs.ts";
+import { replacedBy } from "../../seller/commerce/order-replace.ts";
 import type { OrderAction } from "../../seller/commerce/orders.ts";
 import { withStore } from "../../platform/tenant.ts";
 import { membership, NOTIFY_RECIPIENTS, order, ORDER_MAIL_EVENTS, orderBankTransfer, orderLine, orderNotification, orderSellerRefund, paymentProof, store, user, type NotifyRecipient, type OrderMailEvent, type OrderStatus, type SellerRefundMethod } from "../../schema.ts";
@@ -139,6 +140,8 @@ export async function getOrderForLink(exec: Executor, token: string, now = Date.
         total: order.total,
         createdAt: order.createdAt,
         updatedAt: order.updatedAt,
+        /** T-222: the number of the order that took its place. */
+        replacedBy: replacedBy('"order"'),
       })
       .from(order)
       .innerJoin(store, eq(store.id, order.storeId))
@@ -199,6 +202,8 @@ async function loadOrder(exec: Executor, storeId: number, orderId: number) {
       goodsDiscount: order.goodsDiscount,
       shippingDiscount: order.shippingDiscount,
       total: order.total,
+      replacesOrderId: order.replacesOrderId,
+      replacedBy: replacedBy('"order"'),
     })
     .from(order)
     .innerJoin(store, eq(store.id, order.storeId))
@@ -289,9 +294,12 @@ function copy(event: OrderMailEvent, recipient: NotifyRecipient, o: OrderForMail
       }
       case "created":
         return {
-          subject: `Pesanan ${n} di ${o.storeName} diterima`,
+          // T-222: the one message about a changed order; the old one sends no cancellation.
+          subject: o.replacesOrderId ? `Pesanan #${o.replacesOrderId} di ${o.storeName} diubah menjadi ${n}` : `Pesanan ${n} di ${o.storeName} diterima`,
           lead: [
-            `Halo ${o.buyerName}, pesananmu di ${o.storeName} sudah kami terima.`,
+            o.replacesOrderId
+              ? `Halo ${o.buyerName}, ${o.storeName} mengubah pesananmu. Pesanan ${n} di bawah ini menggantikan pesanan #${o.replacesOrderId}, yang tidak berlaku lagi.`
+              : `Halo ${o.buyerName}, pesananmu di ${o.storeName} sudah kami terima.`,
             ...(o.paymentMethod === "cod"
               ? ["Bayar di tempat (COD) saat barang tiba. Penjual akan menghubungi nomor HP kamu untuk konfirmasi sebelum pesanan dikirim."]
               : o.bank
@@ -312,6 +320,8 @@ function copy(event: OrderMailEvent, recipient: NotifyRecipient, o: OrderForMail
   }
   switch (event) {
     case "created":
+      if (o.replacesOrderId)
+        return { subject: `[${o.storeName}] Pesanan #${o.replacesOrderId} diubah menjadi ${n}`, lead: [`Pesanan ${n} dari ${o.buyerName} menggantikan pesanan #${o.replacesOrderId}, yang sudah ditutup. Kirim hanya pesanan ${n}.`] };
       return o.paymentMethod === "cod"
         ? {
             subject: `[${o.storeName}] Pesanan COD ${n} menunggu konfirmasi`,
@@ -443,6 +453,8 @@ registerHandler(ORDER_NOTIFY, async ({ db }, j) => {
     if (refund === null) return;
     // The order may have been paid or cancelled since: then asking for a new proof would be wrong.
     if (event === "proof_rejected" && o.status !== "awaiting_payment") return;
+    // T-222: changed before this left; the mail of the new order says so, and nobody pays for this one.
+    if (event === "created" && o.replacedBy) return;
     const [proof] = proofId === undefined ? [] : await tx.select({ reason: paymentProof.rejectReason }).from(paymentProof).where(and(eq(paymentProof.storeId, j.storeId), eq(paymentProof.orderId, orderId), eq(paymentProof.id, proofId)));
     if (proofId !== undefined && !proof?.reason) return;
     const addresses = recipient === "buyer" ? (o.buyerEmail ? [o.buyerEmail] : []) : await memberEmails(tx, j.storeId, event === "created" ? ["owner", "staff"] : ["owner"]); // a helper handles new orders; everything else is the owner's
