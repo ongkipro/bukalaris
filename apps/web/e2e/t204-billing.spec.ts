@@ -145,6 +145,7 @@ test("T-204: a transfer the seller reports is answered, reported again, recorded
   await ask.getByLabel("Nomor referensi transfer dari bank").fill(`mutasi ${f.slug}`);
   await ask.getByLabel("Alasan").fill("Ada di mutasi bank");
   await ask.getByRole("button", { name: "Ajukan pelunasan" }).click();
+  await expect(op.getByTestId("approval-step")).toContainText("Menunggu orang kedua"); // stored; leaving earlier can cut the request off
   await op.goto(bill);
   await expect(op.getByTestId("claim-asked")).toContainText("Menunggu orang kedua");
   await expect(claim.getByRole("button", { name: "Belum bisa dicatat" })).toHaveCount(0);
