@@ -3477,3 +3477,5 @@ the one failure was the sign-in limit above. Screens were read at 320 px and des
 - Not done: operators, a real mail, sellers' own domains, HSTS, offsite backup.
 - Staging at `https://stag-on.bukalaris.com`: 401 without the password; with it a seller signs in and a buyer reaches the end of an order, no page error and no request to a localhost address.
 - `cname.bukalaris.id` is the active fallback origin of Cloudflare for SaaS. Sellers' own domains still need the worker's token, the second proxy rule and the setting `CUSTOM_DOMAIN_PROVIDER`.
+- First operator created with `bootstrap-console.ts --create`; the password mail left through Cloudflare Email Sending at the first attempt (status `accepted`). Arrival in the inbox is not confirmed yet.
+- Offsite backup prepared: bucket `bukalaris-backup` (private, lock 14 days, deletion after 30 days), script and timer on the server, timer off until the token is there. No copy has been made yet.

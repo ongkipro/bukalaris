@@ -1,6 +1,6 @@
 # Bukalaris — status
 
-Updated: 2026-12-31. `main` is at `git log -1 origin/main` and holds T-159 to T-222 (#87 to #97), migrations up to `0071`. Repository PUBLIC on GitHub. **Online since 2026-12-31 at https://bukalaris.com, without operators or stores yet.**
+Updated: 2026-12-31. `main` is at `git log -1 origin/main` and holds T-159 to T-222 (#87 to #97), migrations up to `0071`. Repository PUBLIC on GitHub. **Online since 2026-12-31 at https://bukalaris.com, with one operator and no store yet.**
 
 **Merged with #95 (`223e6e83`, 2026-12-30):** T-211 to T-217: encrypted offsite backup, flash price and video on landing pages, quantity price (migration `0068`), the gaps of a page-by-page audit, and a checkout with less text and no affiliate code (D-113), and a phone view with a bottom bar and a sticky order button (D-114), and landing pages without a FAQ (D-115). Checks are in `BUILD-LOG.md` 2026-12-29. The owner confirmed D-112 (quantity price) on 2026-12-29.
 
@@ -21,7 +21,7 @@ Updated: 2026-12-31. `main` is at `git log -1 origin/main` and holds T-159 to T-
 **Deploys:** the server's automatic deploy is off, so a merge to `main` does not deploy; a deploy is started by hand after the owner approves it. Production runs `0bd70434` (#97) since 2026-12-31 with all 72 migrations. A backup from just before is on the server.
 
 **Live:** proxied DNS for both zones, Origin CA certificates (to 2041-12-26), Full (strict), HTTPS only, TLS 1.2 or newer. The probe passed 30 of 30 from outside, and the server's address does not answer directly. Stores live on `<slug>.bukalaris.id`; the apex and `www` of `bukalaris.id` go to `bukalaris.com`; `cname.bukalaris.id` exists for sellers' own domains, which stay off until Cloudflare for SaaS is set up. Staging on demo data: `stag-on.bukalaris.com`, behind a password (`docs/DEPLOY-COOLIFY.md` "Staging").
-1. Waits for the owner: the e-mail addresses of the three first operators; the password mail to the first one is also the proof of real mail.
+1. Waits for the owner: whether the password mail of the first operator reached the inbox (Cloudflare accepted it on 2026-12-31), and the address of a third operator. The second and third are created in one run: with two holders the command refuses, and a sensitive permission takes three people (D-85).
 2. Waits for the owner: whether Workers Paid is active on the Cloudflare account of `bukalaris.com`; without it mail reaches verified addresses only.
 3. Waits for the owner: an end date for the zone token `CLOUDFLARE_BUKALARIS_API_TOKEN` (local secrets file, never in Coolify), or its removal after the DNS step; the server also asks for a restart, which stops another live service on it for a moment.
 
@@ -62,7 +62,7 @@ Later work and what each waits for: the open-task index in `docs/TASKS.md` and `
 | Item | Who | Blocks |
 |---|---|---|
 | Workers Paid, the addresses of three operators | Owner | Signing in to production |
-| R2 bucket, its token and the offline key pair of the offsite backup (`docs/RUNBOOK.md` "Offsite copy") | Owner | The first real store (D-19) |
+| The R2 token and the offline key of the offsite backup (bucket, rules and hourly job are ready, the job is off) (`docs/RUNBOOK.md` "Offsite copy") | Owner | The first real store (D-19) |
 | Names of three console people, and of who leads when data leaks | Owner | Opening a store |
 | Subscription bank account, NPWP, address and PKP date (`/admin/settings`) | Owner | The first subscription payment and faktur |
 | Seller terms v2, privacy position of D-33, affiliate terms | Privacy or legal adviser | Production shipping switch (T-116) |
