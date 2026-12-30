@@ -18,6 +18,7 @@ import { customRange, PERIODS, periodRange } from "./dashboard.ts";
 import { coverSql, runningLowSql, shelfStatus, soldOutSql, soldSql } from "./low-stock.ts";
 import { LATE_HOURS, lateBy, REFUND_OWED, RETURN_TO_CHECK, settledIdr, TRANSFER_TO_CHECK, VERY_LATE_HOURS, WAITING_SINCE, type LateHours } from "./waiting.ts";
 import { BILL_IDR, containing, hasBill, orderMatching, searchText, UNIQUE_CODE_IDR } from "./search.ts";
+import { isReplaced, replacedBy } from "./order-replace.ts";
 import { grantDigitalAccessInTx, revokeOrderDigitalGrantsInTx } from "./digital.ts";
 export { ORDER_STATUS_LABEL, ORDER_STATUSES, SELLER_REFUND_METHODS, type OrderStatus } from "../../schema.ts";
 
@@ -61,7 +62,7 @@ const PAGE = 20;
  * How a list can be narrowed: one status or several, the buyer's payment method, the courier, the day it was placed (`period`: today, 7 or 30
  * days in WIB, today included, or two days `2026-12-01..2026-12-07`, both included), and typed text (`orderMatching`). `source`: where the buyer came from
  * (`unknown` = not stored); `voucher`: the id of the discount it used; `counted`: only what the sales figures count (no test order, none cancelled);
- * `real`: no test order, cancelled ones stay. `bukti`: an unpaid transfer with a proof that waits to be checked. `retur`: a returned order whose goods nobody looked at yet. `refund`: ended while the buyer's money is still with the store (`REFUND_OWED`). `telat`: waits for the store for at least 48 or 72 hours (T-201). `sameBuyer`: the id of an order; the
+ * `real`: no test order and no order another one replaced (T-222), cancelled ones stay. `bukti`: an unpaid transfer with a proof that waits to be checked. `retur`: a returned order whose goods nobody looked at yet. `refund`: ended while the buyer's money is still with the store (`REFUND_OWED`). `telat`: waits for the store for at least 48 or 72 hours (T-201). `sameBuyer`: the id of an order; the
  * other orders with its phone number, so the number itself is never part of an address.
  */
 export type OrderFilter = { status?: string | readonly string[]; payment?: string; courier?: string; period?: string; q?: string; source?: string; voucher?: number; counted?: boolean; real?: boolean; bukti?: boolean; retur?: boolean; refund?: boolean; telat?: LateHours; sameBuyer?: number };
@@ -96,7 +97,7 @@ export const narrowedBy = (f: Omit<OrderFilter, "status">) => {
     f.source ? (sourceInput.parse(f.source) === "unknown" ? isNull(order.source) : eq(order.source, f.source)) : undefined,
     f.voucher === undefined ? undefined : sql`exists (select 1 from ${discountRedemption} where ${discountRedemption.storeId} = ${order.storeId} and ${discountRedemption.orderId} = ${order.id} and ${discountRedemption.discountId} = ${idInput.parse(f.voucher)})`,
     f.counted ? and(eq(order.testOrder, false), ne(order.status, "cancelled")) : undefined,
-    f.real ? eq(order.testOrder, false) : undefined,
+    f.real ? and(eq(order.testOrder, false), sql`not ${isReplaced('"order"')}`) : undefined,
     f.bukti ? PROOF_WAITING : undefined,
     f.retur ? RETURN_TO_CHECK : undefined,
     f.refund ? REFUND_OWED : undefined,
@@ -153,7 +154,7 @@ const STATUS_SINCE = sql`coalesce((select max(${orderStatusHistory.createdAt}) f
 
 /**
  * Newest first (or `sort: "oldest"`), keyset pagination on the identity id (monotonic, unique); in the list of unpaid orders those with `proofWaiting` come first. `firstItem` / `lineCount` say what was bought; `destination`,
- * `courier` and `trackingNumber` say where it goes, all from the order's own snapshot. `hasNote`: a colleague wrote on this order (T-191). `billIdr`: what the buyer pays in total, without the `uniqueCode` of a transfer. `waitingSince`: since when it waits for the store, null when it does not (T-201).
+ * `courier` and `trackingNumber` say where it goes, all from the order's own snapshot. `hasNote`: a colleague wrote on this order (T-191). `billIdr`: what the buyer pays in total, without the `uniqueCode` of a transfer. `waitingSince`: since when it waits for the store, null when it does not (T-201). `replacedBy`: the order that took its place (T-222).
  */
 export async function listOrders(scope: SellerScope, opts: OrderFilter & { sort?: OrderSort; cursor?: number; limit?: number } = {}) {
   requireCap(scope, "orders.read");
@@ -179,6 +180,7 @@ export async function listOrders(scope: SellerScope, opts: OrderFilter & { sort?
         proofWaiting: PROOF_WAITING,
         refundOwed: REFUND_OWED,
         hasNote: HAS_NOTE,
+        replacedBy: replacedBy('"order"'),
       })
       .from(order)
       .leftJoin(orderFinancials, hasBill)
@@ -305,9 +307,9 @@ export async function getOrder(scope: SellerScope, orderId: number) {
     const money = await orderMoney(scope.exec, scope.storeId, orderId);
     const redacted = (await scope.exec.select({ id: orderRedaction.orderId }).from(orderRedaction).where(and(eq(orderRedaction.storeId, scope.storeId), eq(orderRedaction.orderId, orderId)))).length > 0;
     // With the join, as in `listOrders`: drizzle drops the table names of a select from one table, and the rule reads three.
-    const [turn] = await scope.exec.select({ since: WAITING_SINCE }).from(order).leftJoin(orderFinancials, hasBill).where(and(eq(order.storeId, scope.storeId), eq(order.id, orderId)));
+    const [turn] = await scope.exec.select({ since: WAITING_SINCE, replacedBy: replacedBy('"order"') }).from(order).leftJoin(orderFinancials, hasBill).where(and(eq(order.storeId, scope.storeId), eq(order.id, orderId)));
     const statusSince = history.filter((h) => h.fromStatus !== h.toStatus).at(-1)?.createdAt ?? o.createdAt;
-    return { ...safe, lines, history, statusSince, waitingSince: turn?.since ?? null, payment, actions, risk, redacted, money, billIdr: money?.billIdr ?? o.total, ...(await orderPaymentOutcome(scope.exec, scope.storeId, orderId)) };
+    return { ...safe, lines, history, statusSince, waitingSince: turn?.since ?? null, replacedBy: turn?.replacedBy ?? null, payment, actions, risk, redacted, money, billIdr: money?.billIdr ?? o.total, ...(await orderPaymentOutcome(scope.exec, scope.storeId, orderId)) };
   });
 }
 
@@ -457,7 +459,7 @@ export async function codRisks(scope: SellerScope, orderIds: readonly number[]):
       select o.id, o.total, o.shipping_address, public.buyer_phone_key(o.buyer_phone) as phone_key from ${order} o
       where o.store_id = ${storeId} and o.id in (${sql.join(orderIds.map((id) => sql`${id}`), sql`, `)}) and o.payment_method = 'cod' and o.status in (${sql.join(RISK_STATUSES.map((s) => sql`${s}`), sql`, `)})
     ),
-    phones as materialized (select o.id, o.status, public.buyer_phone_key(o.buyer_phone) as phone_key from ${order} o where o.store_id = ${storeId}),
+    phones as materialized (select o.id, o.status, public.buyer_phone_key(o.buyer_phone) as phone_key from ${order} o where o.store_id = ${storeId} and not ${isReplaced()}),
     seen as (
       select p.id,
         count(*) filter (where o.status = 'returned') as returned,
@@ -492,8 +494,8 @@ export const allowedActions = (status: OrderStatus, hasPhysical = true): OrderAc
 export const shipInput = z.strictObject({ trackingNumber: z.string().trim().min(3, "Nomor resi minimal 3 karakter.").max(80) });
 export const reasonInput = z.strictObject({ reason: z.string().trim().min(5, "Alasan minimal 5 karakter.").max(500) });
 
-/** For a caller that did not look at the order. `skipHeld`: refuse one on hold. `unpaidOnly`: refuse one that no longer waits for its payment, or whose buyer sent a transfer proof nobody decided on yet. `proofUnseen`: the caller may not see proofs, so an unpaid order with one is refused. */
-type StepGuards = { skipHeld?: boolean; unpaidOnly?: boolean; proofUnseen?: boolean };
+/** For a caller that did not look at the order. `skipHeld`: refuse one on hold. `unpaidOnly`: refuse one that no longer waits for its payment, or whose buyer sent a transfer proof nobody decided on yet. `replaced`: another order takes its place in this transaction (T-222), so no cancellation is told. `proofUnseen`: the caller may not see proofs, so an unpaid order with one is refused. */
+type StepGuards = { skipHeld?: boolean; unpaidOnly?: boolean; proofUnseen?: boolean; replaced?: boolean };
 
 /**
  * Apply one seller action. `raw` carries the action's input (tracking number for
@@ -560,7 +562,7 @@ export async function applyTransition(tx: Executor, storeId: number, orderId: nu
     .where(and(eq(order.storeId, storeId), eq(order.id, orderId)));
 
   if (RESTOCKING.includes(action)) {
-    await restockOrder(tx, storeId, orderId, action === "reject" ? "Penolakan pesanan COD" : "Pembatalan pesanan", note, actorUserId);
+    await restockOrder(tx, storeId, orderId, opts.replaced ? "Pesanan diubah" : action === "reject" ? "Penolakan pesanan COD" : "Pembatalan pesanan", note, actorUserId);
     // T-112 (ADR-0016 decision 18): cancelling revokes any active digital grants on the order.
     await revokeOrderDigitalGrantsInTx(tx, storeId, orderId, actorUserId, note?.trim() || "Pesanan dibatalkan");
     await settleTerminalOrder(tx, storeId, orderId, "order_cancelled");
@@ -580,7 +582,7 @@ export async function applyTransition(tx: Executor, storeId: number, orderId: nu
     actorUserId,
     note: action === "pay" ? (note ?? "Pembayaran transfer dikonfirmasi manual oleh penjual") : action === "confirm" ? "Pesanan COD dikonfirmasi oleh penjual" : note,
   });
-  await enqueueOrderNotifications(tx, storeId, orderId, action); // T-36: no-op for actions without a notification
+  if (!opts.replaced) await enqueueOrderNotifications(tx, storeId, orderId, action); // T-36: no-op for actions without a notification
   return nextStatus;
 }
 

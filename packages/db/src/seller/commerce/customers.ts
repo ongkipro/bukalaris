@@ -8,6 +8,7 @@ import { inStore } from "../../platform/tenant.ts";
 import { order, orderFinancials, orderLine, orderRedaction, orderSellerRefund, refund, type OrderStatus } from "../../schema.ts";
 import { periodRange, startOfJakartaDay } from "./dashboard.ts";
 import { REDACTED } from "./privacy.ts";
+import { isReplaced, replacedBy } from "./order-replace.ts";
 
 // Store-scoped customer read service (T-166).
 //
@@ -113,6 +114,8 @@ export type CustomerCounts = {
 };
 
 export type CustomerOrderRow = {
+  /** The order that took its place (T-222); such an order counts nowhere in the figures. */
+  replacedBy: number | null;
   id: number;
   status: OrderStatus;
   paymentMethod: "cod" | "manual_transfer" | "bank_transfer";
@@ -218,6 +221,7 @@ function customersCte(storeId: number, now: Date, phoneKeyFilter?: string): SQL 
         o.payment_method,
         o.created_at,
         o.paid_at,
+        ${isReplaced()} as replaced,
         coalesce(f.payable_idr + f.buyer_fee_idr, o.total) as bill_idr,
         coalesce(sr.amount_idr, 0) + coalesce(pr.amount_idr, 0) as refunded_idr
       from ${order} o
@@ -262,24 +266,25 @@ function customersCte(storeId: number, now: Date, phoneKeyFilter?: string): SQL 
         max(buyer_phone) filter (where seq_desc = 1) as phone,
         max(buyer_email) filter (where seq_desc = 1) as email,
         max(destination_area_label) filter (where seq_desc = 1) as area,
-        count(*)::int as orders,
+        count(*) filter (where not replaced)::int as orders,
         count(*) filter (where status = 'completed')::int as completed,
         count(*) filter (where status = 'returned')::int as returned,
-        count(*) filter (where status = 'cancelled')::int as cancelled,
+        count(*) filter (where status = 'cancelled' and not replaced)::int as cancelled,
         coalesce(sum(case when paid_at is not null then bill_idr - refunded_idr else 0 end), 0)::bigint as paid_idr,
         coalesce(sum(bill_idr) filter (where paid_at is null and status not in ('cancelled', 'returned')), 0)::bigint as open_idr,
         min(created_at) as first_order_at,
         max(created_at) as last_order_at,
-        (count(*) = 1 and min(created_at) >= ${newSinceIso}::timestamptz) as is_new,
+        (count(*) filter (where not replaced) = 1 and min(created_at) >= ${newSinceIso}::timestamptz) as is_new,
         (count(*) filter (where status = 'completed') >= 2) as is_repeat,
         (
-          max(seq_asc) filter (where status = 'returned' or (payment_method = 'cod' and status = 'cancelled')) is not null
+          max(seq_asc) filter (where status = 'returned' or (payment_method = 'cod' and status = 'cancelled' and not replaced)) is not null
           and coalesce(max(seq_asc) filter (where status = 'completed'), 0)
-            < max(seq_asc) filter (where status = 'returned' or (payment_method = 'cod' and status = 'cancelled'))
+            < max(seq_asc) filter (where status = 'returned' or (payment_method = 'cod' and status = 'cancelled' and not replaced))
         ) as is_risky,
         (max(created_at) < ${dormantBeforeIso}::timestamptz) as is_dormant
       from ranked
       group by phone_key
+      having count(*) filter (where not replaced) > 0
     )`;
 }
 
@@ -498,6 +503,7 @@ export async function getCustomer(
           o.destination_area_label as area,
           o.created_at,
           o.paid_at,
+          ${replacedBy()} as replaced_by,
           l.titles
         from ${order} o
         left join ${orderFinancials} f
@@ -525,6 +531,7 @@ export async function getCustomer(
         area: string | null;
         created_at: Date | string;
         paid_at: Date | string | null;
+        replaced_by: string | number | null;
         titles: string[] | null;
       }[]>,
       exec.execute(sql`
@@ -553,6 +560,7 @@ export async function getCustomer(
       orders: orderRows.map((r) => ({
         id: Number(r.id),
         status: r.status,
+        replacedBy: r.replaced_by === null ? null : Number(r.replaced_by),
         paymentMethod: r.payment_method,
         totalIdr: Number(r.total_idr),
         billIdr: Number(r.bill_idr),

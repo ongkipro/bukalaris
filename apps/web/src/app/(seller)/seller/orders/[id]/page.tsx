@@ -22,8 +22,8 @@ import { sellerScope } from "@/lib/context";
 import { angka, rupiah, tanggal, tanggalIso } from "@/lib/format";
 import { coverThumb } from "@/lib/media-thumb";
 import { orderActionLabel, orderStatusLabel, paymentLabel } from "@/lib/status";
-import { BOOKABLE, bookingUncertain, buyerChats, can, cancellable, cancelPending, codBookingAllowed, codPayoutNotes, courierReports, coverImages, customerIdOfOrder, gatewayEnabled, sellerBankTransferOrder, sellerOrderDigitalGrants, displayableCategory, EXTEND_MAX_DAYS, getOrder, getShipment, listOrderNotes, orderIncome, orderMails, orderNeighbours, PARCEL_STATE_LABEL, parcelStateOf, PICKUP_VOLUME_LABEL, pickupText, providerStatusLabel, rebookClosed, recipientOpen, RETRYABLE, SELLER_REFUND_METHOD_LABEL, SELLER_REFUND_METHODS, SHIPMENT_STATUS_LABEL, shipmentStatusHistory, shipmentTimeline, shipQueueNeighbours, shipQueueStateOf, SLIP_STATUSES, TERMINAL, whiteLabel, wibDay, wibToday, type OrderStatus, type RiskReason, variantChoices } from "@bukalaris/db";
-import { BanIcon, CalendarPlusIcon, MessageCircleIcon, PauseIcon, PhoneIcon, PlusIcon, PrinterIcon, ReceiptIcon, RepeatIcon } from "lucide-react";
+import { BOOKABLE, bookingUncertain, buyerChats, can, cancellable, cancelPending, codBookingAllowed, codPayoutNotes, courierReports, coverImages, customerIdOfOrder, gatewayEnabled, sellerBankTransferOrder, sellerOrderDigitalGrants, displayableCategory, EXTEND_MAX_DAYS, getOrder, getShipment, listOrderNotes, orderIncome, orderMails, orderNeighbours, PARCEL_STATE_LABEL, parcelStateOf, PICKUP_VOLUME_LABEL, pickupText, providerStatusLabel, rebookClosed, recipientOpen, RETRYABLE, SELLER_REFUND_METHOD_LABEL, SELLER_REFUND_METHODS, SHIPMENT_STATUS_LABEL, shipmentStatusHistory, shipmentTimeline, shipQueueNeighbours, shipQueueStateOf, SLIP_STATUSES, TERMINAL, whiteLabel, wibDay, wibToday, type OrderStatus, type RiskReason, variantChoices, REPLACEABLE } from "@bukalaris/db";
+import { BanIcon, CalendarPlusIcon, MessageCircleIcon, PauseIcon, PencilIcon, PhoneIcon, PlusIcon, PrinterIcon, ReceiptIcon, RepeatIcon } from "lucide-react";
 import { cn } from "cn";
 import Link from "next/link";
 import { notFound } from "next/navigation";
@@ -47,6 +47,7 @@ import { PROOF_STATUS_LABEL } from "@/components/bank-transfer";
 const label = (s: string) => orderStatusLabel[s as OrderStatus] ?? s;
 const savedText: Record<string, string> = {
   chat: "Pesanan chat dicatat.",
+  diubah: "Perubahan disimpan sebagai pesanan ini. Pesanan lama ditutup dan stoknya disesuaikan. Kabari pembeli nomor barunya.",
   booking: "Booking diminta. Resi dan status terisi otomatis.",
   cancel: "Pembatalan diminta. Hasilnya terisi otomatis.",
   tracking: "Pembaruan status diminta. Hasilnya terisi otomatis.",
@@ -152,7 +153,7 @@ export default async function OrderPage({ params, searchParams }: PageProps<"/se
   });
   const quiet = (text: string) => <span className="text-muted-foreground">{text}</span>;
   const story: TimelineItem[] = [
-    { key: "made", at: o.createdAt, text: `${o.source === "chat" ? `Pesanan chat dicatat oleh ${entry?.actorName ?? "–"}` : "Pesanan dibuat oleh pembeli"} · ${paymentLabel[o.paymentMethod]}` },
+    { key: "made", at: o.createdAt, text: `${o.replacesOrderId ? `Pengganti pesanan #${o.replacesOrderId}, dicatat oleh ${entry?.actorName ?? "–"}` : o.source === "chat" ? `Pesanan chat dicatat oleh ${entry?.actorName ?? "–"}` : "Pesanan dibuat oleh pembeli"} · ${paymentLabel[o.paymentMethod]}` },
     ...moves.map((m) => ({
       key: `move-${m.id}`,
       at: m.createdAt,
@@ -332,6 +333,7 @@ export default async function OrderPage({ params, searchParams }: PageProps<"/se
         more={[
           o.hasPhysical && SLIP_STATUSES.includes(o.status) && { label: "Cetak slip", icon: <PrinterIcon />, href: `/seller/orders/print?ids=${o.id}` },
           o.status !== "cancelled" && o.status !== "returned" && { label: "Cetak nota", icon: <ReceiptIcon />, href: `/seller/orders/${o.id}/receipt` },
+          fulfil && !o.redacted && REPLACEABLE.includes(o.status) && !bank?.proofWaiting && { label: "Ubah pesanan", icon: <PencilIcon />, href: `/seller/orders/new?from=${o.id}&ganti=1` },
           fulfil && !o.redacted && { label: "Pesan lagi", icon: <RepeatIcon />, href: `/seller/orders/new?from=${o.id}` },
           fulfil && o.actions.includes("hold") && { label: orderActionLabel.hold, icon: <PauseIcon />, action: orderAction.bind(null, o.id, "hold"), confirm: { title: `Tahan pesanan #${o.id}?`, message: "Pesanan tidak dikirim dulu dan stoknya tetap disimpan. Bisa dikonfirmasi atau ditolak nanti.", label: orderActionLabel.hold, ask: { name: "reason", label: "Alasan penahanan", placeholder: "mis. Nomor HP belum bisa dihubungi" } } },
           fulfil && o.actions.includes("reject") && { label: orderActionLabel.reject, icon: <BanIcon />, danger: true, action: orderAction.bind(null, o.id, "reject"), confirm: { title: `Tolak pesanan COD #${o.id}?`, message: closing("ditolak"), label: orderActionLabel.reject, ask: { name: "reason", label: "Alasan penolakan", placeholder: "Tercatat di riwayat pesanan", choices: REJECT_REASONS } } },
@@ -347,6 +349,13 @@ export default async function OrderPage({ params, searchParams }: PageProps<"/se
         description={<time dateTime={o.createdAt.toISOString()}>{tanggal(o.createdAt)}</time>}
       />
       <Notice error={error} saved={saved} savedText={typeof saved === "string" ? savedText[saved] : undefined} />
+      {(o.replacedBy ?? o.replacesOrderId) && (
+        <p role="note" className="text-sm text-muted-foreground" data-testid="replace-link">
+          {o.replacedBy && <>Diganti oleh <Link href={orderHref(o.replacedBy, from.href)} className="font-medium text-foreground underline underline-offset-4">pesanan #{o.replacedBy}</Link>. Pesanan ini tidak dihitung sebagai pembatalan.</>}
+          {o.replacedBy && o.replacesOrderId && " "}
+          {o.replacesOrderId && <>Pengganti <Link href={orderHref(o.replacesOrderId, from.href)} className="font-medium text-foreground underline underline-offset-4">pesanan #{o.replacesOrderId}</Link>.</>}
+        </p>
+      )}
       {o.testOrder && (
         <p role="note" className="text-sm text-muted-foreground" data-testid="test-order-note">
           Pesanan uji: tidak ada uang sungguhan dan tidak dihitung di penjualan.

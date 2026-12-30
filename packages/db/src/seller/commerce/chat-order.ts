@@ -1,12 +1,14 @@
 import { createHash } from "node:crypto";
-import { and, asc, desc, eq, inArray } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, sql } from "drizzle-orm";
 import { z } from "zod";
 import type { Providers } from "../../payments/providers.ts";
 import { DomainError, requireCap, requireRead, storefrontScope, type SellerScope } from "../../platform/scoped.ts";
 import { inStore } from "../../platform/tenant.ts";
-import { cart, cartLine, checkoutSession, order, orderLine, orderRedaction, product, variant } from "../../schema.ts";
+import { affiliateCommission, cart, cartLine, checkoutSession, discount, discountRedemption, order, orderFinancials, orderLine, orderRedaction, ORDER_STATUS_LABEL, paymentProof, product, variant } from "../../schema.ts";
 import { defaultProviders } from "../../shipping/shipping.ts";
 import { CART_MAX_LINES, checkoutInput, lineColumns, placeOrder, previewBasket, type CheckoutTotal } from "./checkout.ts";
+import { REPLACEABLE, replacedBy } from "./order-replace.ts";
+import { BILL_IDR, hasBill } from "./search.ts";
 import { REDACTED } from "./privacy.ts";
 import { pricedLine } from "./quantity-price.ts";
 import { productMatching } from "./search.ts";
@@ -42,10 +44,14 @@ const sellable = (scope: SellerScope) => and(eq(variant.storeId, scope.storeId),
 
 const CHOICE_PRODUCTS = 10;
 const CHOICE_VARIANTS = 100; // the most one product may have (D-98), so the first product is always whole
+/** T-222: per variant the pieces the order to replace holds. They are free the moment it is replaced, so the form counts them as stock. */
+export type HeldStock = ReadonlyMap<number, number>;
+const withHeld = <T extends { variantId: number; stock: number }>(rows: T[], held?: HeldStock): T[] => (held?.size ? rows.map((r) => ({ ...r, stock: r.stock + (held.get(r.variantId) ?? 0) })) : rows);
+
 /** The newest products on sale that match the search, each with every visible variant; without a search simply the newest. A product that no longer fits whole is left out. */
-export async function chatOrderChoices(scope: SellerScope, q: string) {
+export async function chatOrderChoices(scope: SellerScope, q: string, held?: HeldStock) {
   requireRead(scope, "orders.fulfill");
-  const rows = await inStore(scope, ({ exec }) => {
+  const rows = withHeld(await inStore(scope, ({ exec }) => {
     const found = exec.select({ id: product.id }).from(product).where(and(eq(product.storeId, scope.storeId), eq(product.status, "active"), productMatching(q))).orderBy(desc(product.id)).limit(CHOICE_PRODUCTS);
     return exec
       .select({ ...lineColumns, stock: variant.stock })
@@ -54,12 +60,12 @@ export async function chatOrderChoices(scope: SellerScope, q: string) {
       .where(and(sellable(scope), inArray(product.id, found)))
       .orderBy(desc(product.id), asc(variant.id))
       .limit(CHOICE_VARIANTS + 1);
-  });
+  }), held);
   return rows.length > CHOICE_VARIANTS ? rows.filter((r) => r.productId !== rows.at(-1)!.productId) : rows;
 }
 
 /** The chosen items with their present price, in the line order of the checkout. A variant that is not on sale in this store is left out. */
-export async function chatOrderDraft(scope: SellerScope, items: ChatOrderItems) {
+export async function chatOrderDraft(scope: SellerScope, items: ChatOrderItems, held?: HeldStock) {
   requireRead(scope, "orders.fulfill");
   const quantity = new Map(items.map((i) => [i.variantId, i.quantity]));
   const found = quantity.size === 0 ? [] : await inStore(scope, ({ exec }) =>
@@ -70,7 +76,7 @@ export async function chatOrderDraft(scope: SellerScope, items: ChatOrderItems) 
       .where(and(sellable(scope), inArray(variant.id, [...quantity.keys()])))
       .orderBy(asc(variant.id)),
   );
-  const lines = found.map((l) => pricedLine({ ...l, quantity: quantity.get(l.variantId)! }));
+  const lines = withHeld(found, held).map((l) => pricedLine({ ...l, quantity: quantity.get(l.variantId)! }));
   return {
     lines,
     subtotal: lines.reduce((sum, l) => sum + l.price * l.quantity, 0),
@@ -81,9 +87,9 @@ export async function chatOrderDraft(scope: SellerScope, items: ChatOrderItems) 
 
 /**
  * What an earlier order of this store gives to a new one: its items that are still on sale and in stock, and its recipient unless that was erased.
- * Prices and stock are read again by the draft. `missing`: the items left out. Null for an unknown or another store's order.
+ * Prices and stock are read again by the draft. `missing`: the items left out. `held`: what this order holds itself, when it is to be replaced. Null for an unknown or another store's order.
  */
-export async function chatOrderFrom(scope: SellerScope, orderId: number) {
+export async function chatOrderFrom(scope: SellerScope, orderId: number, held?: HeldStock) {
   requireRead(scope, "orders.fulfill");
   return inStore(scope, async ({ exec, storeId }) => {
     const [o] = await exec
@@ -103,8 +109,46 @@ export async function chatOrderFrom(scope: SellerScope, orderId: number) {
     return {
       recipient: erased ? null : recipient,
       area: !erased && areaId && areaLabel ? { id: areaId, label: areaLabel } : null,
-      ...stillSold(lines),
+      ...stillSold(withHeld(lines, held)),
     };
+  });
+}
+
+export type OrderToReplace = {
+  /** Why it cannot be changed (any more), for the member; null while it can. */
+  closed: string | null;
+  replacedBy: number | null;
+  held: HeldStock;
+  /** The buyer's bill without the unique code of a transfer: what the new total is compared with. */
+  billIdr: number;
+  paymentMethod: "cod" | "manual_transfer" | "bank_transfer";
+  courierCode: string | null;
+  /** Its use is not given back (D-84), and a new order never takes it along by itself. */
+  voucherCode: string | null;
+  /** An affiliate brought this order; a new one carries none (D-101), so the commission ends with it. */
+  affiliate: boolean;
+};
+/** T-222: the order the form is about to replace. Only for reading: `placeOrder` looks again under a lock. Null for an unknown or another store's order. */
+export async function orderToReplace(scope: SellerScope, orderId: number): Promise<OrderToReplace | null> {
+  requireRead(scope, "orders.fulfill");
+  return inStore(scope, async ({ exec, storeId }) => {
+    const [o] = await exec
+      .select({
+        status: order.status, paymentMethod: order.paymentMethod, courierCode: order.courierCode, billIdr: BILL_IDR, replacedBy: replacedBy('"order"'), voucherCode: discount.code,
+        proof: sql<boolean>`exists (select 1 from ${paymentProof} where ${paymentProof.storeId} = ${order.storeId} and ${paymentProof.orderId} = ${order.id} and ${paymentProof.status} = 'sent')`,
+        affiliate: sql<boolean>`exists (select 1 from ${affiliateCommission} where ${affiliateCommission.storeId} = ${order.storeId} and ${affiliateCommission.orderId} = ${order.id} and ${affiliateCommission.status} <> 'void')`,
+      })
+      .from(order)
+      .leftJoin(orderFinancials, hasBill)
+      .leftJoin(discountRedemption, and(eq(discountRedemption.storeId, order.storeId), eq(discountRedemption.orderId, order.id)))
+      .leftJoin(discount, and(eq(discount.storeId, discountRedemption.storeId), eq(discount.id, discountRedemption.discountId)))
+      .where(and(eq(order.storeId, storeId), eq(order.id, orderId)));
+    if (!o) return null;
+    const { status, proof, ...rest } = o;
+    const open = REPLACEABLE.includes(status);
+    const closed = rest.replacedBy ? `Pesanan #${orderId} sudah diganti pesanan #${rest.replacedBy}.` : !open ? `Pesanan #${orderId} tidak bisa diubah lagi karena statusnya "${ORDER_STATUS_LABEL[status]}".` : proof ? "Pembeli sudah kirim bukti transfer. Buka pesanannya dan cek dulu." : null;
+    const lines = closed ? [] : await exec.select({ id: orderLine.variantId, quantity: orderLine.quantity }).from(orderLine).where(and(eq(orderLine.storeId, storeId), eq(orderLine.orderId, orderId), eq(orderLine.trackStock, true)));
+    return { ...rest, closed, held: new Map(lines.map((l) => [l.id, l.quantity])) };
   });
 }
 
@@ -177,9 +221,10 @@ export async function previewChatOrder(scope: SellerScope, raw: unknown, provide
 /**
  * Enter an order taken by chat. The cart's id is derived from the store, the member, the form's key and the items: a double submit meets the same cart and
  * gets the same order, and other items under a used key are refused as a conflict. No affiliate, click or ad context goes with it.
+ * `from.replaces` (T-222, "Ubah pesanan"): the order it takes the place of, ended in the same transaction; without it nothing changes.
  * `from.cartSession` (T-204): the abandoned checkout it comes from; that cart then counts as recovered. `from.shownTotal`: see `EnteredBy`.
  */
-export async function placeChatOrder(scope: SellerScope, raw: unknown, providers: Providers = defaultProviders(), ctx: { clientIp?: string | undefined } = {}, from: { cartSession?: number | undefined; shownTotal?: number | undefined } = {}): Promise<{ orderId: number; replayed: boolean }> {
+export async function placeChatOrder(scope: SellerScope, raw: unknown, providers: Providers = defaultProviders(), ctx: { clientIp?: string | undefined } = {}, from: { cartSession?: number | undefined; shownTotal?: number | undefined; replaces?: number | undefined } = {}): Promise<{ orderId: number; replayed: boolean }> {
   requireCap(scope, "orders.fulfill");
   const { items, ...input } = chatOrderInput.parse(raw);
   items.sort((a, b) => a.variantId - b.variantId);
@@ -205,7 +250,7 @@ export async function placeChatOrder(scope: SellerScope, raw: unknown, providers
     await tx.insert(cartLine).values(items.map((i) => ({ ...i, cartId, storeId: scope.storeId })));
   });
   try {
-    return await placeOrder(scope.exec, cartId, input, providers, ctx, { userId: scope.userId, fromCart, shownTotal: from.shownTotal });
+    return await placeOrder(scope.exec, cartId, input, providers, ctx, { userId: scope.userId, fromCart, shownTotal: from.shownTotal, replaces: from.replaces });
   } catch (err) {
     throw chatOrderRefusal(err);
   }

@@ -10,7 +10,7 @@ import { angka, rupiah } from "@/lib/format";
 import { coverThumb } from "@/lib/media-thumb";
 import { clientIp } from "@/lib/storefront";
 import { inlineLinkClass } from "@/lib/ui";
-import { AREA_SEARCH_CAP, type Area, bankTransferOffer, can, CART_MAX_LINES, chatOrderChoices, chatOrderDraft, chatOrderFrom, chatOrderFromCart, chatOrderRefusal, checkoutShippingOptions, checkoutTotals, coverImages, db, DomainError, formatShippingQuote, storefrontScope, type SellerScope, type StorefrontScope } from "@bukalaris/db";
+import { AREA_SEARCH_CAP, type Area, bankTransferOffer, can, CART_MAX_LINES, chatOrderChoices, chatOrderDraft, chatOrderFrom, chatOrderFromCart, chatOrderRefusal, checkoutShippingOptions, checkoutTotals, coverImages, db, DomainError, formatShippingQuote, orderToReplace, storefrontScope, type SellerScope, type StorefrontScope } from "@bukalaris/db";
 import { MinusIcon, PlusIcon } from "lucide-react";
 import Link from "next/link";
 import { randomUUID } from "node:crypto";
@@ -47,7 +47,19 @@ export default async function ChatOrderPage({ searchParams }: PageProps<"/seller
     );
   const sp = await searchParams;
   const [first, sourceId] = [str(sp.from) !== "" || str(sp.cart) !== "", parseId(str(sp.from) || str(sp.untuk))];
-  const cartAsked = str(sp.cart) || str(sp.keranjang);
+  // T-222 "Ubah pesanan": the same form, whose order takes the place of the open one it starts from.
+  const change = str(sp.ganti) === "1";
+  const old = change && Number.isSafeInteger(sourceId) ? await orderToReplace(scope, sourceId) : null;
+  const title = change && old ? `Ubah pesanan #${sourceId}` : "Catat pesanan chat";
+  if (change && (!old || old.closed))
+    return (
+      <section className="grid max-w-3xl gap-6">
+        <PageHeader back={old ? { href: `/seller/orders/${sourceId}`, label: `Pesanan #${sourceId}` } : back} title={old ? title : "Ubah pesanan"} />
+        <p role="alert" className="text-sm">{old ? old.closed : "Pesanan ini tidak ditemukan."}</p>
+        <Link href={old ? `/seller/orders/${old.replacedBy ?? sourceId}` : "/seller/orders"} className={buttonVariants({ variant: "outline", className: "w-fit max-sm:h-11" })}>{old ? `Buka pesanan #${old.replacedBy ?? sourceId}` : "Buka Pesanan"}</Link>
+      </section>
+    );
+  const cartAsked = change ? "" : str(sp.cart) || str(sp.keranjang);
   const cartId = parseId(cartAsked);
   const fromCart = Number.isSafeInteger(cartId) && can(scope, "carts.read") ? await chatOrderFromCart(scope, cartId) : null;
   if (cartAsked && !fromCart)
@@ -58,13 +70,13 @@ export default async function ChatOrderPage({ searchParams }: PageProps<"/seller
         <Link href={PATH} className={buttonVariants({ variant: "outline", className: "w-fit max-sm:h-11" })}>Catat pesanan baru</Link>
       </section>
     );
-  const source = fromCart ?? (Number.isSafeInteger(sourceId) ? await chatOrderFrom(scope, sourceId) : null);
+  const source = fromCart ?? (Number.isSafeInteger(sourceId) ? await chatOrderFrom(scope, sourceId, old?.held) : null);
   const again = first ? source : null;
   const cari = str(sp.cari);
   // The area is searched again by its first name, as a member would; when the courier no longer gives it, the results stand there to choose from.
   const [q, areaId] = again?.area ? [str(again.area.label.split(",")[0]), again.area.id] : [str(sp.q), str(sp.area)];
   const asked = (again?.items ?? itemsOf(sp)).slice(0, CART_MAX_LINES);
-  const [draft, choices, store] = await Promise.all([chatOrderDraft(scope, asked), chatOrderChoices(scope, cari), storefrontScope(db(), scope.storeSlug)]);
+  const [draft, choices, store] = await Promise.all([chatOrderDraft(scope, asked, old?.held), chatOrderChoices(scope, cari, old?.held), storefrontScope(db(), scope.storeSlug)]);
   const { lines } = draft;
   const covers = await coverImages(scope, [...lines, ...choices].map((l) => l.productId));
 
@@ -72,12 +84,20 @@ export default async function ChatOrderPage({ searchParams }: PageProps<"/seller
   const pieces = lines.reduce((n, l) => n + l.quantity, 0);
 
   const quantities = Object.fromEntries(lines.map((l) => [`i${l.variantId}`, String(l.quantity)]));
-  const view = (over: Record<string, string | undefined> = {}) => Object.fromEntries(Object.entries({ ...quantities, cari, q, area: areaId, ...(fromCart ? { keranjang: String(cartId) } : { untuk: source ? String(sourceId) : undefined }), ...over }).filter((e): e is [string, string] => !!e[1]));
+  const view = (over: Record<string, string | undefined> = {}) => Object.fromEntries(Object.entries({ ...quantities, cari, q, area: areaId, ...(fromCart ? { keranjang: String(cartId) } : { untuk: source ? String(sourceId) : undefined, ganti: old ? "1" : undefined }), ...over }).filter((e): e is [string, string] => !!e[1]));
   const href = (over: Record<string, string | undefined>) => `${PATH}?${new URLSearchParams(view(over))}`;
 
   return (
     <section className="grid min-w-0 max-w-3xl grid-cols-[minmax(0,1fr)] gap-6">
-      <PageHeader back={back} title="Catat pesanan chat" />
+      <PageHeader back={old ? { href: `/seller/orders/${sourceId}`, label: `Pesanan #${sourceId}` } : back} title={title} />
+      {old && (
+        <div role="note" className="grid gap-1.5 text-sm text-muted-foreground" data-testid="replace-note">
+          <p>Setelah disimpan, pesanan #{sourceId} ditutup dan diganti pesanan baru dengan nomor baru. Harga dan ongkir dihitung ulang.</p>
+          {old.paymentMethod !== "cod" && <p>Pastikan pembeli belum mentransfer untuk pesanan #{sourceId}. Jumlah dan batas waktunya ikut berganti.</p>}
+          {old.affiliate && <p>Pesanan #{sourceId} datang dari affiliate. Komisinya batal dan tidak pindah ke pesanan baru.</p>}
+          {old.voucherCode && <p className="[overflow-wrap:anywhere]">Pesanan #{sourceId} memakai voucher {old.voucherCode}. Pemakaiannya tidak kembali. Isi lagi kodenya kalau masih bisa dipakai.</p>}
+        </div>
+      )}
       <ConsoleSection id="barang" title="Barang" className="flex flex-col">
         {fromCart && !fromCart.recipient && <p role="note" className="text-sm text-muted-foreground">Data pembeli keranjang ini sudah dihapus. Isi lagi dari chat.</p>}
         {!!again?.missing.length && <p role="alert" className="text-sm text-destructive [overflow-wrap:anywhere]">Habis atau tidak dijual lagi, jadi tidak ikut: {again.missing.join(", ")}.</p>}
@@ -159,14 +179,14 @@ export default async function ChatOrderPage({ searchParams }: PageProps<"/seller
           </p>
         )}
       </ConsoleSection>
-      {lines.length > 0 && store && <Rest recipient={source?.recipient} cartSession={fromCart ? cartId : undefined} scope={scope} store={store} draft={draft} q={q} areaId={areaId} keep={view({ q: undefined, area: undefined })} href={href} />}
+      {lines.length > 0 && store && <Rest recipient={source?.recipient} cartSession={fromCart ? cartId : undefined} replaces={old ? { id: sourceId, billIdr: old.billIdr } : undefined} chosen={old ? { courier: old.courierCode ?? "", paymentMethod: old.paymentMethod } : undefined} scope={scope} store={store} draft={draft} q={q} areaId={areaId} keep={view({ q: undefined, area: undefined })} href={href} />}
     </section>
   );
 }
 
 type Recipient = NonNullable<Awaited<ReturnType<typeof chatOrderFrom>>>["recipient"] | undefined;
 /** Where it goes, then who ordered it and how it is sent and paid. */
-async function Rest({ recipient, cartSession, scope, store, draft, q, areaId, keep, href }: { recipient: Recipient; cartSession: number | undefined; scope: SellerScope; store: StorefrontScope; draft: Awaited<ReturnType<typeof chatOrderDraft>>; q: string; areaId: string; keep: Record<string, string>; href: (over: Record<string, string | undefined>) => string }) {
+async function Rest({ recipient, cartSession, replaces, chosen, scope, store, draft, q, areaId, keep, href }: { recipient: Recipient; cartSession: number | undefined; replaces: Parameters<typeof ChatOrderForm>[0]["replaces"]; /** How the order to change is sent and paid. */ chosen: { courier: string; paymentMethod: string } | undefined; scope: SellerScope; store: StorefrontScope; draft: Awaited<ReturnType<typeof chatOrderDraft>>; q: string; areaId: string; keep: Record<string, string>; href: (over: Record<string, string | undefined>) => string }) {
   const { lines, hasPhysical, hasDigital } = draft;
   const ctx = { clientIp: await clientIp() };
   let areas: Area[] = [];
@@ -179,7 +199,7 @@ async function Rest({ recipient, cartSession, scope, store, draft, q, areaId, ke
     }
   // As on the checkout: the area must be one of the present results, so its label is the courier's and not the address's.
   const area = areas.find((a) => a.id === areaId) ?? null;
-  let order: Omit<Parameters<typeof ChatOrderForm>[0], "idempotencyKey" | "items" | "area" | "emailRequired" | "recipient" | "cartSession"> | undefined;
+  let order: Omit<Parameters<typeof ChatOrderForm>[0], "idempotencyKey" | "items" | "area" | "emailRequired" | "recipient" | "cartSession" | "replaces"> | undefined;
   let refusal: string | undefined;
   let noPayment = false;
   if (!hasPhysical || area)
@@ -228,7 +248,7 @@ async function Rest({ recipient, cartSession, scope, store, draft, q, areaId, ke
           Belum ada cara bayar untuk pesanan ini. Tambahkan rekening bank toko di {can(scope, "integrations.manage") ? <Link href="/seller/payments#rekening" className={inlineLinkClass}>Akun &amp; rekening</Link> : "Akun & rekening"}.
         </p>
       )}
-      {order && <ChatOrderForm {...order} idempotencyKey={randomUUID()} items={lines.map((l) => ({ variantId: l.variantId, quantity: l.quantity, title: `${l.productTitle} · ${l.variantTitle}` }))} area={area && { id: area.id, label: area.label }} emailRequired={hasDigital} cartSession={cartSession} recipient={recipient ? { ...recipient, buyerEmail: recipient.buyerEmail ?? "", shippingAddress: recipient.shippingAddress ?? "" } : undefined} />}
+      {order && <ChatOrderForm {...order} idempotencyKey={randomUUID()} items={lines.map((l) => ({ variantId: l.variantId, quantity: l.quantity, title: `${l.productTitle} · ${l.variantTitle}` }))} area={area && { id: area.id, label: area.label }} emailRequired={hasDigital} cartSession={cartSession} replaces={replaces} recipient={recipient ? { ...chosen, ...recipient, buyerEmail: recipient.buyerEmail ?? "", shippingAddress: recipient.shippingAddress ?? "" } : undefined} />}
     </>
   );
 }

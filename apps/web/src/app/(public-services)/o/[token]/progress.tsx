@@ -20,12 +20,12 @@ function statusNote(status: OrderStatus, hasPhysical: boolean, tracked: boolean,
 }
 
 /** The buyer's view of where the order stands, from its status, its payment method and what the courier reports. An order that ended early gets a sentence instead. */
-export function OrderProgress({ status, paymentMethod, hasPhysical, refundShown, paymentExpired, paidAfterClose, tracked, trouble }: { status: OrderStatus; paymentMethod: string; hasPhysical: boolean; refundShown: boolean; paymentExpired: boolean; paidAfterClose: boolean; /** The journey of the parcel stands on the page. */ tracked: boolean; trouble: ReturnType<typeof parcelTrouble> }) {
+export function OrderProgress({ status, replacedBy, paymentMethod, hasPhysical, refundShown, paymentExpired, paidAfterClose, tracked, trouble }: { status: OrderStatus; replacedBy: number | null; paymentMethod: string; hasPhysical: boolean; refundShown: boolean; paymentExpired: boolean; paidAfterClose: boolean; /** The journey of the parcel stands on the page. */ tracked: boolean; trouble: ReturnType<typeof parcelTrouble> }) {
   const cod = paymentMethod === "cod";
   if (status === "cancelled")
     return (
       <p className="text-muted-foreground" data-testid="cancel-reason">
-        {paymentExpired ? "Pesanan ini dibatalkan otomatis karena pembayaran belum diterima sampai batas waktu." : "Pesanan ini dibatalkan dan tidak akan diproses."}
+        {replacedBy ? `Penjual mengubah pesanan ini menjadi pesanan #${replacedBy}. Yang berlaku sekarang pesanan #${replacedBy}; tautannya ada di email atau bisa kamu minta ke penjual.` : paymentExpired ? "Pesanan ini dibatalkan otomatis karena pembayaran belum diterima sampai batas waktu." : "Pesanan ini dibatalkan dan tidak akan diproses."}
         {!cod && !refundShown && (paidAfterClose ? " Pembayaranmu tercatat setelah pesanan dibatalkan. Penjual perlu mengembalikan danamu; hubungi penjual untuk refund." : " Hubungi penjual bila kamu sudah membayar.")}
       </p>
     );

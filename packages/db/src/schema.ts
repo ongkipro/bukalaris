@@ -17,6 +17,7 @@ import {
   text,
   timestamp,
   unique,
+  uniqueIndex,
   uuid,
 } from "drizzle-orm/pg-core";
 import { storeShippingAccount } from "./shipping/schema-accounts.ts";
@@ -418,6 +419,8 @@ export const order = pgTable(
     source: text("source"),
     /** T-204 S-09: copied from the cart at submit, for "results per landing page"; null = none, or older than T-204. Never used for money or commission. */
     landingPageId: bigint("landing_page_id", { mode: "number" }),
+    /** T-222: "Ubah pesanan": the order this one took the place of, ended in the same transaction. Set once at submit; the database accepts only a cancelled, unpaid order of this store. */
+    replacesOrderId: bigint("replaces_order_id", { mode: "number" }),
     courierCode: text("courier_code"),
     courier: text("courier"),
     originAreaId: text("origin_area_id"),
@@ -441,6 +444,10 @@ export const order = pgTable(
     index("order_store_status_idx").on(t.storeId, t.status, t.id),
     unique("order_idempotency_uq").on(t.storeId, t.idempotencyKey),
     foreignKey({ name: "order_landing_page_fk", columns: [t.storeId, t.landingPageId], foreignColumns: [landingPage.storeId, landingPage.id] }),
+    foreignKey({ name: "order_replaces_fk", columns: [t.storeId, t.replacesOrderId], foreignColumns: [t.storeId, t.id] }),
+    // One order is replaced at most once, whatever two tabs do.
+    uniqueIndex("order_replaces_uq").on(t.storeId, t.replacesOrderId).where(sql`${t.replacesOrderId} is not null`),
+    check("order_replaces_chk", sql`${t.replacesOrderId} <> ${t.id}`),
     foreignKey({ name: "order_shipping_account_fk", columns: [t.storeId, t.shippingAccountId, t.shippingAccountKind], foreignColumns: [storeShippingAccount.storeId, storeShippingAccount.id, storeShippingAccount.kind] }),
     check("order_kind_chk", sql`${t.hasPhysical} or ${t.hasDigital}`),
     check(

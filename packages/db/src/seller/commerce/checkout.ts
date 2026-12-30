@@ -26,7 +26,7 @@ import { CLICK_COOKIE_MAX_IDS } from "../../affiliate/settings.ts";
 import { recordOrderSignals, type RequestSignalContext } from "../../storefront/signals.ts";
 import { pauseColumns, storeClosed } from "../../storefront/pause.ts";
 import { trafficSource } from "../../storefront/traffic.ts";
-import { cart, cartLine, checkoutSession, order, orderLine, orderStatusHistory, product, rateLimit, store, storePickupArea, variant } from "../../schema.ts";
+import { cart, cartLine, checkoutSession, order, ORDER_STATUS_LABEL, orderLine, orderStatusHistory, product, rateLimit, store, storePickupArea, variant } from "../../schema.ts";
 import { clientNetwork } from "../../platform/client-ip.ts";
 import { resolveCartStore } from "../../platform/resolvers.ts";
 import { hit, type CounterFailure, type LimitRule } from "../../platform/rate-limit.ts";
@@ -36,6 +36,8 @@ import { chosenShippingFee, searchSellerAreas, sellerAccount, SHIPPING_QUOTE_RE 
 import { codFits } from "../../shipping/courier-rules.ts";
 import { withStore } from "../../platform/tenant.ts";
 import { assertBankTransferOffered, bankTransferState, freezeBankTransfer, settleZeroBill } from "../../payments/bank-transfer.ts";
+import { REPLACEABLE, replacedBy } from "./order-replace.ts";
+import { applyTransition } from "./orders.ts";
 import { pricedLine } from "./quantity-price.ts";
 
 // Hosted checkout (SF-07/SF-08). The client sends only contact, destination area,
@@ -387,9 +389,27 @@ export function checkoutShippingOptions(scope: StorefrontScope, destinationAreaI
 /**
  * An order a store member enters for a buyer (`placeChatOrder`, C49): source `chat`, and its history names the member. `fromCart` (T-204): the abandoned
  * cart it is made from. The order takes that cart's place (`order.cart_id` is unique), so whoever comes second, buyer or member, is refused.
- * `shownTotal`: the total the member read; an order that would cost something else is not made.
+ * `shownTotal`: the total the member read; an order that would cost something else is not made. `replaces` (T-222): the order this one takes the place of.
  */
-export type EnteredBy = { userId: string; fromCart?: string | undefined; shownTotal?: number | undefined };
+export type EnteredBy = { userId: string; fromCart?: string | undefined; shownTotal?: number | undefined; replaces?: number | undefined };
+
+/** T-222: the order to replace, locked and still open. Whoever comes second (another tab, a confirmation, the expiry) finds it closed. */
+async function lockReplaced(tx: Executor, storeId: number, orderId: number) {
+  const [o] = await tx.select({ id: order.id, status: order.status, cod: sql<boolean>`${order.paymentMethod} = 'cod'` }).from(order).where(and(eq(order.storeId, storeId), eq(order.id, orderId))).for("update");
+  if (!o) throw new DomainError("not_found", "Pesanan tidak ditemukan.");
+  if (REPLACEABLE.includes(o.status)) return o;
+  const [r] = await tx.select({ by: replacedBy('"order"') }).from(order).where(and(eq(order.storeId, storeId), eq(order.id, orderId)));
+  throw new DomainError("order_closed", r?.by ? `Pesanan #${orderId} sudah diganti pesanan #${r.by}.` : `Pesanan #${orderId} tidak bisa diubah lagi karena statusnya "${ORDER_STATUS_LABEL[o.status]}".`);
+}
+/**
+ * T-222: ends the replaced order through the usual transition: its stock returns, its commission is void, its voucher or flash use stays used (D-84). The variants of
+ * both orders are locked first in the one order every writer of stock uses, because the new order takes its stock right after.
+ */
+async function endReplaced(tx: Executor, storeId: number, old: Awaited<ReturnType<typeof lockReplaced>>, variantIds: number[], userId: string) {
+  const held = await tx.select({ id: orderLine.variantId }).from(orderLine).where(and(eq(orderLine.storeId, storeId), eq(orderLine.orderId, old.id)));
+  await tx.select({ id: variant.id }).from(variant).where(and(eq(variant.storeId, storeId), inArray(variant.id, [...variantIds, ...held.map((h) => h.id)]))).orderBy(asc(variant.id)).for("update");
+  await applyTransition(tx, storeId, old.id, old.cod ? "reject" : "cancel", "Diubah menjadi pesanan baru", userId, { unpaidOnly: !old.cod, replaced: true });
+}
 export async function placeOrder(
   exec: Executor,
   cartId: string | undefined,
@@ -402,7 +422,7 @@ export async function placeOrder(
   const storeId = await cartStore(exec, cartId);
   if (!cartId || !storeId) throw new DomainError("no_cart", "Keranjang tidak ditemukan.");
   const { idempotencyKey, ...fields } = input;
-  const requestHash = createHash("sha256").update(JSON.stringify({ cartId, ...fields })).digest("hex");
+  const requestHash = createHash("sha256").update(JSON.stringify({ cartId, ...fields, ...(enteredBy?.replaces !== undefined && { replaces: enteredBy.replaces }) })).digest("hex");
 
   // Runs inside the store context (`tx`): the idempotency key is unique per store.
   const existing = async (tx: Executor) => {
@@ -487,6 +507,8 @@ export async function placeOrder(
         if (session?.status !== "abandoned") throw new DomainError("cart_checked_out", "Keranjang ini sudah di-checkout.");
       }
 
+      const old = enteredBy?.replaces === undefined ? undefined : await lockReplaced(tx, storeId, enteredBy.replaces);
+
       const lines = await cartLines(tx, storeId, cartId, true);
       const cartChanged =
         lines.length !== preview.length ||
@@ -504,6 +526,7 @@ export async function placeOrder(
       const subtotal = sumOf(lines);
       const promotion = await checkoutPromotions(tx, storeId, lines, fee, input.voucherCode, input.buyerPhone, true);
       const finance = promotion.finance;
+      if (old && enteredBy) await endReplaced(tx, storeId, old, lines.map((l) => l.variantId), enteredBy.userId);
       const [o] = await tx
         .insert(order)
         .values({
@@ -520,6 +543,7 @@ export async function placeOrder(
           hasPhysical,
           hasDigital,
           shippingAddress: hasPhysical ? input.shippingAddress! : null,
+          replacesOrderId: old?.id ?? null,
           courierCode: hasPhysical ? option!.courier : null,
           shippingAccountId: hasPhysical ? quote!.shippingAccountId : null,
           shippingAccountKind: hasPhysical ? quote!.shippingAccountKind : null,
@@ -547,7 +571,7 @@ export async function placeOrder(
       if (!o) throw new Replay();
       if (enteredBy) {
         const status = input.paymentMethod === "cod" ? "awaiting_confirmation" : "awaiting_payment";
-        await tx.insert(orderStatusHistory).values({ storeId, orderId: o.id, fromStatus: status, toStatus: status, actorUserId: enteredBy.userId, note: "Pesanan dari chat" });
+        await tx.insert(orderStatusHistory).values({ storeId, orderId: o.id, fromStatus: status, toStatus: status, actorUserId: enteredBy.userId, note: old ? `Pengganti pesanan #${old.id}` : "Pesanan dari chat" });
       }
 
       for (const l of lines) {
@@ -631,7 +655,7 @@ export async function placeOrder(
     });
   } catch (err) {
     // The first of two equal requests may also have committed just before a pause, a suspension or its own end of the cart refused the second.
-    const raced = err instanceof Replay || (err instanceof DomainError && ["cart_changed", "cart_checked_out", "store_closed", "store_unavailable"].includes(err.code));
+    const raced = err instanceof Replay || (err instanceof DomainError && ["cart_changed", "cart_checked_out", "order_closed", "store_closed", "store_unavailable"].includes(err.code));
     // Wave 4 review: a concurrent duplicate of the SAME request (one idempotency key, a double click) waits on the first one's voucher or flash counter
     // and then finds it spent. That loser must get the existing order back, not a refusal; a real second buyer has no order of this cart/key and still gets the refusal.
     // T-107 review minor 7: a store that switched to its own accounts while this order was being placed: the boundary guard refused the row.
@@ -698,6 +722,7 @@ export async function getBuyerOrder(exec: Executor, orderId: number, cartId: str
         goodsDiscount: order.goodsDiscount,
         shippingDiscount: order.shippingDiscount,
         total: order.total,
+        replacedBy: replacedBy('"order"'),
       })
       .from(order)
       .innerJoin(store, eq(store.id, order.storeId))

@@ -36,7 +36,7 @@ export default async function CustomerDetailPage({ params, searchParams }: PageP
 
   const { customer, orders, areas } = detail;
   const chat = waUrl(customer.phone);
-  const lost = customer.segments.includes("risky") ? orders.find((o) => o.status === "returned" || (o.paymentMethod === "cod" && o.status === "cancelled")) : undefined;
+  const lost = customer.segments.includes("risky") ? orders.find((o) => o.status === "returned" || (o.paymentMethod === "cod" && o.status === "cancelled" && !o.replacedBy)) : undefined;
 
   return (
     <section className="grid min-w-0 gap-6">
@@ -130,7 +130,10 @@ export default async function CustomerDetailPage({ params, searchParams }: PageP
                       <time dateTime={o.createdAt.toISOString()} className="text-xs text-muted-foreground">{tanggalSaja(o.createdAt)}</time>
                     </div>
                   </TableCell>
-                  <TableCell place="state"><OrderStatusBadge status={o.status} /></TableCell>
+                  <TableCell place="state">
+                    <OrderStatusBadge status={o.status} />
+                    {o.replacedBy && <span className="block text-xs text-muted-foreground">Diganti #{o.replacedBy}</span>}
+                  </TableCell>
                   <TableCell numeric place="amount">
                     <span className="block font-medium">{rupiah(o.billIdr)}</span>
                     <span className="block text-xs text-muted-foreground">{paymentShortLabel[o.paymentMethod]}{o.paidAt ? (o.paymentMethod === "cod" ? " · ditagih kurir" : " · dibayar") : !["cancelled", "returned"].includes(o.status) && " · belum dibayar"}</span>
