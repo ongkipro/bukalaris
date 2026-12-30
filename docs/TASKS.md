@@ -3788,7 +3788,7 @@ Source: [ADR-0013](adr/ADR-0013-seller-owned-shipping-and-payment-accounts.md), 
 - Not done here: changing an order before it is shipped, a replacement shipment, and four smaller findings (ADMIN-8, INV-6, INV-7, ROLE-7); see T-222.
 
 ### T-222 — The postponed findings of T-221, and the states nobody had looked at
-- Status: Done locally on `task/after-96`, not merged
+- Status: Done on `task/after-96`, in a pull request, not merged
 - Primary requirement: PR-9
 - Risk Level: R3 (money, stock and tax figures); migrations `0070` and `0071`
 - Scope: "Ubah pesanan" (FEAT-1, D-117); a month and a sum on the faktur register (ADMIN-8), the company on the printed invoice (INV-6, operator side only) and an invoice CSV that equals the invoice (INV-7), all D-118; a notice when a person is moved to another store (ROLE-7); a question before unsaved theme settings are left, which no longer opens under the phone's menu; store pages with many collections no longer wider than a phone.

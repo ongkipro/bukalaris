@@ -1890,7 +1890,7 @@ The owner asked for a "Tema" menu with exactly three themes and settings inside 
 4. The home part "Ulasan pembeli" shows the newest reviews whatever their rating (D-93).
 5. The public shop reads the saved theme only. A draft shows in the seller's preview and nowhere else (D-56).
 
-## D-117 — Changing an open order replaces it (2026-12-30, T-222; proposed by the team, waits for the owner's confirmation)
+## D-117 — Changing an open order replaces it (2026-12-30, T-222; confirmed by the owner)
 
 "Ubah pesanan" lets a store member change the area, courier, quantity, items or payment of an order nobody has confirmed, paid or booked. The amounts of an existing order stay frozen; the change ends that order and places a new one in one transaction, and the new one names the old one (`order.replaces_order_id`, migration `0070`).
 
@@ -1904,7 +1904,7 @@ The owner asked for a "Tema" menu with exactly three themes and settings inside 
 
 A replacement parcel after delivery (FEAT-8) is not built; it waits for the return terms. "Bantuan" says how a store sends one today.
 
-## D-118 — Subscription income of a month, and the company on the invoice (2026-12-30, T-222)
+## D-118 — Subscription income of a month, and the company on the invoice (2026-12-30, T-222; point 1 confirmed by the owner)
 
 1. A month of subscription income and PPN counts by the WIB day the money arrived: the recorded transfer date, else the day of settlement. The faktur register and the Owner home use the same rule. The home also counts paid invoices without PPN, which the register does not hold.
 2. The printed invoice shows the newest company name and registered address, read at that moment, so a reprint of an old invoice shows them too. It never shows the NPWP. Where nothing is filled in, the fixed text of the site stands.
