@@ -11,7 +11,7 @@ both zones are in Cloudflare (checked 2026-12-24).
 
 Status 2026-12-24: the server with Coolify exists and shares nothing with the other project on it. Done: PostgreSQL 17.11 (internal only, roles and
 migrations applied), hourly backups on the server, the application with `docker-compose.production.yml` and its runtime settings, the sender domain.
-The application does not run there yet. Done on 2026-12-30: mail token, certificates, proxy file, Full (strict). Open: the first deploy, then DNS ("First public deploy"). Every further live step needs the owner's approval. Coolify behaviour quoted below was read on 2026-10-06
+Online since 2026-12-31: steps 1 to 9 of "First public deploy" are done, step 10 (operators and one real mail) is open. Every further live step needs the owner's approval. Coolify behaviour quoted below was read on 2026-10-06
 unless a line says otherwise; what was seen on the real server (4.7.13) is in "What the real server showed".
 
 ## What the real server showed (2026-12-24, Coolify 4.7.13)

@@ -72,7 +72,7 @@ superuser as `DATABASE_URL` (it bypasses RLS).
 
 ## Rules
 
-- Local only: no deploy, no DNS, no live provider calls (Mengantar/AutoLaris are
+- Work locally: a deploy or a DNS change only when the owner asks for it, no live provider calls (Mengantar/AutoLaris are
   fake adapters), no real secrets. `.env.example` holds dev placeholders only.
 - No git commit/push unless the owner asks. No `Co-Authored-By`/AI trailers.
 - Tenant isolation: every store-owned read/write is a function in a bounded
@@ -113,7 +113,7 @@ superuser as `DATABASE_URL` (it bypasses RLS).
   Consoles follow D-88, D-91 and D-92: white panels (`ConsoleSection`, `Panel`) on the tinted page, never a panel in a panel; forms open in `SidePanel` (`?panel=`),
   row work in `RowMenu`; `HomeBand` and `ActionTiles` on home pages, `ShareBar` for what a total is made of; every list is bounded (`Pager`, `OlderPager`, `Capped`).
   Copy is short everyday Indonesian; warnings about money, privacy and irreversible steps keep their meaning. After a colour change run `node scripts/token-contrast.mjs`.
-- **Hosting (D-23):** Vultr + Coolify + Cloudflare, no Supabase; server and database are prepared, the site is not deployed (`STATUS.md`). `CLIENT_IP_HEADER` selects the single trusted client-IP header.
+- **Hosting (D-23):** Vultr + Coolify + Cloudflare, no Supabase; online since 2026-12-31 (`STATUS.md`). `CLIENT_IP_HEADER` selects the single trusted client-IP header.
 
 ## History
 
