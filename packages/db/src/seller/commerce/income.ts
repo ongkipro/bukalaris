@@ -13,11 +13,12 @@ import { PARCEL_STATE_MAP, UNMAPPED_CATEGORIES } from "../../shipping/parcel-sta
 import { COD_PAID_OUT } from "./cod-payout.ts";
 import { CUSTOM_RANGE_MAX_DAYS, MONEY_STATES, periodRange, type CollectedMethod, type MoneyState, type Period } from "./dashboard.ts";
 import { orderMatching, searchText } from "./search.ts";
+import { isReplaced } from "./order-replace.ts";
 
 // Per-order seller income read service and CSV export (T-168). Requires `finance.read` (owner only).
 //
 // Definitions (single source of truth; reconciled against `collectedIn` and `orderMoney` in tests):
-//   cohort        = real orders (`not order.test_order`) created in `[range.from, range.to)`; with basis "paid" the ones paid in it, in the store's
+//   cohort        = real orders (`not order.test_order`, not replaced by another order: T-222) created in `[range.from, range.to)`; with basis "paid" the ones paid in it, in the store's
 //                   own money mode, which is exactly what `collectedIn` counts.
 //                   Redacted orders stay as financial records (only buyer contact is `[dihapus]`).
 //   buyerPaysIdr  = buyer's bill: `coalesce(f.payable_idr + f.buyer_fee_idr, o.total)`, identical to
@@ -376,7 +377,7 @@ function mapIncomeRow(r: RawIncomeRow): SellerIncomeRow {
 
 /** `of`: the orders of a range by `at`, or one order by its number. `mode`: only orders whose money goes there. */
 function incomeCte(storeId: number, of: { from: Date; to: Date; at: "created_at" | "paid_at"; mode?: MoneyMode } | { orderId: number }): SQL {
-  const cohort = "orderId" in of ? sql`o.id = ${of.orderId}` : sql`o.${sql.raw(of.at)} >= ${of.from.toISOString()}::timestamptz and o.${sql.raw(of.at)} < ${of.to.toISOString()}::timestamptz
+  const cohort = "orderId" in of ? sql`o.id = ${of.orderId}` : sql`${of.at === "created_at" ? sql`not ${isReplaced()} and` : sql``} o.${sql.raw(of.at)} >= ${of.from.toISOString()}::timestamptz and o.${sql.raw(of.at)} < ${of.to.toISOString()}::timestamptz
     ${of.mode ? sql`and coalesce(f.money_mode, 'platform_held') = ${of.mode}` : sql``}`;
   return sql`
     with base as (

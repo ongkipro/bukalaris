@@ -4,10 +4,10 @@ import Link from "next/link";
 /** The order the tabs are read in; `default` is the list's own order. */
 const sortLabels = (defaultLabel: string): [ProductSort, string][] => [["default", defaultLabel], ["newest", "Terbaru"], ["price_asc", "Harga naik"], ["price_desc", "Harga turun"]];
 
-/** Plain words with a line under the current one; the row scrolls sideways inside itself when the words do not fit. */
+/** Plain words with a line under the current one; the row scrolls sideways inside itself when the words do not fit (`min-w-0`: a grid around it must not widen). */
 export function LinkTabs({ label, items, className = "" }: { label: string; items: { href: string; label: string; current?: boolean }[]; className?: string }) {
   return (
-    <nav aria-label={label} className={`-mx-(--sf-gutter) border-b bg-background @2xl:mx-0 ${className}`}>
+    <nav aria-label={label} className={`-mx-(--sf-gutter) min-w-0 border-b bg-background @2xl:mx-0 ${className}`}>
       <ul className="flex gap-6 overflow-x-auto px-(--sf-gutter) text-sm @2xl:px-0 [scrollbar-width:none]">
         {items.map((t) => (
           <li key={t.href} className="shrink-0">

@@ -3757,32 +3757,41 @@ Source: [ADR-0013](adr/ADR-0013-seller-owned-shipping-and-payment-accounts.md), 
 - Not done: a photo per testimonial; a picture block beside it serves meanwhile.
 
 ### T-218 — Three storefront themes with settings: Etalase, Minimalis, Galeri
-- Status: Done locally on `task/after-95`, not merged
+- Status: Merged with #96, not deployed
 - Primary requirement: PR-9
 - Risk Level: R2; migration `0069`
 - Constraints: D-116 (supersedes D-90), D-56 (a draft never reaches the public shop).
 - Done when: `t218-store-themes.test.ts`, `t218-theme-form.test.ts`, `store-template.test.ts`, `demo.test.ts`, `e2e/t218-wall.spec.ts`, `e2e/theme-plugins.spec.ts` and `e2e/t10-theme-preview.spec.ts` pass on the final build, and the three themes are seen at phone, tablet and desktop width.
 
 ### T-219 — A photo per testimonial, and a new block above the order section
-- Status: Done locally on `task/after-95`, not merged; no migration
+- Status: Merged with #96, not deployed; no migration
 - Primary requirement: PR-9
 - Risk Level: R1
 - Constraints: D-115; a photo of a buyer needs the buyer's consent, which the form says.
 - Done when: `landing.test.ts` and `e2e/landing.spec.ts` at 320 px and desktop pass.
 
 ### T-220 — Faster, clearer area search and shipping quote at checkout
-- Status: Done locally on `task/after-95`, not merged; no migration, no own area database
+- Status: Merged with #96, not deployed; no migration, no own area database
 - Primary requirement: PR-9
 - Risk Level: R2
 - Constraints: areas and prices come only from the store's own courier account; no live call was made.
 - Done when: the shipping tests of `packages/db/test` and the checkout e2e specs pass on the final build; a live area search is made before the first store.
 
 ### T-221 — Audit of orders, shop settings, invoices, roles and the Owner console, and the repairs
-- Status: Done locally on `task/after-95`, not merged; no migration. The commits carry the number T-218.
+- Status: Merged with #96, not deployed; no migration. The commits carry the number T-218.
 - Primary requirement: PR-9
 - Risk Level: R3 (money, access and mail); an independent static review ran on 2026-12-30
 - Scope: five lanes, each with its own findings: order pages and buyer order status, shop settings and roles, subscription invoices, Owner console, and the code map with the documents.
 - Constraints: D-27 (Bukalaris holds no seller money), D-91, D-108, D-110.
 - Done when: `t218-console.test.ts`, `t204-g-billing.test.ts` and the browser specs of the changed screens pass on the final build.
 - Limits: money that arrives after an order was cancelled is recorded through "Pesan lagi", not on the cancelled order. Asking to record a transfer does not take the subscription lock, so a void in the same instant can leave a request that can no longer be carried out; its execution refuses an invoice that is no longer pending.
-- Not done: changing an order before it is shipped, a replacement shipment, and four smaller findings (ADMIN-8, INV-6, INV-7, ROLE-7).
+- Not done here: changing an order before it is shipped, a replacement shipment, and four smaller findings (ADMIN-8, INV-6, INV-7, ROLE-7); see T-222.
+
+### T-222 — The postponed findings of T-221, and the states nobody had looked at
+- Status: Done on `task/after-96`, in a pull request, not merged
+- Primary requirement: PR-9
+- Risk Level: R3 (money, stock and tax figures); migrations `0070` and `0071`
+- Scope: "Ubah pesanan" (FEAT-1, D-117); a month and a sum on the faktur register (ADMIN-8), the company on the printed invoice (INV-6, operator side only) and an invoice CSV that equals the invoice (INV-7), all D-118; a notice when a person is moved to another store (ROLE-7); a question before unsaved theme settings are left, which no longer opens under the phone's menu; store pages with many collections no longer wider than a phone.
+- Constraints: D-27, D-84, D-101, D-108.
+- Done when: `t222-replace-order.test.ts`, `t202-faktur.test.ts`, `t71-invoice-export.test.ts`, `lifecycle.test.ts`, `e2e/t222-replace-order.spec.ts`, `e2e/theme-plugins.spec.ts` and `e2e/w2-shell.spec.ts` pass on the final build.
+- Not done: a replacement parcel after delivery (FEAT-8, waits for the return terms); the CSV separator, until one download was opened in Excel on Windows with Indonesian settings.

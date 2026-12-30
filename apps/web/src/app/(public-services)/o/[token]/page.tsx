@@ -163,7 +163,7 @@ export default async function OrderStatusPage({ params, searchParams }: PageProp
           <span className="text-xs text-muted-foreground">Diperbarui {dt.format(o.updatedAt)} WIB</span>
         </div>
         <p role="status" className="rounded-lg bg-muted/60 px-3.5 py-3 text-base">
-          Status: <strong data-testid="order-status">{BUYER_STATUS_LABEL[o.status]}</strong>
+          Status: <strong data-testid="order-status">{o.replacedBy ? `Diganti pesanan #${o.replacedBy}` : BUYER_STATUS_LABEL[o.status]}</strong>
         </p>
         {o.paymentMethod === "cod" && o.status !== "cancelled" && o.status !== "returned" && o.status !== "completed" && trouble !== "returning" && (
           <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 rounded-lg bg-muted/60 px-3.5 py-3">
@@ -174,7 +174,7 @@ export default async function OrderStatusPage({ params, searchParams }: PageProp
             <p className="text-lg font-bold tabular-nums">{rupiah(codBill)}</p>
           </div>
         )}
-        <OrderProgress status={o.status} paymentMethod={o.paymentMethod} hasPhysical={o.hasPhysical} refundShown={!!refund || !!own?.refunds.length} paymentExpired={o.paymentExpired} paidAfterClose={o.paidAfterClose} tracked={!!tracking} trouble={trouble} />
+        <OrderProgress status={o.status} replacedBy={o.replacedBy} paymentMethod={o.paymentMethod} hasPhysical={o.hasPhysical} refundShown={!!refund || !!own?.refunds.length} paymentExpired={o.paymentExpired} paidAfterClose={o.paidAfterClose} tracked={!!tracking} trouble={trouble} />
         {(shop.whatsapp || shop.publicEmail || policy) && (
           <div className="grid justify-items-start gap-2">
             {shop.whatsapp && <OrderContact whatsapp={shop.whatsapp} storeName={o.storeName} orderId={o.id} confirmIdr={o.paymentMethod === "cod" && (o.status === "awaiting_confirmation" || o.status === "on_hold") ? codBill : undefined} problem={sent && o.status === "completed"} className="w-full sm:w-fit" />}

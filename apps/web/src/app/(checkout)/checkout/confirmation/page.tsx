@@ -28,7 +28,7 @@ const wibStamp = (s: string) => {
 /** Sections stand on the page itself, a hairline between them (D-88). */
 const CARD = "grid grid-cols-1 gap-4 py-8 first:pt-0 last:pb-0";
 /** The page can be opened again later, when the order may have ended. */
-const headline = (status: OrderStatus) => (status === "cancelled" ? "Pesanan dibatalkan" : status === "returned" ? "Pesanan dikembalikan" : "Pesanan diterima");
+const headline = ({ status, replacedBy }: { status: OrderStatus; replacedBy: number | null }) => (replacedBy ? "Pesanan diubah" : status === "cancelled" ? "Pesanan dibatalkan" : status === "returned" ? "Pesanan dikembalikan" : "Pesanan diterima");
 
 /** What happens from here, by payment method and by how far the order is; an order already on its way or closed has none. */
 function nextSteps(o: { status: OrderStatus; paymentMethod: string; hasPhysical: boolean; hasDigital: boolean }, due: boolean): string[] {
@@ -57,7 +57,7 @@ const placedOrder = cache(async (order: unknown) => {
 
 export async function generateMetadata({ searchParams }: PageProps<"/checkout/confirmation">): Promise<Metadata> {
   const found = await placedOrder((await searchParams).order);
-  return { title: found ? `${headline(found.o.status)} — ${found.o.storeName}` : "Checkout" };
+  return { title: found ? `${headline(found.o)} — ${found.o.storeName}` : "Checkout" };
 }
 
 export default async function ConfirmationPage({ searchParams }: PageProps<"/checkout/confirmation">) {
@@ -115,7 +115,7 @@ export default async function ConfirmationPage({ searchParams }: PageProps<"/che
       <span aria-hidden className={`grid size-14 place-items-center rounded-full ${ended ? "bg-muted text-foreground" : due ? "bg-amber-100 text-amber-900" : "bg-emerald-100 text-emerald-800"}`}>
         <Icon className="size-7" />
       </span>
-      <h1 id="done" className="text-2xl font-semibold tracking-tight">{headline(o.status)}</h1>
+      <h1 id="done" className="text-2xl font-semibold tracking-tight">{headline(o)}</h1>
       <div className="grid gap-1">
         <p className="flex flex-wrap items-center justify-center gap-x-3 gap-y-1">
           <span>Nomor pesanan <strong data-testid="order-id" className="select-all font-mono">#{o.id}</strong></span>
@@ -125,7 +125,7 @@ export default async function ConfirmationPage({ searchParams }: PageProps<"/che
       </div>
       <p role="status" className="w-full rounded-lg bg-muted/60 p-3.5 text-sm leading-relaxed" data-testid="payment-status">
         {ended
-          ? `${o.paymentExpired ? "Pesanan ini dibatalkan otomatis karena pembayaran belum diterima sampai batas waktu." : o.status === "cancelled" ? "Pesanan ini dibatalkan." : "Paket pesanan ini dikembalikan ke penjual."} ${cod ? "Hubungi penjual bila ada pertanyaan." : o.refundRecorded ? "Penjual sudah mencatat refund; rinciannya ada di halaman status pesanan." : o.paidAfterClose ? "Pembayaranmu tercatat setelah pesanan ditutup; hubungi penjual untuk refund." : "Hubungi penjual bila kamu sudah membayar."}`
+          ? `${o.replacedBy ? `Penjual mengubah pesanan ini menjadi pesanan #${o.replacedBy}, dan pesanan itu yang berlaku sekarang.` : o.paymentExpired ? "Pesanan ini dibatalkan otomatis karena pembayaran belum diterima sampai batas waktu." : o.status === "cancelled" ? "Pesanan ini dibatalkan." : "Paket pesanan ini dikembalikan ke penjual."} ${cod ? "Hubungi penjual bila ada pertanyaan." : o.refundRecorded ? "Penjual sudah mencatat refund; rinciannya ada di halaman status pesanan." : o.paidAfterClose ? "Pembayaranmu tercatat setelah pesanan ditutup; hubungi penjual untuk refund." : "Hubungi penjual bila kamu sudah membayar."}`
           : cod
             ? o.status === "completed" ? "Pesanan COD ini sudah selesai. Terima kasih." : `Bayar di tempat (COD) saat barang tiba.${o.status === "awaiting_confirmation" || o.status === "on_hold" ? " Penjual akan menghubungi nomor HP kamu untuk konfirmasi sebelum pesanan dikirim." : ""}`
           : paid

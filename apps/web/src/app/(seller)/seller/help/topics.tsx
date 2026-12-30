@@ -12,7 +12,7 @@ const TOPICS: { id: string; title: string; answers: Answer[] }[] = [
   ] },
   { id: "pesanan", title: "Pesanan", answers: [
     { id: "tanya-konfirmasi", q: "Kenapa pesanan COD tertulis Menunggu konfirmasi?", a: "Pastikan pembeli dan alamatnya benar, lalu konfirmasi. Tahan kalau belum bisa dihubungi.", href: "/seller/orders?tab=konfirmasi", go: "Lihat yang perlu konfirmasi" },
-    { id: "tanya-batal", q: "Apa yang terjadi saat pesanan dibatalkan?", a: "Stoknya kembali, alasannya tercatat, dan pesanan tidak bisa dilanjutkan lagi.", href: "/seller/orders", go: "Buka Pesanan" },
+    { id: "tanya-batal", q: "Apa yang terjadi saat pesanan dibatalkan?", a: "Stoknya kembali, alasannya tercatat, dan pesanan tidak bisa dilanjutkan lagi. Kalau cuma mau mengganti barang, alamat, atau kurir, pilih Ubah pesanan di menu Lainnya.", href: "/seller/orders", go: "Buka Pesanan" },
   ] },
   { id: "pengiriman", title: "Pengiriman", answers: [
     { id: "tanya-banyak", q: "Bagaimana mengirim banyak pesanan sekaligus?", a: "Centang pesanannya, maksimal 20 sekaligus, lalu pilih Booking.", href: "/seller/orders", go: "Buka Pesanan", cap: "orders.fulfill" },
@@ -23,6 +23,7 @@ const TOPICS: { id: string; title: string; answers: Answer[] }[] = [
     { id: "tanya-booking-gagal", q: "Booking gagal, apa yang harus dilakukan?", a: "Buka pesanannya dan baca alasannya. Setelah diperbaiki, pilih Coba lagi, atau kirim dengan resimu sendiri.", href: "/seller/orders/ship?state=problem", go: "Lihat yang perlu perhatian", cap: "orders.fulfill" },
     { id: "tanya-booking-belum-pasti", q: "Kenapa hasil booking belum pasti dan tidak bisa diulang?", a: "Mengantar tidak menjawab dengan jelas, jadi ordernya mungkin sudah terbit. Cek daftar order di akun Mengantar: kalau ada, tautkan ID-nya di pesanan; kalau tidak ada, lepaskan booking. Setelah itu baru bisa diulang, supaya tidak terbit dua order.", href: "/seller/orders/ship?state=problem", go: "Lihat yang perlu perhatian", cap: "orders.fulfill" },
     { id: "tanya-gagal-antar", q: "Paket gagal diantar, apa yang bisa dilakukan?", a: "Hubungi pembeli, karena kurir bisa mencoba lagi. Tiket dan bukti antar dari kurir bisa dibaca di halaman pesanannya.", href: "/seller/orders/ship?state=problem", go: "Lihat yang perlu perhatian", cap: "orders.fulfill" },
+    { id: "tanya-ganti-barang", q: "Barang rusak atau salah kirim, bagaimana mengirim penggantinya?", a: "Buat paketnya langsung di akun kurirmu, tulis resinya di Catatan toko pada pesanan asal, lalu kurangi stoknya sendiri di halaman produk.", href: "/seller/orders?tab=selesai", go: "Cari pesanan asalnya", cap: "orders.fulfill" },
     { id: "tanya-retur", q: "Bagaimana mencatat barang yang diretur?", a: "Setelah paket tercatat kembali ke toko, buka pesanannya dan isi berapa yang layak jual. Hanya jumlah itu yang kembali ke stok.", href: "/seller/orders/returns?tab=returned", go: "Lihat yang diretur", cap: "inventory.write" },
   ] },
   { id: "produk", title: "Produk dan promo", answers: [

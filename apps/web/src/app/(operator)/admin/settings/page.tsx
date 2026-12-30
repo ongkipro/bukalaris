@@ -52,7 +52,7 @@ export default async function SettingsPage({ searchParams }: PageProps<"/admin/s
       <Notice error={typeof error === "string" ? error : undefined} saved={savedText ? "1" : undefined} savedText={savedText} />
 
       {company && (
-        <ConsoleSection id="perusahaan" title="Data perusahaan" description="Dipakai untuk faktur pajak dan pembayaran langganan." action={g.caps.includes("tax.manage") && <CompanyPanel company={company} from="settings" />}>
+        <ConsoleSection id="perusahaan" title="Data perusahaan" description="Dipakai untuk faktur pajak dan pembayaran langganan. Nama dan alamat tercetak di tagihan penjual." action={g.caps.includes("tax.manage") && <CompanyPanel company={company} from="settings" />}>
           <div data-testid="settings-company" className="grid gap-4">
             <Facts
               columns={2}

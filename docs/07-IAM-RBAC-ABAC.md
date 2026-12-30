@@ -19,7 +19,7 @@ must have an explicit active context; browser UI visibility is never authority.
 | Seller Staff | Assigned store | Explicitly granted catalog/order/content capabilities |
 | Owner console staff (formerly Super Admin) | Platform | Store lifecycle, account management, money queues, platform configuration (capabilities and presets in IAM-15); optional marketplace review is a later scope (IAM-3) |
 | Support operator (an Owner console staff preset, IAM-15) | Platform, case-bound target | Masked read-only diagnostic view tied to a case and purpose; no impersonation, password or session takeover; a consented, time-boxed seller support grant is OPEN (ADR-0011 §4) |
-| Affiliate (Implemented locally T-52/T-108..T-110, IAM-13) | Own platform affiliate identity | Per-store membership (approved by each seller), own store links/codes, shared statement of seller-owed commissions, bank details; no platform wallet or seller membership (cross-store storefront deferred T-55) |
+| Affiliate (Implemented locally T-52/T-108..T-110, IAM-13) | Own platform affiliate identity | Per-store membership (approved by each seller), own store links (codes ended with D-113), shared statement of seller-owed commissions, bank details; no platform wallet or seller membership (cross-store storefront deferred T-55) |
 | Buyer (Proposed, IAM-4/IAM-14) | Own platform buyer identity and confirmed links | Cross-seller own order history/tracking, own profile/address book; no seller/admin/affiliate power |
 
 > **Direction change (2026-12-30, code read):** the built store roles are owner and staff, each with the fixed list in `packages/db/src/platform/scoped.ts`. Seller Manager and grants per person are not built; roles per job are deferred (`docs/design/DASHBOARD-NEEDS.md` section 7).

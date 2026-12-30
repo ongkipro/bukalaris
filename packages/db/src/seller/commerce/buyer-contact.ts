@@ -7,6 +7,7 @@ import { auditLog, order, orderFinancials, orderLine, orderRedaction, shipment }
 import { bankTransferDeadline } from "../../payments/transfer-deadline.ts";
 import { orderBankTransfer, paymentProof } from "../../payments/schema-payments.ts";
 import { categoryKey, parcelStateOf } from "../../shipping/parcel-state.ts";
+import { replacedBy } from "./order-replace.ts";
 import { UNIQUE_CODE_IDR } from "./search.ts";
 import { recoveryGreeting, recoveryPhoneKey } from "./abandoned.ts";
 
@@ -41,6 +42,7 @@ async function reachable(scope: SellerScope, ids: number[]) {
       .select({
         id: order.id, status: order.status, paymentMethod: order.paymentMethod, buyerName: order.buyerName, buyerPhone: order.buyerPhone, courier: order.courier, trackingNumber: order.trackingNumber,
         address: order.shippingAddress, area: order.destinationAreaLabel, hasPhysical: order.hasPhysical,
+        replacedBy: replacedBy('"order"'),
         shipmentStatus: shipment.status, providerStatus: shipment.providerStatus,
         /** As frozen when the order was placed: the store may have other accounts by now. */
         accounts: orderBankTransfer.accounts, payBy: bankTransferDeadline(), uniqueCode: UNIQUE_CODE_IDR,
@@ -111,5 +113,5 @@ export async function buyerStatusLink(scope: SellerScope, orderId: number): Prom
   const url = `${(await primaryStoreLinks(scope.exec, scope.storeSlug)).origin}/o/${signOrderLink(o.id, Date.now(), true)}`;
   if (o.accounts && remindable(o)) return { url, chat: waUrl(o.buyerPhone, `Halo ${recoveryGreeting(o.buyerName)}, pesanan #${o.id} di ${scope.storeName} sudah dicatat. ${howToPay(o)} Kirim bukti transfer dan cek pesanannya di sini: ${url}`)! };
   const waybill = o.trackingNumber ? ` Resi${o.courier ? ` ${o.courier}` : ""}: ${o.trackingNumber}.` : "";
-  return { url, chat: waUrl(o.buyerPhone, `Halo ${recoveryGreeting(o.buyerName)}, status pesanan #${o.id} di ${scope.storeName}: ${BUYER_STATUS_LABEL[o.status]}.${waybill} Cek pesanannya di sini: ${url}`)! };
+  return { url, chat: waUrl(o.buyerPhone, `Halo ${recoveryGreeting(o.buyerName)}, status pesanan #${o.id} di ${scope.storeName}: ${o.replacedBy ? `Diganti pesanan #${o.replacedBy}` : BUYER_STATUS_LABEL[o.status]}.${waybill} Cek pesanannya di sini: ${url}`)! };
 }

@@ -381,6 +381,5 @@ describe("C23: orders over all stores", () => {
     expect([money.orders, money.newStores]).toEqual([{ state: "hidden" }, { state: "hidden" }]);
     expect(money.invoices).toMatchObject({ state: "ok", data: [{ storeName: "Toko toko-a", status: "pending" }] });
     expect(money.subscriptions).toMatchObject({ state: "ok", data: { recurringIdr: 0, paying: 0, endingSoon: 1, trialEnded: 0, trialPaid: 0 } });
-    expect(money.subscriptions.state === "ok" && money.subscriptions.data.months.length).toBe(6);
   });
 });

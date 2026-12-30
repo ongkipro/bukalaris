@@ -7,11 +7,12 @@ import { COURIER_LABELS } from "../../shipping/mengantar/adapter.ts";
 import { coverImages, type Cover } from "../../storefront/content.ts";
 import { SIGNAL_EVENTS } from "../../storefront/signals.ts";
 import { CUSTOM_RANGE_MAX_DAYS, periodRange, type FunnelStep, type Period } from "./dashboard.ts";
+import { isReplaced } from "./order-replace.ts";
 
 // Seller analytics read service (T-167).
 //
 // Definitions (single source of truth for the page and tests; reuses dashboard.ts definitions):
-//   real orders   = `not order.test_order` (sandbox orders never enter any analytics figure).
+//   real orders   = `not order.test_order` (sandbox orders never enter any analytics figure) and not replaced by another order (T-222).
 //   range         = preset `Period` (`today` | `7d` | `30d`) resolved in Asia/Jakarta (WIB) via
 //                   `periodRange`, or an explicit `[from, to)` instant range validated like `customRange`.
 //   previous      = the equally long `[from - span, from)` window immediately preceding `range`.
@@ -255,6 +256,7 @@ export async function sellerAnalytics(
           on f.store_id = o.store_id and f.order_id = o.id
         where o.store_id = ${storeId}
           and not o.test_order
+          and not ${isReplaced()}
           and o.created_at >= ${fromIso}::timestamptz
           and o.created_at < ${toIso}::timestamptz
         group by 1
@@ -293,6 +295,7 @@ export async function sellerAnalytics(
           on f.store_id = o.store_id and f.order_id = o.id
         where o.store_id = ${storeId}
           and not o.test_order
+          and not ${isReplaced()}
           and o.created_at >= ${prevFromIso}::timestamptz
           and o.created_at < ${toIso}::timestamptz
       `) as unknown as Promise<RawTotalsRow[]>,

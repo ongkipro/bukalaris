@@ -6,6 +6,7 @@ import { requireCap, type SellerScope } from "../../platform/scoped.ts";
 import { SIGNAL_EVENTS, type SignalEventName } from "../../storefront/signals.ts";
 import { inStore } from "../../platform/tenant.ts";
 import { COD_PAID_OUT } from "./cod-payout.ts";
+import { isReplaced } from "./order-replace.ts";
 
 // Seller performance dashboard (T-41, PR-22, SC-01). Read-only aggregates over this
 // store's orders and signal events for a period in Asia/Jakarta. Every number here is
@@ -162,7 +163,7 @@ export async function sellerDashboard(scope: SellerScope, period: Period | { fro
           codCancelled: n(sql`count(*) filter (where ${order.paymentMethod} = 'cod' and ${CANCELLED})`),
         })
         .from(order)
-        .where(and(mine, inPeriod(order.createdAt), REAL)),
+        .where(and(mine, inPeriod(order.createdAt), REAL, sql`not ${isReplaced('"order"')}`)),
       scope.exec
         .select({ awaiting: n(sql`count(*)`) })
         .from(order)
@@ -229,7 +230,7 @@ async function orderMoney(exec: SellerScope["exec"], storeId: number, range: { f
       select x.state, count(*)::int as orders, sum(x.bill)::bigint as amount, count(*) filter (where x.mode = 'platform_held')::int as held from (
         select ${MONEY_STATE} as state, coalesce(f.payable_idr + f.buyer_fee_idr, o.total) as bill, coalesce(f.money_mode, 'platform_held') as mode
           from ${order} o left join ${orderFinancials} f on f.store_id = o.store_id and f.order_id = o.id
-         where o.store_id = ${storeId} and not o.test_order and o.created_at >= ${from}::timestamptz and o.created_at < ${to}::timestamptz
+         where o.store_id = ${storeId} and not o.test_order and not ${isReplaced()} and o.created_at >= ${from}::timestamptz and o.created_at < ${to}::timestamptz
       ) x group by x.state`),
     // A completed platform refund never changes again (`refund_guard`), so its `updated_at` is the moment it was completed.
     exec.execute<{ refunds: number; amount: string }>(sql`

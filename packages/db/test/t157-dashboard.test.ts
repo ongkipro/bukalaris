@@ -3,6 +3,7 @@ import { sql, type SQL } from "drizzle-orm";
 import { describe, expect, it } from "vitest";
 import { ensureSubscriptionInvoice } from "../src/billing/invoices.ts";
 import { grantComp, markInvoicePaidByTransfer, requestMarkPaidApproval, setPpnSwitch, voidInvoiceAsOperator } from "../src/billing/console.ts";
+import { jakartaDate } from "../src/billing/period.ts";
 import { moveCase, openCase } from "../src/ops/accounts-governance-cases.ts";
 import { acknowledgeRisk } from "../src/ops/accounts-governance-stores.ts";
 import { decideApproval } from "../src/ops/capabilities-approvals.ts";
@@ -43,14 +44,14 @@ describe("dashboard (SA-14): subscription revenue of the month, open cases, open
     await setPpnSwitch(await operatorWith("tax.manage"), { enabled: true, confirmed: true, reason: "tarif sudah dikonfirmasi pemilik" });
     const requester = await operatorWith("billing.read", "billing.manage");
     const approver = await operatorWith("billing.manage");
-    const markPaid = async (storeId: number, invoiceId: string) => {
+    const markPaid = async (storeId: number, invoiceId: string, transferDate = jakartaDate(new Date())) => {
       const evidence = `transfer bank uji ${invoiceId}`;
-      const input = { invoiceId, storeId, evidence, transferDate: "2026-10-28", reason: "dibayar lewat transfer" };
+      const input = { invoiceId, storeId, evidence, transferDate, reason: "dibayar lewat transfer" };
       const { id: approvalId } = await requestMarkPaidApproval(requester, input);
       await decideApproval(approver, approvalId, "approve");
       await markInvoicePaidByTransfer(requester, { ...input, approvalId });
     };
-    const [a, b, c, d, e, f] = await stores("toko-a", "toko-b", "toko-c", "toko-d", "toko-e", "toko-f");
+    const [a, b, c, d, e, f, g] = await stores("toko-a", "toko-b", "toko-c", "toko-d", "toko-e", "toko-f", "toko-g");
 
     const issuedEarlier = await invoiceFor(a!.storeId); // issued last month, paid this month: paid only
     await rewrite(sql`update subscription_invoice set created_at = ${lastMonth} where id = ${issuedEarlier.id}`);
@@ -64,20 +65,22 @@ describe("dashboard (SA-14): subscription revenue of the month, open cases, open
     const compApproval = await approved(requester, approver, { actionKey: "billing.comp", targetKind: "store", targetId: String(e!.storeId), payload: { storeId: e!.storeId, periodIndex: 0, requestKey } });
     await grantComp(requester, { approvalId: compApproval, storeId: e!.storeId, periodIndex: 0, requestKey, reason: "kompensasi gangguan layanan" });
     const old = await invoiceFor(f!.storeId); // issued and paid last month: neither
-    await markPaid(f!.storeId, old.id);
+    await markPaid(f!.storeId, old.id, "2026-10-28");
     await rewrite(sql`update subscription_invoice set created_at = ${lastMonth}, paid_at = ${lastMonth} where id = ${old.id}`);
+    const late = await invoiceFor(g!.storeId); // the money came last month and is recorded only now: invoiced, not paid this month
+    await markPaid(g!.storeId, late.id, new Date(Date.parse(`${jakartaDate(new Date()).slice(0, 8)}01`) - 86_400_000).toISOString().slice(0, 10));
     expect(pending.ppnIdr).toBeGreaterThan(0); // the fixture really carries PPN, so a PPN/DPP mix-up shows
 
     const viewer = await operatorWith("dashboard.read", "billing.read");
     const plain = await consoleDashboard(viewer);
     expect(plain.revenue).toMatchObject({
       state: "ok",
-      data: { invoiced: { count: 2, dppIdr: pending.dppIdr + paidNow.dppIdr }, paid: { count: 2, dppIdr: issuedEarlier.dppIdr + paidNow.dppIdr }, ppn: null },
+      data: { invoiced: { count: 3, dppIdr: pending.dppIdr + paidNow.dppIdr + late.dppIdr }, paid: { count: 2, dppIdr: issuedEarlier.dppIdr + paidNow.dppIdr }, ppn: null },
     });
     // Open invoices with their total, PPN included, as the invoice list counts them; received is every month's DPP. Void and comp are in neither.
     expect(plain.subscriptions).toMatchObject({
       state: "ok",
-      data: { pending: { count: 1, totalIdr: pending.totalIdr }, received: { count: 3, dppIdr: issuedEarlier.dppIdr + paidNow.dppIdr + old.dppIdr } },
+      data: { pending: { count: 1, totalIdr: pending.totalIdr }, received: { count: 4, dppIdr: issuedEarlier.dppIdr + paidNow.dppIdr + old.dppIdr + late.dppIdr } },
     });
     expect((await consoleInvoices(viewer, { status: "pending" })).total).toBe(1);
     const since = plain.revenue.state === "ok" ? plain.revenue.data.since : null;
@@ -88,7 +91,7 @@ describe("dashboard (SA-14): subscription revenue of the month, open cases, open
 
     const taxViewer = await operatorWith("dashboard.read", "billing.read", "tax.read");
     const withTax = await consoleDashboard(taxViewer);
-    expect(withTax.revenue).toMatchObject({ state: "ok", data: { ppn: { invoicedIdr: pending.ppnIdr + paidNow.ppnIdr, paidIdr: issuedEarlier.ppnIdr + paidNow.ppnIdr } } });
+    expect(withTax.revenue).toMatchObject({ state: "ok", data: { ppn: { invoicedIdr: pending.ppnIdr + paidNow.ppnIdr + late.ppnIdr, paidIdr: issuedEarlier.ppnIdr + paidNow.ppnIdr } } });
     expect((await consoleDashboard(await operatorWith("dashboard.read", "tax.read"))).revenue).toEqual({ state: "hidden" }); // a tax capability alone opens no billing data
   });
 

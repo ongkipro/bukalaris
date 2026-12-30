@@ -4,6 +4,7 @@ import { DAY_MS, jakartaDate, jakartaMidnight } from "../billing/period.ts";
 import { storeSubscription } from "../billing/schema-billing.ts";
 import type { OperatorScope } from "../platform/scoped.ts";
 import { requirePlatformCap } from "./capabilities.ts";
+import { isReplaced } from "../seller/commerce/order-replace.ts";
 
 // Figures over all stores for the Owner console (C19, C23). The definitions are those of `seller/commerce/analytics.ts`, so a sum here equals
 // the sum of what the sellers read themselves: test orders never count, `orders` leaves cancelled ones out, the order value is the buyer's
@@ -59,7 +60,7 @@ export async function consoleOrders(op: OperatorScope, days: OrderDays = 7, now 
       from "order" o
       join store s on s.id = o.store_id
       left join order_financials f on f.store_id = o.store_id and f.order_id = o.id
-      where not o.test_order and ${realStore} and o.created_at >= ${at(before)} and o.created_at < ${at(to)}
+      where not o.test_order and not ${isReplaced()} and ${realStore} and o.created_at >= ${at(before)} and o.created_at < ${at(to)}
     )
     select current, day, store_id, name,
       count(*) filter (where status <> 'cancelled')::int as orders,
@@ -131,44 +132,34 @@ export interface SubscriptionFigures {
   pending: { count: number; totalIdr: number };
   /** Every subscription invoice ever paid, DPP. */
   received: { count: number; dppIdr: number };
-  /** DPP of subscription invoices paid per WIB month: the last six, oldest first, this month included. */
-  months: { month: string; paidIdr: number }[];
 }
 /** `billing.read`. Comp and VIP never enter a money figure; an invoice paid before a VIP counts as received, not as running. */
 export async function subscriptionFigures(op: OperatorScope): Promise<SubscriptionFigures> {
   await requirePlatformCap(op, "billing.read");
-  const [[r], months] = await Promise.all([
-    op.exec.execute<{ recurring: string; paying: number; comped: number; vip: number; ending: number; ended: number; paid: number; pending: number; pending_total: string; received: number; received_dpp: string }>(sql`
-      with free as (
-        select store_id from ${storeSubscription} where ${vipNowSql}
-      ), cover as (
-        select store_id, kind, period_start, dpp_idr, term_months from subscription_invoice
-        where store_id not in (select store_id from free) and status = 'paid' and (kind = 'subscription' or period_start <= (now() at time zone 'Asia/Jakarta')::date) and period_end > (now() at time zone 'Asia/Jakarta')::date
-      ), sub as (
-        select ss.store_id, ss.trial_ends_at, ss.until from (select store_id, trial_ends_at, ${coveredUntilSql} as until from ${storeSubscription}) ss
-        where ss.store_id not in (select store_id from free)
-      )
-      select
-        (select coalesce(round(sum(dpp_idr::numeric / term_months)), 0)::text from (select distinct on (store_id) dpp_idr, term_months from cover where kind = 'subscription' order by store_id, period_start) one) as recurring,
-        (select count(distinct store_id)::int from cover where kind = 'subscription') as paying,
-        (select count(distinct store_id)::int from cover where kind = 'comp') as comped,
-        (select count(*)::int from free) as vip,
-        (select count(*)::int from sub where until > now() and until <= now() + interval '7 days') as ending,
-        (select count(*)::int from sub where trial_ends_at <= now()) as ended,
-        (select count(*)::int from sub where trial_ends_at <= now() and exists (select 1 from subscription_invoice i where i.store_id = sub.store_id and i.kind = 'subscription' and i.status = 'paid')) as paid,
-        bills.*
-      from (
-        select count(*) filter (where status = 'pending')::int as pending, coalesce(sum(total_idr) filter (where status = 'pending'), 0)::text as pending_total,
-          count(*) filter (where status = 'paid')::int as received, coalesce(sum(dpp_idr) filter (where status = 'paid'), 0)::text as received_dpp
-        from subscription_invoice where kind = 'subscription'
-      ) bills`),
-    op.exec.execute<{ month: string; paid: string }>(sql`
-      select to_char(m.month, 'YYYY-MM') as month, coalesce(sum(i.dpp_idr), 0)::text as paid
-      from generate_series(date_trunc('month', now() at time zone 'Asia/Jakarta') - interval '5 months', date_trunc('month', now() at time zone 'Asia/Jakarta'), interval '1 month') as m(month)
-      left join subscription_invoice i on i.kind = 'subscription' and i.status = 'paid'
-        and i.paid_at >= m.month at time zone 'Asia/Jakarta' and i.paid_at < (m.month + interval '1 month') at time zone 'Asia/Jakarta'
-      group by m.month order by m.month`),
-  ]);
+  const [r] = await op.exec.execute<{ recurring: string; paying: number; comped: number; vip: number; ending: number; ended: number; paid: number; pending: number; pending_total: string; received: number; received_dpp: string }>(sql`
+    with free as (
+      select store_id from ${storeSubscription} where ${vipNowSql}
+    ), cover as (
+      select store_id, kind, period_start, dpp_idr, term_months from subscription_invoice
+      where store_id not in (select store_id from free) and status = 'paid' and (kind = 'subscription' or period_start <= (now() at time zone 'Asia/Jakarta')::date) and period_end > (now() at time zone 'Asia/Jakarta')::date
+    ), sub as (
+      select ss.store_id, ss.trial_ends_at, ss.until from (select store_id, trial_ends_at, ${coveredUntilSql} as until from ${storeSubscription}) ss
+      where ss.store_id not in (select store_id from free)
+    )
+    select
+      (select coalesce(round(sum(dpp_idr::numeric / term_months)), 0)::text from (select distinct on (store_id) dpp_idr, term_months from cover where kind = 'subscription' order by store_id, period_start) one) as recurring,
+      (select count(distinct store_id)::int from cover where kind = 'subscription') as paying,
+      (select count(distinct store_id)::int from cover where kind = 'comp') as comped,
+      (select count(*)::int from free) as vip,
+      (select count(*)::int from sub where until > now() and until <= now() + interval '7 days') as ending,
+      (select count(*)::int from sub where trial_ends_at <= now()) as ended,
+      (select count(*)::int from sub where trial_ends_at <= now() and exists (select 1 from subscription_invoice i where i.store_id = sub.store_id and i.kind = 'subscription' and i.status = 'paid')) as paid,
+      bills.*
+    from (
+      select count(*) filter (where status = 'pending')::int as pending, coalesce(sum(total_idr) filter (where status = 'pending'), 0)::text as pending_total,
+        count(*) filter (where status = 'paid')::int as received, coalesce(sum(dpp_idr) filter (where status = 'paid'), 0)::text as received_dpp
+      from subscription_invoice where kind = 'subscription'
+    ) bills`);
   return {
     recurringIdr: Number(r!.recurring),
     paying: r!.paying,
@@ -179,7 +170,6 @@ export async function subscriptionFigures(op: OperatorScope): Promise<Subscripti
     trialPaid: r!.paid,
     pending: { count: r!.pending, totalIdr: Number(r!.pending_total) },
     received: { count: r!.received, dppIdr: Number(r!.received_dpp) },
-    months: months.map((m) => ({ month: m.month, paidIdr: Number(m.paid) })),
   };
 }
 
@@ -191,6 +181,6 @@ export async function storeOrders(op: OperatorScope, storeId: number, now = new 
     select count(*) filter (where o.status <> 'cancelled')::int as orders, count(*) filter (where o.status = 'cancelled')::int as cancelled,
       count(*) filter (where o.status = 'returned')::int as returned, coalesce(sum(coalesce(f.payable_idr + f.buyer_fee_idr, o.total)), 0)::text as value
     from "order" o left join order_financials f on f.store_id = o.store_id and f.order_id = o.id
-    where o.store_id = ${storeId} and not o.test_order and o.created_at >= ${at(from)} and o.created_at < ${at(to)}`);
+    where o.store_id = ${storeId} and not o.test_order and not ${isReplaced()} and o.created_at >= ${at(from)} and o.created_at < ${at(to)}`);
   return { orders: r!.orders, valueIdr: Number(r!.value), cancelled: r!.cancelled, returned: r!.returned };
 }

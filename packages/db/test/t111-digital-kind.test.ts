@@ -279,7 +279,7 @@ describe("T-111 checkout rules, lifecycle and feeds for digital-only and mixed o
     expect(p2.shippingDiscount).toBeGreaterThan(0);
     // And mail helper renders shipping route for mixed order.
     const mail = renderMail("created", "buyer", {
-      id: orderId, storeName: "Toko", storeSlug: s.sf.storeSlug, status: "placed", paymentMethod: "bank_transfer",
+      id: orderId, storeName: "Toko", storeSlug: s.sf.storeSlug, status: "placed", replacesOrderId: null, replacedBy: null, paymentMethod: "bank_transfer",
       hasPhysical: true, hasDigital: true, paymentExpired: false, buyerName: "Citra", buyerEmail: "citra@example.com",
       courier: "JNE", trackingNumber: null, destinationAreaLabel: DESTINATION.destinationAreaLabel,
       subtotal: 280_000, shippingFee: o.shippingFee, goodsDiscount: 0, shippingDiscount: 0, total: o.total,

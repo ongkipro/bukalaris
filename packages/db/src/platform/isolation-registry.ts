@@ -476,6 +476,8 @@ export const DEFINER_FUNCTIONS: Record<string, DefinerFunction> = {
   // T-202: a store's own tax data, bound to app_store_id(): the last four digits out, sealed values in (an owner of the store only).
   "store_tax_identity()": { owner: "bukalaris_owner", kind: "guard", execute: ["bukalaris_app"] },
   "store_tax_identity_submit(integer,text,text,text,text,text,text,text,text,text,text,text)": { owner: "bukalaris_owner", kind: "guard", execute: ["bukalaris_app"] },
+  // T-222: name and registered address of the operator company for the printed invoice; no NPWP and no sealed value.
+  "invoice_issuer()": { owner: "bukalaris_owner", kind: "guard", execute: ["bukalaris_app"] },
   // T-57: the platform resolver of JOB-10 (target-bound: reads the committed order snapshot itself, writes buyer, identifiers, link and events in one
   // statement) and the local demo reset of those rows (owner connection only).
   "buyer_resolve_order(bigint,bigint,text,boolean)": { owner: "bukalaris_owner", kind: "guard", execute: ["bukalaris_platform"] },
