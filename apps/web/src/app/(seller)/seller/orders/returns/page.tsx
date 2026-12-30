@@ -36,6 +36,8 @@ export default async function OrderReturnsPage({ searchParams }: PageProps<"/sel
   const sp = await searchParams;
   const tab = returnTab(sp.tab);
   const { narrowing, sort, pickDays, badDays } = narrowingOf(sp);
+  // An order that was changed is no cancellation (D-117).
+  const mine = { ...narrowing, kept: true };
   const { q, payment, period } = narrowing;
   const cursor = typeof sp.cursor === "string" ? parseId(sp.cursor) : NaN;
   const paged = Number.isSafeInteger(cursor);
@@ -44,12 +46,12 @@ export default async function OrderReturnsPage({ searchParams }: PageProps<"/sel
   // A sum needs a period (D-91): without one the line speaks of the last 30 days and the list stays whole.
   const summed = period || "30d";
   const [{ orders, nextCursor }, counts, refund, retur, sum, couriers, methods] = await Promise.all([
-    listOrders(scope, { ...narrowing, ...returnTabFilter(tab), sort, cursor: paged ? cursor : undefined }),
-    orderStatusCounts(scope, narrowing),
-    orderStatusCounts(scope, { ...narrowing, refund: true }),
-    orderStatusCounts(scope, { ...narrowing, retur: true }),
+    listOrders(scope, { ...mine, ...returnTabFilter(tab), sort, cursor: paged ? cursor : undefined }),
+    orderStatusCounts(scope, mine),
+    orderStatusCounts(scope, { ...mine, refund: true }),
+    orderStatusCounts(scope, { ...mine, retur: true }),
     // A queue holds every order that waits, whatever its age, so it has no sum over days.
-    tab.only ? null : orderTotals(scope, { ...narrowing, status: tab.statuses, period: summed }),
+    tab.only ? null : orderTotals(scope, { ...mine, status: tab.statuses, period: summed }),
     orderCouriers(scope),
     orderPaymentMethods(scope),
   ]);

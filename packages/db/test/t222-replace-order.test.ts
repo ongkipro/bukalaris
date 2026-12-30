@@ -14,11 +14,12 @@ import { sellerAnalytics } from "../src/seller/commerce/analytics.ts";
 import { buyerStatusLink } from "../src/seller/commerce/buyer-contact.ts";
 import { chatOrderChoices, chatOrderDraft, chatOrderFrom, orderToReplace, placeChatOrder } from "../src/seller/commerce/chat-order.ts";
 import { placeOrder } from "../src/seller/commerce/checkout.ts";
+import { correctRecipient } from "../src/seller/commerce/order-corrections.ts";
 import { customerIdOfOrder, getCustomer, listCustomers } from "../src/seller/commerce/customers.ts";
 import { sellerDashboard } from "../src/seller/commerce/dashboard.ts";
 import { sellerIncome } from "../src/seller/commerce/income.ts";
 import { sellerTrend } from "../src/seller/commerce/insights.ts";
-import { codRisks, getOrder, listOrders, orderStatusCounts, transitionOrder } from "../src/seller/commerce/orders.ts";
+import { codRisks, getOrder, listOrders, orderStatusCounts, orderTotals, transitionOrder } from "../src/seller/commerce/orders.ts";
 import { formatShippingQuote } from "../src/shipping/rules.ts";
 import { shippingOptions } from "../src/shipping/shipping.ts";
 import { saveDestination } from "../src/storefront/signals.ts";
@@ -39,7 +40,7 @@ const { paymentChannel: _online, ...details } = buyer();
 let phones = 0;
 const phone = () => `0818${String(++phones).padStart(8, "0")}`;
 const change = (items: { variantId: number; quantity: number }[], over: Record<string, unknown> = {}) => ({ ...details, idempotencyKey: randomUUID(), buyerPhone: phone(), items, ...over });
-const replace = (scope: SellerScope, id: number, raw: unknown, shownTotal?: number) => placeChatOrder(scope, raw, fakeProviders, {}, { replaces: id, shownTotal });
+const replace = async (scope: SellerScope, id: number, raw: unknown, shownTotal?: number, seenAt?: number) => placeChatOrder(scope, raw, fakeProviders, {}, { replaces: { id, seenAt: seenAt ?? (await orderOf(id))?.updatedAt.getTime() ?? 0 }, shownTotal });
 const stockOf = async (id: number) => (await platform.select().from(variant).where(eq(variant.id, id)))[0]!.stock;
 const orders = () => platform.select().from(order).orderBy(order.id);
 const orderOf = async (id: number) => (await platform.select().from(order).where(eq(order.id, id)))[0]!;
@@ -223,6 +224,20 @@ describe("T-222: changing an open order", () => {
   });
 });
 
+describe("T-222: two members on one order", () => {
+  it("a correction saved after the form was opened is not undone: the change is refused and the order stays", async () => {
+    const s = await makeStore("ubah-a");
+    const old = await place(s, 1);
+    const { seenAt } = (await orderToReplace(s.owner, old))!;
+    await correctRecipient(s.owner, old, { buyerName: "Budi Baru", buyerPhone: "081211112222", shippingAddress: "Jl. Kenanga No. 7, RT 02/RW 03" });
+    const before = await snapshot(old);
+    const raw = change([{ variantId: s.variantId, quantity: 2 }]);
+    expect(await code(replace(s.owner, old, raw, undefined, seenAt))).toBe("order_changed");
+    expect(await snapshot(old)).toEqual(before);
+    expect(await code(replace(s.owner, old, raw, undefined, (await orderToReplace(s.owner, old))!.seenAt))).toBe("ok");
+  });
+});
+
 describe("T-222: what the buyer is told and what is counted", () => {
   const drain = async () => { for (let i = 0; i < 4; i++) await runOnce(platform, { workerId: "t222", batch: 100, providers: fakeProviders }); };
   const mails = async () => (await admin.select({ to: mailOutbox.toEmail, subject: mailOutbox.subject, text: mailOutbox.textBody }).from(mailOutbox).orderBy(mailOutbox.id));
@@ -254,6 +269,39 @@ describe("T-222: what the buyer is told and what is counted", () => {
     expect((await mails()).map((m) => m.subject).sort()).toEqual([`Pesanan #${old} di Toko ubah-a diubah menjadi #${orderId}`, `[Toko ubah-a] Pesanan #${old} diubah menjadi #${orderId}`].sort());
   });
 
+  it("changed twice before a mail left: the buyer reads which of the orders they know is void", async () => {
+    const s = await makeStore("ubah-a");
+    const email = "budi@contoh.example";
+    const old = await place(s, 1, { buyerEmail: email });
+    await drain();
+    const seen = (await mails()).length;
+    const again = (quantity: number) => change([{ variantId: s.variantId, quantity }], { buyerEmail: email });
+    const second = (await replace(s.owner, old, again(2))).orderId;
+    const third = (await replace(s.owner, second, again(3))).orderId;
+    await drain();
+    expect((await mails()).slice(seen).filter((m) => m.to === email).map((m) => m.subject)).toEqual([`Pesanan #${old} di Toko ubah-a diubah menjadi #${third}`]);
+    const fourth = (await replace(s.owner, third, again(1))).orderId;
+    await drain();
+    expect((await mails()).at(-1)!.text + (await mails()).at(-2)!.text).toContain(`menggantikan pesanan #${third}`);
+    expect(fourth).toBeGreaterThan(third);
+  });
+
+  it("another or no address on the new order: the old address hears that its order ended, and nothing of the new one", async () => {
+    const s = await makeStore("ubah-a", { stock: 50 });
+    for (const next of ["baru@contoh.example", undefined]) {
+      const old = await place(s, 1, { buyerEmail: "lama@contoh.example" });
+      await drain();
+      const seen = (await mails()).length;
+      const { orderId } = await replace(s.owner, old, change([{ variantId: s.variantId, quantity: 2 }], { buyerEmail: next }));
+      await drain();
+      const fresh = (await mails()).slice(seen);
+      const toOld = fresh.filter((m) => m.to === "lama@contoh.example");
+      expect(toOld.map((m) => m.subject)).toEqual([`Pesanan #${old} dibatalkan`]);
+      expect(toOld[0]!.text).not.toContain(`#${orderId}`);
+      expect(fresh.filter((m) => m.to === next)).toHaveLength(next ? 1 : 0);
+    }
+  });
+
   it("a replaced order is no COD risk of that phone and no cancellation in any figure; a real one still is", async () => {
     const s = await makeStore("ubah-a", { stock: 50 });
     const same = "081299990001";
@@ -275,6 +323,8 @@ describe("T-222: what the buyer is told and what is counted", () => {
     expect((await getCustomer(s.owner, id))!.orders.map((o) => [o.id, o.replacedBy])).toEqual([[orderId, null], [old, orderId]]);
     expect((await orderStatusCounts(s.owner, { real: true })).cancelled).toBe(0); // the list behind the figure
     expect((await orderStatusCounts(s.owner)).cancelled).toBe(1); // the plain list still shows it
+    expect((await orderStatusCounts(s.owner, { kept: true })).cancelled).toBe(0); // "Pembatalan & retur" does not
+    expect(await orderTotals(s.owner, { period: "today" })).toEqual({ orders: 1, billIdr: (await getOrder(s.owner, orderId))!.billIdr });
 
     await transitionOrder(s.owner, orderId, "reject", { reason: "Pembeli batal pesan" });
     const next = await place(s, 1, { buyerPhone: same });
@@ -312,6 +362,7 @@ describe("T-222: what the buyer is told and what is counted", () => {
 
     await saveFlashSale(s.owner, { title: "Kilat", startsAt: window.startsAt.toISOString(), endsAt: window.endsAt.toISOString(), items: [{ variantId: s.variantId, salePriceIdr: 60_000, stockCap: 3 }] });
     const flash = await place(s, 2);
+    expect([(await orderToReplace(s.owner, flash))!.flash, (await orderToReplace(s.owner, orderId))!.flash]).toEqual([true, false]);
     expect(await code(replace(s.owner, flash, change([{ variantId: s.variantId, quantity: 2 }])))).toBe("flash_stock");
     expect(await code(replace(s.owner, flash, change([{ variantId: s.variantId, quantity: 1 }])))).toBe("ok");
     expect((await platform.select().from(flashSaleItem))[0]!.soldCount).toBe(3);

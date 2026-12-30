@@ -4,9 +4,9 @@ import { z } from "zod";
 import type { Providers } from "../../payments/providers.ts";
 import { DomainError, requireCap, requireRead, storefrontScope, type SellerScope } from "../../platform/scoped.ts";
 import { inStore } from "../../platform/tenant.ts";
-import { affiliateCommission, cart, cartLine, checkoutSession, discount, discountRedemption, order, orderFinancials, orderLine, orderRedaction, ORDER_STATUS_LABEL, paymentProof, product, variant } from "../../schema.ts";
+import { affiliateCommission, cart, cartLine, checkoutSession, discount, discountRedemption, flashSaleRedemption, order, orderFinancials, orderLine, orderRedaction, ORDER_STATUS_LABEL, paymentProof, product, variant } from "../../schema.ts";
 import { defaultProviders } from "../../shipping/shipping.ts";
-import { CART_MAX_LINES, checkoutInput, lineColumns, placeOrder, previewBasket, type CheckoutTotal } from "./checkout.ts";
+import { CART_MAX_LINES, checkoutInput, lineColumns, placeOrder, previewBasket, type CheckoutTotal, type Replaces } from "./checkout.ts";
 import { REPLACEABLE, replacedBy } from "./order-replace.ts";
 import { BILL_IDR, hasBill } from "./search.ts";
 import { REDACTED } from "./privacy.ts";
@@ -118,6 +118,8 @@ export type OrderToReplace = {
   /** Why it cannot be changed (any more), for the member; null while it can. */
   closed: string | null;
   replacedBy: number | null;
+  /** Goes back with the form (`Replaces`). */
+  seenAt: number;
   held: HeldStock;
   /** The buyer's bill without the unique code of a transfer: what the new total is compared with. */
   billIdr: number;
@@ -125,6 +127,8 @@ export type OrderToReplace = {
   courierCode: string | null;
   /** Its use is not given back (D-84), and a new order never takes it along by itself. */
   voucherCode: string | null;
+  /** It took pieces of a flash sale; those are not given back either. */
+  flash: boolean;
   /** An affiliate brought this order; a new one carries none (D-101), so the commission ends with it. */
   affiliate: boolean;
 };
@@ -134,7 +138,8 @@ export async function orderToReplace(scope: SellerScope, orderId: number): Promi
   return inStore(scope, async ({ exec, storeId }) => {
     const [o] = await exec
       .select({
-        status: order.status, paymentMethod: order.paymentMethod, courierCode: order.courierCode, billIdr: BILL_IDR, replacedBy: replacedBy('"order"'), voucherCode: discount.code,
+        status: order.status, paymentMethod: order.paymentMethod, courierCode: order.courierCode, billIdr: BILL_IDR, replacedBy: replacedBy('"order"'), voucherCode: discount.code, updatedAt: order.updatedAt,
+        flash: sql<boolean>`exists (select 1 from ${flashSaleRedemption} where ${flashSaleRedemption.storeId} = ${order.storeId} and ${flashSaleRedemption.orderId} = ${order.id})`,
         proof: sql<boolean>`exists (select 1 from ${paymentProof} where ${paymentProof.storeId} = ${order.storeId} and ${paymentProof.orderId} = ${order.id} and ${paymentProof.status} = 'sent')`,
         affiliate: sql<boolean>`exists (select 1 from ${affiliateCommission} where ${affiliateCommission.storeId} = ${order.storeId} and ${affiliateCommission.orderId} = ${order.id} and ${affiliateCommission.status} <> 'void')`,
       })
@@ -144,11 +149,11 @@ export async function orderToReplace(scope: SellerScope, orderId: number): Promi
       .leftJoin(discount, and(eq(discount.storeId, discountRedemption.storeId), eq(discount.id, discountRedemption.discountId)))
       .where(and(eq(order.storeId, storeId), eq(order.id, orderId)));
     if (!o) return null;
-    const { status, proof, ...rest } = o;
+    const { status, proof, updatedAt, ...rest } = o;
     const open = REPLACEABLE.includes(status);
     const closed = rest.replacedBy ? `Pesanan #${orderId} sudah diganti pesanan #${rest.replacedBy}.` : !open ? `Pesanan #${orderId} tidak bisa diubah lagi karena statusnya "${ORDER_STATUS_LABEL[status]}".` : proof ? "Pembeli sudah kirim bukti transfer. Buka pesanannya dan cek dulu." : null;
     const lines = closed ? [] : await exec.select({ id: orderLine.variantId, quantity: orderLine.quantity }).from(orderLine).where(and(eq(orderLine.storeId, storeId), eq(orderLine.orderId, orderId), eq(orderLine.trackStock, true)));
-    return { ...rest, closed, held: new Map(lines.map((l) => [l.id, l.quantity])) };
+    return { ...rest, closed, seenAt: updatedAt.getTime(), held: new Map(lines.map((l) => [l.id, l.quantity])) };
   });
 }
 
@@ -224,7 +229,7 @@ export async function previewChatOrder(scope: SellerScope, raw: unknown, provide
  * `from.replaces` (T-222, "Ubah pesanan"): the order it takes the place of, ended in the same transaction; without it nothing changes.
  * `from.cartSession` (T-204): the abandoned checkout it comes from; that cart then counts as recovered. `from.shownTotal`: see `EnteredBy`.
  */
-export async function placeChatOrder(scope: SellerScope, raw: unknown, providers: Providers = defaultProviders(), ctx: { clientIp?: string | undefined } = {}, from: { cartSession?: number | undefined; shownTotal?: number | undefined; replaces?: number | undefined } = {}): Promise<{ orderId: number; replayed: boolean }> {
+export async function placeChatOrder(scope: SellerScope, raw: unknown, providers: Providers = defaultProviders(), ctx: { clientIp?: string | undefined } = {}, from: { cartSession?: number | undefined; shownTotal?: number | undefined; replaces?: Replaces | undefined } = {}): Promise<{ orderId: number; replayed: boolean }> {
   requireCap(scope, "orders.fulfill");
   const { items, ...input } = chatOrderInput.parse(raw);
   items.sort((a, b) => a.variantId - b.variantId);

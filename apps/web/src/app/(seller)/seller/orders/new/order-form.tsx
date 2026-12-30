@@ -76,7 +76,7 @@ export function ChatOrderForm({ idempotencyKey, items, area, couriers, shippingQ
   /** The abandoned cart this order is made from. */
   cartSession: number | undefined;
   /** T-222: the open order this one takes the place of, and what its buyer was to pay. */
-  replaces: { id: number; billIdr: number } | undefined;
+  replaces: { id: number; seenAt: number; billIdr: number } | undefined;
 }) {
   const [state, action, pending] = useActionState<ChatOrderState, FormData>(createChatOrderAction, {});
   /** A quantity above was still on its way into this order when it was sent. */
@@ -124,7 +124,7 @@ export function ChatOrderForm({ idempotencyKey, items, area, couriers, shippingQ
       <input type="hidden" name="idempotencyKey" value={idempotencyKey} />
       <input type="hidden" name="shownTotal" value={open || !total ? "" : total.total} />
       {cartSession !== undefined && <input type="hidden" name="cartSession" value={cartSession} />}
-      {replaces && <input type="hidden" name="replaces" value={replaces.id} />}
+      {replaces && <><input type="hidden" name="replaces" value={replaces.id} /><input type="hidden" name="seenAt" value={replaces.seenAt} /></>}
       {items.map((i) => <input key={i.variantId} type="hidden" name={`i${i.variantId}`} value={i.quantity} />)}
       {area && (
         <>

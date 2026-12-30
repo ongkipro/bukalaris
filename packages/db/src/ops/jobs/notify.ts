@@ -42,13 +42,13 @@ const RECIPIENTS: Record<OrderEvent, readonly NotifyRecipient[]> = {
  * Enqueue the notifications for an order event in the same transaction as the business
  * write. `trigger` is `"created"` (checkout) or the seller action; actions without a
  * notification (`pay`, `process`, `hold`, `complete`) are a no-op. Idempotency key
- * `notify:<orderId>:<event>:<recipient>`.
+ * `notify:<orderId>:<event>:<recipient>`. `to`: only these of the event's recipients.
  */
-export async function enqueueOrderNotifications(tx: Executor, storeId: number, orderId: number, trigger: "created" | OrderAction): Promise<void> {
+export async function enqueueOrderNotifications(tx: Executor, storeId: number, orderId: number, trigger: "created" | OrderAction, to?: readonly NotifyRecipient[]): Promise<void> {
   const event = trigger === "created" ? "created" : EVENT_OF_ACTION[trigger];
   if (!event) return;
   const [o] = await tx.select({ email: order.buyerEmail }).from(order).where(and(eq(order.storeId, storeId), eq(order.id, orderId)));
-  for (const recipient of RECIPIENTS[event]) {
+  for (const recipient of to ?? RECIPIENTS[event]) {
     if (recipient === "buyer" && !o?.email) continue;
     await enqueue(tx, { kind: ORDER_NOTIFY, storeId, key: `notify:${orderId}:${event}:${recipient}`, payload: { orderId, event, recipient } });
   }
@@ -439,6 +439,14 @@ export async function mailOwnerChange(tx: Executor, storeId: number, storeName: 
   ].join("\n"));
 }
 
+/** Going back from this order over the ones it replaced: the last whose mail left, or the first of all. */
+async function lastTold(tx: Executor, storeId: number, orderId: number): Promise<number> {
+  const [o] = await tx.select({ before: order.replacesOrderId }).from(order).where(and(eq(order.storeId, storeId), eq(order.id, orderId)));
+  if (!o?.before) return orderId;
+  const [told] = await tx.select({ id: orderNotification.id }).from(orderNotification).where(and(eq(orderNotification.storeId, storeId), eq(orderNotification.orderId, orderId), eq(orderNotification.recipient, "buyer"), eq(orderNotification.event, "created")));
+  return told ? orderId : lastTold(tx, storeId, o.before);
+}
+
 registerHandler(ORDER_NOTIFY, async ({ db }, j) => {
   const { orderId, event, recipient, refundId, proofId } = notifyPayload.parse(j.payload);
   await db.transaction(async (tx) => {
@@ -453,6 +461,8 @@ registerHandler(ORDER_NOTIFY, async ({ db }, j) => {
     if (refund === null) return;
     // The order may have been paid or cancelled since: then asking for a new proof would be wrong.
     if (event === "proof_rejected" && o.status !== "awaiting_payment") return;
+    // T-222: changed again before the mail of the change left: the buyer knows the order whose mail did leave, or else the first one.
+    if (event === "created" && recipient === "buyer" && o.replacesOrderId) o.replacesOrderId = await lastTold(tx, j.storeId, o.replacesOrderId);
     // T-222: changed before this left; the mail of the new order says so, and nobody pays for this one.
     if (event === "created" && o.replacedBy) return;
     const [proof] = proofId === undefined ? [] : await tx.select({ reason: paymentProof.rejectReason }).from(paymentProof).where(and(eq(paymentProof.storeId, j.storeId), eq(paymentProof.orderId, orderId), eq(paymentProof.id, proofId)));

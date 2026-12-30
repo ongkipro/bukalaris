@@ -1889,3 +1889,23 @@ The owner asked for a "Tema" menu with exactly three themes and settings inside 
 3. A theme offers only choices that suit it: headings, corners, ground, photo shape, columns, logo, rating, bottom bar, and the order of the home parts. The product list cannot be left out.
 4. The home part "Ulasan pembeli" shows the newest reviews whatever their rating (D-93).
 5. The public shop reads the saved theme only. A draft shows in the seller's preview and nowhere else (D-56).
+
+## D-117 — Changing an open order replaces it (2026-12-30, T-222; proposed by the team, waits for the owner's confirmation)
+
+"Ubah pesanan" lets a store member change the area, courier, quantity, items or payment of an order nobody has confirmed, paid or booked. The amounts of an existing order stay frozen; the change ends that order and places a new one in one transaction, and the new one names the old one (`order.replaces_order_id`, migration `0070`).
+
+1. Offered for COD orders that wait for confirmation or are on hold, and for unpaid transfers without a proof that waits to be checked. Confirmed, paid and booked orders stay as they are.
+2. Every price is computed again from today's prices. The form shows the old total beside the new one before it is saved.
+3. The use of a voucher or a flash sale is not given back (D-84), and no affiliate or ad source moves to the new order (D-101 point 3). The form says so for a voucher, a flash sale and an affiliate.
+4. A replaced order is `cancelled`, but counts as no cancellation: not in the COD risk of a phone number, nor in any figure or message. The buyer gets one mail, about the change; when the new order has another e-mail address or none, the old address is told that the old order is cancelled.
+5. The buyer's old status page names the number of the new order and does not link to it: whoever holds the old link does not thereby get the new one.
+6. A change starts from what the member saw. When a colleague corrected the order in between, the change is refused.
+7. Ceiling: the Purchase signal already sent to an ad platform keeps the value of the old order.
+
+A replacement parcel after delivery (FEAT-8) is not built; it waits for the return terms. "Bantuan" says how a store sends one today.
+
+## D-118 — Subscription income of a month, and the company on the invoice (2026-12-30, T-222)
+
+1. A month of subscription income and PPN counts by the WIB day the money arrived: the recorded transfer date, else the day of settlement. The faktur register and the Owner home use the same rule. The home also counts paid invoices without PPN, which the register does not hold.
+2. The printed invoice shows the newest company name and registered address, read at that moment, so a reprint of an old invoice shows them too. It never shows the NPWP. Where nothing is filled in, the fixed text of the site stands.
+3. The seller's invoice CSV carries the amounts of the invoice page under the column names of the faktur CSV. Its headers are now Indonesian.

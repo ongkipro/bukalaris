@@ -391,13 +391,18 @@ export function checkoutShippingOptions(scope: StorefrontScope, destinationAreaI
  * cart it is made from. The order takes that cart's place (`order.cart_id` is unique), so whoever comes second, buyer or member, is refused.
  * `shownTotal`: the total the member read; an order that would cost something else is not made. `replaces` (T-222): the order this one takes the place of.
  */
-export type EnteredBy = { userId: string; fromCart?: string | undefined; shownTotal?: number | undefined; replaces?: number | undefined };
+export type EnteredBy = { userId: string; fromCart?: string | undefined; shownTotal?: number | undefined; replaces?: Replaces | undefined };
+/** The order to replace, and its `updatedAt` (ms) when the member opened it: a correction a colleague saved since then is not undone unseen. */
+export type Replaces = { id: number; seenAt: number };
 
 /** T-222: the order to replace, locked and still open. Whoever comes second (another tab, a confirmation, the expiry) finds it closed. */
-async function lockReplaced(tx: Executor, storeId: number, orderId: number) {
-  const [o] = await tx.select({ id: order.id, status: order.status, cod: sql<boolean>`${order.paymentMethod} = 'cod'` }).from(order).where(and(eq(order.storeId, storeId), eq(order.id, orderId))).for("update");
+async function lockReplaced(tx: Executor, storeId: number, { id: orderId, seenAt }: Replaces) {
+  const [o] = await tx.select({ id: order.id, status: order.status, updatedAt: order.updatedAt, email: order.buyerEmail, cod: sql<boolean>`${order.paymentMethod} = 'cod'` }).from(order).where(and(eq(order.storeId, storeId), eq(order.id, orderId))).for("update");
   if (!o) throw new DomainError("not_found", "Pesanan tidak ditemukan.");
-  if (REPLACEABLE.includes(o.status)) return o;
+  if (REPLACEABLE.includes(o.status)) {
+    if (o.updatedAt.getTime() !== seenAt) throw new DomainError("order_changed", `Pesanan #${orderId} baru saja diubah orang lain. Buka lagi pesanannya, lalu ulangi.`);
+    return o;
+  }
   const [r] = await tx.select({ by: replacedBy('"order"') }).from(order).where(and(eq(order.storeId, storeId), eq(order.id, orderId)));
   throw new DomainError("order_closed", r?.by ? `Pesanan #${orderId} sudah diganti pesanan #${r.by}.` : `Pesanan #${orderId} tidak bisa diubah lagi karena statusnya "${ORDER_STATUS_LABEL[o.status]}".`);
 }
@@ -405,10 +410,12 @@ async function lockReplaced(tx: Executor, storeId: number, orderId: number) {
  * T-222: ends the replaced order through the usual transition: its stock returns, its commission is void, its voucher or flash use stays used (D-84). The variants of
  * both orders are locked first in the one order every writer of stock uses, because the new order takes its stock right after.
  */
-async function endReplaced(tx: Executor, storeId: number, old: Awaited<ReturnType<typeof lockReplaced>>, variantIds: number[], userId: string) {
+async function endReplaced(tx: Executor, storeId: number, old: Awaited<ReturnType<typeof lockReplaced>>, variantIds: number[], userId: string, email: string | undefined) {
   const held = await tx.select({ id: orderLine.variantId }).from(orderLine).where(and(eq(orderLine.storeId, storeId), eq(orderLine.orderId, old.id)));
   await tx.select({ id: variant.id }).from(variant).where(and(eq(variant.storeId, storeId), inArray(variant.id, [...variantIds, ...held.map((h) => h.id)]))).orderBy(asc(variant.id)).for("update");
   await applyTransition(tx, storeId, old.id, old.cod ? "reject" : "cancel", "Diubah menjadi pesanan baru", userId, { unpaidOnly: !old.cod, replaced: true });
+  // The mail of the new order tells the buyer; an address it does not go to hears that the old one ended.
+  if (old.email && old.email.toLowerCase() !== email?.toLowerCase()) await enqueueOrderNotifications(tx, storeId, old.id, "cancel", ["buyer"]);
 }
 export async function placeOrder(
   exec: Executor,
@@ -422,7 +429,7 @@ export async function placeOrder(
   const storeId = await cartStore(exec, cartId);
   if (!cartId || !storeId) throw new DomainError("no_cart", "Keranjang tidak ditemukan.");
   const { idempotencyKey, ...fields } = input;
-  const requestHash = createHash("sha256").update(JSON.stringify({ cartId, ...fields, ...(enteredBy?.replaces !== undefined && { replaces: enteredBy.replaces }) })).digest("hex");
+  const requestHash = createHash("sha256").update(JSON.stringify({ cartId, ...fields, ...(enteredBy?.replaces !== undefined && { replaces: enteredBy.replaces.id }) })).digest("hex");
 
   // Runs inside the store context (`tx`): the idempotency key is unique per store.
   const existing = async (tx: Executor) => {
@@ -526,7 +533,7 @@ export async function placeOrder(
       const subtotal = sumOf(lines);
       const promotion = await checkoutPromotions(tx, storeId, lines, fee, input.voucherCode, input.buyerPhone, true);
       const finance = promotion.finance;
-      if (old && enteredBy) await endReplaced(tx, storeId, old, lines.map((l) => l.variantId), enteredBy.userId);
+      if (old && enteredBy) await endReplaced(tx, storeId, old, lines.map((l) => l.variantId), enteredBy.userId, input.buyerEmail);
       const [o] = await tx
         .insert(order)
         .values({

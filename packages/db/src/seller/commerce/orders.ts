@@ -62,10 +62,10 @@ const PAGE = 20;
  * How a list can be narrowed: one status or several, the buyer's payment method, the courier, the day it was placed (`period`: today, 7 or 30
  * days in WIB, today included, or two days `2026-12-01..2026-12-07`, both included), and typed text (`orderMatching`). `source`: where the buyer came from
  * (`unknown` = not stored); `voucher`: the id of the discount it used; `counted`: only what the sales figures count (no test order, none cancelled);
- * `real`: no test order and no order another one replaced (T-222), cancelled ones stay. `bukti`: an unpaid transfer with a proof that waits to be checked. `retur`: a returned order whose goods nobody looked at yet. `refund`: ended while the buyer's money is still with the store (`REFUND_OWED`). `telat`: waits for the store for at least 48 or 72 hours (T-201). `sameBuyer`: the id of an order; the
+ * `real`: no test order and no order another one replaced (T-222), cancelled ones stay. `kept`: no order another one replaced. `bukti`: an unpaid transfer with a proof that waits to be checked. `retur`: a returned order whose goods nobody looked at yet. `refund`: ended while the buyer's money is still with the store (`REFUND_OWED`). `telat`: waits for the store for at least 48 or 72 hours (T-201). `sameBuyer`: the id of an order; the
  * other orders with its phone number, so the number itself is never part of an address.
  */
-export type OrderFilter = { status?: string | readonly string[]; payment?: string; courier?: string; period?: string; q?: string; source?: string; voucher?: number; counted?: boolean; real?: boolean; bukti?: boolean; retur?: boolean; refund?: boolean; telat?: LateHours; sameBuyer?: number };
+export type OrderFilter = { status?: string | readonly string[]; payment?: string; courier?: string; period?: string; q?: string; source?: string; voucher?: number; counted?: boolean; real?: boolean; kept?: boolean; bukti?: boolean; retur?: boolean; refund?: boolean; telat?: LateHours; sameBuyer?: number };
 /** By the day the order was made; both read the same cursor (D-91). */
 export type OrderSort = "newest" | "oldest";
 const sourceInput = z.enum([...ORDER_SOURCES, "unknown"]);
@@ -98,6 +98,7 @@ export const narrowedBy = (f: Omit<OrderFilter, "status">) => {
     f.voucher === undefined ? undefined : sql`exists (select 1 from ${discountRedemption} where ${discountRedemption.storeId} = ${order.storeId} and ${discountRedemption.orderId} = ${order.id} and ${discountRedemption.discountId} = ${idInput.parse(f.voucher)})`,
     f.counted ? and(eq(order.testOrder, false), ne(order.status, "cancelled")) : undefined,
     f.real ? and(eq(order.testOrder, false), sql`not ${isReplaced('"order"')}`) : undefined,
+    f.kept ? sql`not ${isReplaced('"order"')}` : undefined,
     f.bukti ? PROOF_WAITING : undefined,
     f.retur ? RETURN_TO_CHECK : undefined,
     f.refund ? REFUND_OWED : undefined,
@@ -218,12 +219,12 @@ export async function orderNeighbours(scope: SellerScope, orderId: number, opts:
   });
 }
 
-/** Number and bill of all orders of a filter, over every page. A list with a cursor has a sum only inside a period (D-91), so `period` is required. */
+/** Number and bill of all orders of a filter, over every page; an order another one replaced is one sale, not two (T-222). A list with a cursor has a sum only inside a period (D-91), so `period` is required. */
 export async function orderTotals(scope: SellerScope, filter: OrderFilter & { period: string }): Promise<{ orders: number; billIdr: number }> {
   requireCap(scope, "orders.read");
   if (!filter.period) throw new DomainError("validation", "Pilih rentang tanggal dulu.");
   return inStore(scope, async ({ exec, storeId }) => {
-    const [r] = await exec.select({ orders: count(), billIdr: sql<number>`coalesce(sum(${BILL_IDR}), 0)`.mapWith(Number) }).from(order).leftJoin(orderFinancials, hasBill).where(and(eq(order.storeId, storeId), inStatus(filter.status), narrowedBy(filter)));
+    const [r] = await exec.select({ orders: count(), billIdr: sql<number>`coalesce(sum(${BILL_IDR}), 0)`.mapWith(Number) }).from(order).leftJoin(orderFinancials, hasBill).where(and(eq(order.storeId, storeId), inStatus(filter.status), narrowedBy({ ...filter, kept: true })));
     return r!;
   });
 }
@@ -469,7 +470,7 @@ export async function codRisks(scope: SellerScope, orderIds: readonly number[]):
     ),
     amounts as (
       select p.id, count(*) as n, percentile_cont(0.5) within group (order by o.total) as median
-      from page p join ${order} o on o.store_id = ${storeId} and o.payment_method = 'cod' and o.id <> p.id group by p.id
+      from page p join ${order} o on o.store_id = ${storeId} and o.payment_method = 'cod' and o.id <> p.id and not ${isReplaced()} group by p.id
     )
     select p.id, p.total, p.shipping_address, coalesce(s.returned, 0) as returned, coalesce(s.cancelled, 0) as cancelled, coalesce(s.unconfirmed, 0) as unconfirmed, coalesce(a.n, 0) as n, coalesce(a.median, 0) as median
     from page p left join seen s on s.id = p.id left join amounts a on a.id = p.id`)) as unknown as (Record<"id" | "total" | "returned" | "cancelled" | "unconfirmed" | "n" | "median", string | number> & { shipping_address: string | null })[]);

@@ -18,7 +18,7 @@ export type ChatOrderState = { error?: string; /** What was typed, for a browser
  */
 export async function createChatOrderAction(_prev: ChatOrderState, f: FormData): Promise<ChatOrderState> {
   const typed = Object.fromEntries(FIELDS.map((k) => [k, String(f.get(k) ?? "")]));
-  const [shown, session, replaces] = ["shownTotal", "cartSession", "replaces"].map((k) => String(f.get(k) ?? "")) as [string, string, string];
+  const [shown, session, replaces, seenAt] = ["shownTotal", "cartSession", "replaces", "seenAt"].map((k) => String(f.get(k) ?? "")) as [string, string, string, string];
   const save = replaces ? "simpan" : "catat";
   let orderId: number;
   try {
@@ -30,7 +30,7 @@ export async function createChatOrderAction(_prev: ChatOrderState, f: FormData):
     if (f.get("step") === "hitung") return { typed, quote: await quote() };
     if (!/^\d{1,15}$/.test(shown)) return { typed, quote: await quote(), error: `Cek totalnya dulu, lalu ${save}.` };
     try {
-      ({ orderId } = await placeChatOrder(scope, input, undefined, ctx, { shownTotal: Number(shown), cartSession: session ? Number(session) : undefined, replaces: replaces ? Number(replaces) : undefined }));
+      ({ orderId } = await placeChatOrder(scope, input, undefined, ctx, { shownTotal: Number(shown), cartSession: session ? Number(session) : undefined, replaces: replaces ? { id: Number(replaces), seenAt: Number(seenAt) } : undefined }));
     } catch (err) {
       if (!(err instanceof DomainError && err.code === "total_changed")) throw err;
       const now = await quote();

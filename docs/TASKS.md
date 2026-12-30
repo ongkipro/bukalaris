@@ -3785,4 +3785,13 @@ Source: [ADR-0013](adr/ADR-0013-seller-owned-shipping-and-payment-accounts.md), 
 - Constraints: D-27 (Bukalaris holds no seller money), D-91, D-108, D-110.
 - Done when: `t218-console.test.ts`, `t204-g-billing.test.ts` and the browser specs of the changed screens pass on the final build.
 - Limits: money that arrives after an order was cancelled is recorded through "Pesan lagi", not on the cancelled order. Asking to record a transfer does not take the subscription lock, so a void in the same instant can leave a request that can no longer be carried out; its execution refuses an invoice that is no longer pending.
-- Not done: changing an order before it is shipped, a replacement shipment, and four smaller findings (ADMIN-8, INV-6, INV-7, ROLE-7).
+- Not done here: changing an order before it is shipped, a replacement shipment, and four smaller findings (ADMIN-8, INV-6, INV-7, ROLE-7); see T-222.
+
+### T-222 — The postponed findings of T-221, and the states nobody had looked at
+- Status: Done locally on `task/after-96`, not merged
+- Primary requirement: PR-9
+- Risk Level: R3 (money, stock and tax figures); migrations `0070` and `0071`
+- Scope: "Ubah pesanan" (FEAT-1, D-117); a month and a sum on the faktur register (ADMIN-8), the company on the printed invoice (INV-6, operator side only) and an invoice CSV that equals the invoice (INV-7), all D-118; a notice when a person is moved to another store (ROLE-7); a question before unsaved theme settings are left, which no longer opens under the phone's menu; store pages with many collections no longer wider than a phone.
+- Constraints: D-27, D-84, D-101, D-108.
+- Done when: `t222-replace-order.test.ts`, `t202-faktur.test.ts`, `t71-invoice-export.test.ts`, `lifecycle.test.ts`, `e2e/t222-replace-order.spec.ts`, `e2e/theme-plugins.spec.ts` and `e2e/w2-shell.spec.ts` pass on the final build.
+- Not done: a replacement parcel after delivery (FEAT-8, waits for the return terms); the CSV separator, until one download was opened in Excel on Windows with Indonesian settings.

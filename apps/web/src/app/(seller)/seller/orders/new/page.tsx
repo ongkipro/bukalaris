@@ -59,6 +59,15 @@ export default async function ChatOrderPage({ searchParams }: PageProps<"/seller
         <Link href={old ? `/seller/orders/${old.replacedBy ?? sourceId}` : "/seller/orders"} className={buttonVariants({ variant: "outline", className: "w-fit max-sm:h-11" })}>{old ? `Buka pesanan #${old.replacedBy ?? sourceId}` : "Buka Pesanan"}</Link>
       </section>
     );
+  // The steps of the form keep what was read at its start, so a correction saved in between starts it over.
+  if (old && !first && str(sp.sejak) !== String(old.seenAt))
+    return (
+      <section className="grid max-w-3xl gap-6">
+        <PageHeader back={{ href: `/seller/orders/${sourceId}`, label: `Pesanan #${sourceId}` }} title={title} />
+        <p role="alert" className="text-sm">Pesanan #{sourceId} baru saja diubah orang lain. Mulai lagi dengan data terbarunya.</p>
+        <Link href={`${PATH}?from=${sourceId}&ganti=1`} className={buttonVariants({ variant: "outline", className: "w-fit max-sm:h-11" })}>Mulai lagi</Link>
+      </section>
+    );
   const cartAsked = change ? "" : str(sp.cart) || str(sp.keranjang);
   const cartId = parseId(cartAsked);
   const fromCart = Number.isSafeInteger(cartId) && can(scope, "carts.read") ? await chatOrderFromCart(scope, cartId) : null;
@@ -84,7 +93,7 @@ export default async function ChatOrderPage({ searchParams }: PageProps<"/seller
   const pieces = lines.reduce((n, l) => n + l.quantity, 0);
 
   const quantities = Object.fromEntries(lines.map((l) => [`i${l.variantId}`, String(l.quantity)]));
-  const view = (over: Record<string, string | undefined> = {}) => Object.fromEntries(Object.entries({ ...quantities, cari, q, area: areaId, ...(fromCart ? { keranjang: String(cartId) } : { untuk: source ? String(sourceId) : undefined, ganti: old ? "1" : undefined }), ...over }).filter((e): e is [string, string] => !!e[1]));
+  const view = (over: Record<string, string | undefined> = {}) => Object.fromEntries(Object.entries({ ...quantities, cari, q, area: areaId, ...(fromCart ? { keranjang: String(cartId) } : { untuk: source ? String(sourceId) : undefined, ganti: old ? "1" : undefined, sejak: old ? String(old.seenAt) : undefined }), ...over }).filter((e): e is [string, string] => !!e[1]));
   const href = (over: Record<string, string | undefined>) => `${PATH}?${new URLSearchParams(view(over))}`;
 
   return (
@@ -95,6 +104,7 @@ export default async function ChatOrderPage({ searchParams }: PageProps<"/seller
           <p>Setelah disimpan, pesanan #{sourceId} ditutup dan diganti pesanan baru dengan nomor baru. Harga dan ongkir dihitung ulang.</p>
           {old.paymentMethod !== "cod" && <p>Pastikan pembeli belum mentransfer untuk pesanan #{sourceId}. Jumlah dan batas waktunya ikut berganti.</p>}
           {old.affiliate && <p>Pesanan #{sourceId} datang dari affiliate. Komisinya batal dan tidak pindah ke pesanan baru.</p>}
+          {old.flash && <p>Pesanan #{sourceId} memakai kuota flash sale. Kuotanya tidak kembali, jadi harga promonya bisa tidak berlaku lagi.</p>}
           {old.voucherCode && <p className="[overflow-wrap:anywhere]">Pesanan #{sourceId} memakai voucher {old.voucherCode}. Pemakaiannya tidak kembali. Isi lagi kodenya kalau masih bisa dipakai.</p>}
         </div>
       )}
@@ -179,7 +189,7 @@ export default async function ChatOrderPage({ searchParams }: PageProps<"/seller
           </p>
         )}
       </ConsoleSection>
-      {lines.length > 0 && store && <Rest recipient={source?.recipient} cartSession={fromCart ? cartId : undefined} replaces={old ? { id: sourceId, billIdr: old.billIdr } : undefined} chosen={old ? { courier: old.courierCode ?? "", paymentMethod: old.paymentMethod } : undefined} scope={scope} store={store} draft={draft} q={q} areaId={areaId} keep={view({ q: undefined, area: undefined })} href={href} />}
+      {lines.length > 0 && store && <Rest recipient={source?.recipient} cartSession={fromCart ? cartId : undefined} replaces={old ? { id: sourceId, seenAt: old.seenAt, billIdr: old.billIdr } : undefined} chosen={old ? { courier: old.courierCode ?? "", paymentMethod: old.paymentMethod === "cod" ? "cod" : "bank_transfer" } : undefined} scope={scope} store={store} draft={draft} q={q} areaId={areaId} keep={view({ q: undefined, area: undefined })} href={href} />}
     </section>
   );
 }
