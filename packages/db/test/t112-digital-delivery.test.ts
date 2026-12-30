@@ -264,8 +264,9 @@ describe("T-112 settlement-only grants, single reader, revocations, privacy and 
     await admin.update(store).set({ status: "active", suspendedAt: null }).where(eq(store.id, a.storeId));
 
     // 5. RL-ACCESS-OPEN throttles after 60 reads per order.
+    // The counter starts again every ten minutes on the clock: reads that fall on both sides of that moment need a second full window.
     let limited = false;
-    for (let i = 0; i <= ACCESS_OPEN_LIMITS.order.limit; i++) {
+    for (let i = 0; i <= 2 * ACCESS_OPEN_LIMITS.order.limit; i++) {
       const r = await resolveOrderDigitalGrants(db, { storeId: a.storeId, orderId: o4 }, { countRateLimit: true });
       if (r.rateLimited) { limited = true; break; }
     }

@@ -3463,3 +3463,6 @@ the one failure was the sign-in limit above. Screens were read at 320 px and des
 - Seen after it: the right certificate for three of our hosts, 503 because no web service runs yet; the other services on the server answered as before.
 - Found: no Bukalaris container runs there, against what `STATUS.md` said; an empty development database is left from 2026-12-24.
 - Not checked: a real mail, Workers Paid, the firewall rules themselves.
+- `main` was red after #97, though its files are the ones that were green on the pull request. Two tests depended on the clock: the digital-access limit was counted across a ten-minute boundary (it ran at 17:20:00), and the worker cancelled an order that `t113` had expired on purpose. The first now reads on into the next window; the second locks the order meanwhile (proved with a pause of 65 seconds, longer than the sweep's minute). No change to the application.
+- Cloudflare, both zones: email obfuscation off (it adds a script and rewrites the HTML that React compares), browser cache follows the application's own headers. `bukalaris.id` sends no mail and now says so (SPF `-all`, DMARC reject).
+- Staging: `docker-compose.staging.yml` and `scripts/staging.sh`, tried on a workstation first: four demo stores, all services healthy.
