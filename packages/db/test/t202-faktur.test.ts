@@ -8,17 +8,19 @@ import { chooseTerm } from "../src/billing/attempts.ts";
 import { markApprovedInvoicePaid, requestMarkPaidApproval, requestPlanPriceApproval, setPpnSwitch } from "../src/billing/console.ts";
 import { consoleInvoices } from "../src/billing/console-invoices.ts";
 import { closeFaktur, exportFakturCsv, FAKTUR_EXPORT_COLUMNS, fakturOf, fakturRegister, recordFaktur, sellerFaktur } from "../src/billing/faktur.ts";
-import { DAY_MS, jakartaDate } from "../src/billing/period.ts";
+import { exportSellerInvoices, INVOICE_EXPORT_COLUMNS } from "../src/billing/export.ts";
+import { DAY_MS, jakartaDate, lastDay, monthOf } from "../src/billing/period.ts";
 import { effectivePlan, termOffers } from "../src/billing/plan.ts";
 import { subscriptionFaktur, subscriptionInvoice } from "../src/billing/schema-billing.ts";
 import { storeTaxData, submitStoreTaxData } from "../src/billing/tax-data.ts";
 import { effectiveVatPolicies } from "../src/billing/vat.ts";
 import { decideApproval } from "../src/ops/capabilities-approvals.ts";
+import { consoleDashboard } from "../src/ops/console.ts";
 import { withPersonalDataAccess } from "../src/ops/console-access.ts";
 import { CONSOLE_ROUTES } from "../src/ops/console-routes.ts";
 import { withAffiliate, withStore } from "../src/platform/tenant.ts";
 import { auditLog, mailOutbox, membership } from "../src/schema.ts";
-import { companyTaxProfile, setCompanyTaxProfile } from "../src/tax/entity-profile.ts";
+import { companyTaxProfile, invoiceIssuer, setCompanyTaxProfile } from "../src/tax/entity-profile.ts";
 import { listTaxIdentities, ownTaxIdentities } from "../src/tax/identity.ts";
 import { resealTaxIdentity } from "../src/tax/reseal.ts";
 import { taxEntityProfile, taxIdentity, taxPolicyVersion } from "../src/tax/schema-tax.ts";
@@ -408,6 +410,85 @@ describe("the list to type from", () => {
   });
 });
 
+describe("the month of the register", () => {
+  /** A paid invoice of the store with its own amounts, settled at `paidAt`; `transferDate` as the operator recorded it. The guards are skipped: they allow no date of long ago. */
+  async function settled(storeId: number, planId: number, n: number, o: { paidAt: string; transferDate?: string; price: number; faktur?: boolean }) {
+    const ppn = (o.price / 100) * 11;
+    await admin.transaction(async (tx) => {
+      await tx.execute(sql`set local session_replication_role = replica`);
+      const [i] = await tx.execute<{ id: string }>(sql`insert into subscription_invoice (store_id, number, period_index, term_months, period_start, period_end, kind, status, plan_id, dpp_idr, ppn_enabled, ppn_rate_bps, tax_policy_version_id, tax_type_code, tax_category_code, ppn_idr, total_idr, due_at, paid_at, source, settlement_source, settlement_ref, settled_by, created_by, coverage_applied_at)
+        values (${storeId}, ${`SUB-T222${String(n).padStart(8, "0")}`}, ${n}, 1, date '2026-01-01' + ${n}::int, date '2026-02-01' + ${n}::int, 'subscription', 'paid', ${planId}, ${o.price}, true, 1100, (select id from tax_policy_version limit 1), 'vat_output', 'subscription', ${ppn}, ${o.price + ppn}, ${o.paidAt}, ${o.paidAt}, 'cron', 'bookkeeping', ${`ref-${n}`}, 'op', 'system:billing', ${o.paidAt}) returning id`);
+      if (o.transferDate) await tx.execute(sql`insert into subscription_event (store_id, invoice_id, kind, actor, from_status, to_status, detail) values (${storeId}, ${i!.id}, 'invoice_marked_paid', 'op', 'pending', 'paid', ${JSON.stringify({ transferDate: o.transferDate })}::jsonb)`);
+      if (o.faktur) await tx.execute(sql`insert into subscription_faktur (store_id, invoice_id, faktur_number, faktur_date, recorded_by) values (${storeId}, ${i!.id}, ${number(n)}, '2026-03-01', 'op')`);
+    });
+  }
+  const setup = async () => { await vatOn(); const s = await billingStore("toko-a"); return { storeId: s.storeId, planId: (await effectivePlan(platform, new Date())).id, op: await operatorWith("billing.read") }; };
+
+  it("a transfer of 31 December recorded on 2 January is December's, and without a transfer date the WIB day decides, not the UTC one", async () => {
+    const { storeId, planId, op } = await setup();
+    await settled(storeId, planId, 1, { paidAt: "2026-01-02T03:00:00Z", transferDate: "2025-12-31", price: 100_000 });
+    await settled(storeId, planId, 2, { paidAt: "2025-12-31T16:59:59Z", price: 200_000 }); // 31 December 23:59:59 WIB
+    await settled(storeId, planId, 3, { paidAt: "2025-12-31T17:00:00Z", price: 400_000 }); // 1 January 00:00 WIB, still December in UTC
+    await settled(storeId, planId, 4, { paidAt: "2026-01-31T16:59:59Z", price: 800_000, faktur: true });
+    await settled(storeId, planId, 5, { paidAt: "2026-01-31T17:00:00Z", price: 1_600_000, faktur: true });
+    const of = async (month: unknown, view: "todo" | "done" | "all" = "all") => { const r = await fakturRegister(op, { view, page: 1, month }); return [r.month, r.sum.priceIdr, r.rows.map((x) => x.number.slice(-1)).sort().join("")]; };
+    expect(await of("2025-12")).toEqual(["2025-12", 300_000, "12"]);
+    expect(await of("2026-01")).toEqual(["2026-01", 1_200_000, "34"]);
+    expect(await of("2026-01", "done")).toEqual(["2026-01", 800_000, "4"]);
+    expect(await of("2026-02")).toEqual(["2026-02", 1_600_000, "5"]);
+    expect(await of("2026-03")).toEqual(["2026-03", 0, ""]);
+    expect(await of("2026-01", "todo")).toEqual([null, 700_000, "123"]); // work to do is never hidden behind a month
+    const r = await fakturRegister(op, { view: "all", page: 1, month: "2026-01" });
+    expect(r).toMatchObject({ months: ["2026-02", "2026-01", "2025-12"], ever: 5, counts: { todo: 3, done: 1, all: 2 }, sum: { priceIdr: 1_200_000, ppnIdr: 132_000, totalIdr: 1_332_000 } });
+    for (const bad of [undefined, "", "2026-13", "2026-00", "2026-1", "0000-01", "9999-12", "2026-01-01", "2026-01' or 1=1", ["2026-01"], 202601]) { expect(monthOf(bad)).toBeNull(); expect(await of(bad)).toEqual([null, 3_100_000, "12345"]); }
+  });
+
+  it("the sum is of the whole filter, also over more than one page", async () => {
+    const { storeId, planId, op } = await setup();
+    for (let n = 1; n <= 30; n++) await settled(storeId, planId, n, { paidAt: "2026-01-10T03:00:00Z", price: n * 1_000 });
+    await settled(storeId, planId, 31, { paidAt: "2026-02-10T03:00:00Z", price: 5_000_000 });
+    const pages = [await fakturRegister(op, { view: "all", page: 1, month: "2026-01" }), await fakturRegister(op, { view: "all", page: 2, month: "2026-01" })];
+    expect(pages.map((p) => [p.rows.length, p.pages, p.total])).toEqual([[25, 2, 30], [5, 2, 30]]);
+    for (const p of pages) expect(p.sum).toEqual({ priceIdr: 465_000, ppnIdr: 51_150, totalIdr: 516_150 });
+    const rows = pages.flatMap((p) => p.rows);
+    expect([rows.reduce((n, r) => n + r.dppIdr, 0), rows.reduce((n, r) => n + r.ppnIdr, 0), rows.reduce((n, r) => n + r.totalIdr, 0)]).toEqual([465_000, 51_150, 516_150]);
+  });
+
+  it("the Owner home counts this month by the same day as the register", async () => {
+    const { storeId, planId } = await setup();
+    const month = today().slice(0, 7), lastMonth = lastDay(`${month}-01`), now = new Date().toISOString();
+    await settled(storeId, planId, 1, { paidAt: now, transferDate: lastMonth, price: 100_000 });
+    await settled(storeId, planId, 2, { paidAt: now, transferDate: `${month}-01`, price: 200_000 });
+    await settled(storeId, planId, 3, { paidAt: now, price: 400_000 });
+    const op = await operatorWith("dashboard.read", "billing.read", "tax.read");
+    const r = await fakturRegister(op, { view: "all", page: 1, month });
+    expect(r.sum).toEqual({ priceIdr: 600_000, ppnIdr: 66_000, totalIdr: 666_000 });
+    expect((await consoleDashboard(op)).revenue).toMatchObject({ state: "ok", data: { paid: { count: r.total, dppIdr: r.sum.priceIdr }, ppn: { paidIdr: r.sum.ppnIdr } } });
+  });
+});
+
+describe("the seller's invoice CSV", () => {
+  it("has the figures of the invoice and the faktur list, the last day of the period and the words of the page", async () => {
+    await vatOn();
+    const s = await paid("toko-a", { term: 3 });
+    const words = { kind: () => "Langganan", status: (v: string) => ({ paid: "Lunas" })[v] ?? v, source: () => "Transfer bank", voidReason: () => "tidak dipakai" };
+    const { csv } = await exportSellerInvoices(await s.sellerAt(), { from: today(), to: today() }, words);
+    const [head, row] = csv.replace(/^\uFEFF/, "").trimEnd().split("\r\n").map((l) => l.slice(1, -1).split('","'));
+    expect(head).toEqual([...INVOICE_EXPORT_COLUMNS]);
+    const cell = Object.fromEntries(head!.map((h, i) => [h, row![i]]));
+    const [stored] = await platform.select().from(subscriptionInvoice).where(eq(subscriptionInvoice.id, s.invoice.id));
+    const b = invoiceBreakdown(stored!);
+    expect(b).toMatchObject({ priceIdr: 360_000, baseIdr: 330_000, rateBps: 1200, ppnIdr: 39_600, totalIdr: 399_600 });
+    expect(cell).toMatchObject({ harga: String(b.priceIdr), dpp_nilai_lain: String(b.baseIdr), tarif_persen: "12", ppn: String(b.ppnIdr), total: String(b.totalIdr) });
+    expect(cell).toMatchObject({ nomor_tagihan: stored!.number, jenis: "Langganan", status: "Lunas", cara_bayar: "Transfer bank", alasan_batal: "", periode_mulai: stored!.periodStart, periode_sampai: lastDay(stored!.periodEnd), lama_bulan: "3" });
+    const list = (await exportFakturCsv(await clerk(), { from: today(), to: today(), reason: "membuat faktur" })).csv.replace(/^\uFEFF/, "").trimEnd().split("\r\n").map((l) => l.slice(1, -1).split('","'));
+    for (const c of ["nomor_tagihan", "harga", "dpp_nilai_lain", "tarif_persen", "ppn", "total"]) expect(cell[c], c).toBe(list[1]![list[0]!.indexOf(c)]);
+  });
+  it("the last day of a period is the day before its stored end", () => {
+    expect(["2026-03-01", "2028-03-01", "2027-01-01", "2026-05-15"].map(lastDay)).toEqual(["2026-02-28", "2028-02-29", "2026-12-31", "2026-05-14"]);
+  });
+});
+
 describe("the company behind the faktur", () => {
   afterEach(async () => {
     await admin.execute(sql`truncate tax_entity_profile cascade`);
@@ -424,6 +505,18 @@ describe("the company behind the faktur", () => {
     await setCompanyTaxProfile(op, { ...form, registeredAddress: "Jalan Contoh Nomor 3", pkpSince: "2020-01-02" });
     expect(await companyTaxProfile(op)).toEqual({ legalName: "CV Contoh Tiga", npwp: { last4: "6666" }, pkpSince: "2020-01-02", registeredAddress: "Jalan Contoh Nomor 3" });
     expect(JSON.stringify(await admin.select().from(taxEntityProfile))).not.toContain(NPWP);
+  });
+  it("the app role gets the newest name and address for the printed invoice, nothing else, and does not read the table", async () => {
+    expect(await invoiceIssuer(db)).toEqual({ legalName: null, registeredAddress: null });
+    const op = await clerk();
+    const form = { legalName: "CV Contoh Tiga", npwp: NPWP, pkpSince: "2020-01-02", registeredAddress: "Jalan Contoh Nomor 3", reason: "mengisi data" };
+    await setCompanyTaxProfile(op, form);
+    expect(await invoiceIssuer(db)).toEqual({ legalName: "CV Contoh Tiga", registeredAddress: "Jalan Contoh Nomor 3" });
+    await setCompanyTaxProfile(op, { ...form, npwp: "", legalName: "CV Contoh Empat", registeredAddress: "" });
+    expect(await invoiceIssuer(db)).toEqual({ legalName: "CV Contoh Empat", registeredAddress: null }); // the newest version whole, never a field of an older one
+    expect([...(await db.execute(sql`select * from invoice_issuer()`))]).toEqual([{ legal_name: "CV Contoh Empat", registered_address: null }]);
+    for (const what of ["*", "legal_name", "npwp_sealed"]) expect(await code(db.execute(sql`select ${sql.raw(what)} from tax_entity_profile`)), what).toBe("42501");
+    expect(await code(platform.execute(sql`select * from invoice_issuer()`))).toBe("42501");
   });
   it("two saves at once: one stands and the other is told, and an error of the database carries none of the values", async () => {
     const op = await clerk();

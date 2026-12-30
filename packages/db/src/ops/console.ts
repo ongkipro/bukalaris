@@ -11,7 +11,7 @@ import { billingStateSql } from "../billing/access.ts";
 import { billingControls } from "../billing/cycle.ts";
 import { subscriptionFaktur, subscriptionInvoice } from "../billing/schema-billing.ts";
 import { consoleInvoices } from "../billing/console-invoices.ts";
-import { fakturRegister } from "../billing/faktur.ts";
+import { fakturRegister, paidOnSql } from "../billing/faktur.ts";
 import { openTransferClaims } from "../billing/transfer-claim.ts";
 import { card } from "./console-card.ts";
 import { consoleNewStores, consoleOrders, subscriptionFigures, type OrderDays } from "./console-figures.ts";
@@ -108,22 +108,23 @@ export async function consoleMutation<T>(
 
 /**
  * SA-14 subscription revenue (BILL-7) for the current month in WIB (D-73). Invoiced: subscription invoices created this month that
- * are not void. Paid: subscription invoices paid this month, whenever they were issued. Comp is not revenue: a comp grant is a `comp`
+ * are not void. Paid: subscription invoices whose money arrived this month (`paidOnSql`, as in the faktur register), whenever they were issued. Comp is not revenue: a comp grant is a `comp`
  * invoice, and a subscription invoice cannot be settled by comp (`subscription_invoice_subscription_chk`). DPP and PPN apart; PPN
  * only for a holder of a `tax.*` capability, since no tax KPI appears without one.
  */
 async function subscriptionRevenue(op: OperatorScope, withPpn: boolean) {
   // lazy: scans subscription_invoice (one row per store and month, no index on created_at or paid_at); index both when the table outgrows a dashboard read (D-73).
   const [r] = await op.exec.execute<{ since: Date | string; invoiced: number; invoiced_dpp: string; invoiced_ppn: string; paid: number; paid_dpp: string; paid_ppn: string }>(sql`
-    with m as (select date_trunc('month', now() at time zone 'Asia/Jakarta') at time zone 'Asia/Jakarta' as since)
+    with m as (select date_trunc('month', now() at time zone 'Asia/Jakarta') at time zone 'Asia/Jakarta' as since, date_trunc('month', now() at time zone 'Asia/Jakarta')::date as first)
     select m.since,
       count(i.id) filter (where i.created_at >= m.since and i.status <> 'void')::int as invoiced,
       coalesce(sum(i.dpp_idr) filter (where i.created_at >= m.since and i.status <> 'void'), 0)::text as invoiced_dpp,
       coalesce(sum(i.ppn_idr) filter (where i.created_at >= m.since and i.status <> 'void'), 0)::text as invoiced_ppn,
-      count(i.id) filter (where i.status = 'paid' and i.paid_at >= m.since)::int as paid,
-      coalesce(sum(i.dpp_idr) filter (where i.status = 'paid' and i.paid_at >= m.since), 0)::text as paid_dpp,
-      coalesce(sum(i.ppn_idr) filter (where i.status = 'paid' and i.paid_at >= m.since), 0)::text as paid_ppn
-    from m left join subscription_invoice i on i.kind = 'subscription' and (i.created_at >= m.since or i.paid_at >= m.since)
+      count(i.id) filter (where i.status = 'paid' and p.paid_on >= m.first)::int as paid,
+      coalesce(sum(i.dpp_idr) filter (where i.status = 'paid' and p.paid_on >= m.first), 0)::text as paid_dpp,
+      coalesce(sum(i.ppn_idr) filter (where i.status = 'paid' and p.paid_on >= m.first), 0)::text as paid_ppn
+    from m left join subscription_invoice i on i.kind = 'subscription' and (i.created_at >= m.since or i.paid_at >= m.since) -- a transfer is recorded on its day or later, never before
+    left join lateral (select ${paidOnSql} as paid_on) p on true
     group by m.since`);
   return {
     since: toDate(r!.since)!,

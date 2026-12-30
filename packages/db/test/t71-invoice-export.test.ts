@@ -44,12 +44,12 @@ describe("T-71 slice 2: seller invoice CSV export (HTTP-29)", () => {
 
     const out = await exportSellerInvoices(seller, { from: "2026-04-01", to: "2026-04-30" });
     const [header, ...rows] = parse(out.csv);
-    expect(out.csv.startsWith('\uFEFF"number",')).toBe(true); // UTF-8 byte order mark for Excel
+    expect(out.csv.startsWith('\uFEFF"nomor_tagihan",')).toBe(true); // UTF-8 byte order mark for Excel
     expect(header).toEqual([...INVOICE_EXPORT_COLUMNS]);
     expect(out.rows).toBe(2);
     expect(rows.map((r) => r[0])).toEqual([voided.number, live.number]); // never toko-b's invoice
     expect(rows[1]).toEqual([
-      live.number, "subscription", "pending", live.periodStart, live.periodEnd, "1", String(live.dppIdr), "false", "", "0", String(live.totalIdr),
+      live.number, "subscription", "pending", live.periodStart, new Date(Date.parse(live.periodEnd) - DAY).toISOString().slice(0, 10), "1", String(live.dppIdr), "", "", "0", String(live.totalIdr),
       "2026-04-30T23:59:59+07:00", `${new Date(live.dueAt.getTime() + 7 * 3_600_000).toISOString().slice(0, 19)}+07:00`, "", "", "", "",
     ]);
     // A formula in a stored free-text field is neutralised with a leading apostrophe, the text itself kept.

@@ -19,7 +19,7 @@ export const NotFilled = () => <span className="text-muted-foreground">belum dii
 
 /** Its form (`tax.manage`); saving comes back to the page it was opened on. */
 export const CompanyPanel = ({ company, from }: { company: CompanyTaxProfile; from: "settings" | "billing" }) => (
-  <SidePanel name="perusahaan" title="Data perusahaan" description="Penjual jasa di faktur pajak. Kosongkan yang belum diketahui." triggerVariant="outline" triggerSize="sm" trigger="Ubah data">
+  <SidePanel name="perusahaan" title="Data perusahaan" description="Penjual jasa di faktur pajak. Nama dan alamat juga tercetak di tagihan penjual, termasuk tagihan lama. Kosongkan yang belum diketahui." triggerVariant="outline" triggerSize="sm" trigger="Ubah data">
     <KeepForm action={setCompanyTaxAction.bind(null, from)} className={keepPanelClass} aria-label="Data perusahaan">
       <PanelBody>
         <div className={field}><Label htmlFor="ct-name">Nama perusahaan</Label><Input id="ct-name" name="legalName" maxLength={150} defaultValue={company.legalName ?? ""} /></div>

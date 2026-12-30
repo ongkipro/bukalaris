@@ -14,7 +14,7 @@ import { unsealTaxValue, type TaxIdentityBinding } from "../tax/seal.ts";
 import { invoiceBreakdown } from "./breakdown.ts";
 import { fakturRecordedMail } from "./dunning.ts";
 import { INVOICE_EXPORT_MAX_DAYS } from "./export.ts";
-import { DAY_MS, jakartaDate } from "./period.ts";
+import { DAY_MS, jakartaDate, monthOf } from "./period.ts";
 import { subscriptionFaktur, subscriptionInvoice } from "./schema-billing.ts";
 
 // T-202: the register of the faktur the team makes by hand in Coretax, one per paid subscription invoice that carries it. Reads need `billing.read`; recording, closing and
@@ -36,6 +36,9 @@ const PER_PAGE = 25;
 const ONE_MINUTE = 60_000;
 const MAX_ROWS = 1000; // lazy: a refusal, not a cut file
 
+/** The WIB day the money of invoice `i` arrived: the transfer date an operator recorded, else the day the invoice was settled. The register and the Owner home count a month by it. */
+export const paidOnSql = sql`coalesce((select (e.detail->>'transferDate')::date from public.subscription_event e where e.invoice_id = i.id and e.kind = 'invoice_marked_paid' order by e.id desc limit 1), (i.paid_at at time zone 'Asia/Jakarta')::date)`;
+
 /** Every invoice that needs a faktur, with its last record. `dueOn` is the 20th of the month after the money arrived (PER-11/PJ/2025 Pasal 44, our reading). */
 const register = sql`(
   select x.*, (x.paid_on is not null and x.state <> 'issued' and x.today > x.due_on) as late from (
@@ -44,7 +47,7 @@ const register = sql`(
       coalesce(f.status, 'none') as state, f.faktur_number, f.faktur_date, t.id as identity_id
     from public.subscription_invoice i
     join public.store s on s.id = i.store_id
-    cross join lateral (select coalesce((select (e.detail->>'transferDate')::date from public.subscription_event e where e.invoice_id = i.id and e.kind = 'invoice_marked_paid' order by e.id desc limit 1), (i.paid_at at time zone 'Asia/Jakarta')::date) as paid_on) p
+    cross join lateral (select ${paidOnSql} as paid_on) p
     left join lateral (select * from public.subscription_faktur f where f.invoice_id = i.id order by f.id desc limit 1) f on true
     left join lateral (select t.id from public.tax_identity t where t.store_id = i.store_id and t.status in ('submitted', 'approved') order by t.version desc limit 1) t on true
     where i.kind = 'subscription' and i.status = 'paid' and i.ppn_idr > 0
@@ -62,14 +65,25 @@ async function rows(exec: Executor, tail: SQL): Promise<FakturRow[]> {
 const DUE_SOON = sql`r.state <> 'issued' and r.due_on <= r.today + 7`;
 const inView = { todo: sql`r.state <> 'issued'`, due: DUE_SOON, done: sql`r.state = 'issued'`, all: sql`true` } as const;
 
-export async function fakturRegister(op: OperatorScope, o: { view: FakturView; page: number }) {
+/** `month` (`YYYY-MM`, by the day the money arrived) narrows `done` and `all`, their counts and the sum; the other two views are work to do, whatever its month. */
+export async function fakturRegister(op: OperatorScope, o: { view: FakturView; page: number; month?: unknown }) {
   await requirePlatformCap(op, "billing.read");
-  const [c] = (await op.exec.execute(sql`select count(*) filter (where ${inView.todo})::int as todo, count(*) filter (where ${inView.due})::int as due, count(*) filter (where ${inView.done})::int as done, count(*)::int as all, count(*) filter (where r.late)::int as late, (min(r.paid_on) filter (where ${inView.todo}))::text as oldest from ${register}`)) as unknown as (Record<FakturView, number> & { late: number; oldest: string | null })[];
-  const { late, oldest, ...counts } = c!;
+  const month = o.view === "done" || o.view === "all" ? monthOf(o.month) : null;
+  const inMonth = month ? sql`r.paid_on >= ${`${month}-01`}::date and r.paid_on < ${`${month}-01`}::date + interval '1 month'` : sql`true`;
+  const shown = sql`${inView[o.view]} and ${inMonth}`;
+  const [c] = (await op.exec.execute(sql`select count(*) filter (where ${inView.todo})::int as todo, count(*) filter (where ${inView.due})::int as due, count(*) filter (where ${inView.done} and ${inMonth})::int as done, count(*) filter (where ${inMonth})::int as all,
+    count(*)::int as ever, count(*) filter (where r.late)::int as late, (min(r.paid_on) filter (where ${inView.todo}))::text as oldest, coalesce(json_agg(distinct to_char(r.paid_on, 'YYYY-MM')), '[]') as months,
+    coalesce(sum(r.dpp_idr) filter (where ${shown}), 0)::text as price, coalesce(sum(r.ppn_idr) filter (where ${shown}), 0)::text as ppn, coalesce(sum(r.total_idr) filter (where ${shown}), 0)::text as total from ${register}`)) as unknown as (Record<FakturView, number> & { ever: number; late: number; oldest: string | null; months: string[]; price: string; ppn: string; total: string })[];
+  const { ever, late, oldest, months, price, ppn, total, ...counts } = c!;
   const pages = Math.max(1, Math.ceil(counts[o.view] / PER_PAGE));
   const page = Math.min(Math.max(1, o.page), pages);
-  // Late first, then what is due soonest; a recorded one has nothing due, so newest money first.
-  return { rows: await rows(op.exec, sql`where ${inView[o.view]} order by r.late desc, (r.state = 'issued'), case when r.state <> 'issued' then r.due_on end, r.paid_on desc, r.number limit ${PER_PAGE} offset ${(page - 1) * PER_PAGE}`), counts, late, /** The day the oldest money without a faktur arrived. */ oldest, page, pages, total: counts[o.view] };
+  return {
+    // Late first, then what is due soonest; a recorded one has nothing due, so newest money first.
+    rows: await rows(op.exec, sql`where ${shown} order by r.late desc, (r.state = 'issued'), case when r.state <> 'issued' then r.due_on end, r.paid_on desc, r.number limit ${PER_PAGE} offset ${(page - 1) * PER_PAGE}`),
+    counts, late, /** The day the oldest money without a faktur arrived. */ oldest, page, pages, total: counts[o.view],
+    /** Invoices of any state and month. */ ever, /** The month in force; null: all of them. */ month, /** Every month in which money arrived, newest first. */ months: months.sort().reverse(),
+    /** Of the whole filter, not of the page. */ sum: { priceIdr: Number(price), ppnIdr: Number(ppn), totalIdr: Number(total) },
+  };
 }
 
 const uuid = z.uuid();

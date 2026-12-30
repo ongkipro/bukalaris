@@ -457,7 +457,7 @@ test("T-195: a bank transfer is asked for, approved by another person who sees t
   await expect(page.locator("main")).toContainText(number);
 });
 
-test("invoice CSV export (SC-31, HTTP-29): the own store's invoices as stored, never another store's, a refused range back on the form, audited", async ({ page, request }, info) => {
+test("invoice CSV export (SC-31, HTTP-29): the own store's invoices with the figures of the invoice page, never another store's, a refused range back on the form, audited", async ({ page, request }, info) => {
   const slug = `csv-${unique(info)}`;
   const email = `${slug}@bukalaris.local`;
   const storeId = seedStore(slug, email);
@@ -479,9 +479,9 @@ test("invoice CSV export (SC-31, HTTP-29): the own store's invoices as stored, n
   const file = readFileSync(await download.path(), "utf8");
   expect(file.startsWith("\uFEFF")).toBe(true); // UTF-8 byte order mark for Excel
   const lines = file.slice(1).trimEnd().split("\r\n");
-  expect(lines[0]).toBe('"number","kind","status","period_start","period_end_exclusive","term_months","dpp_idr","ppn_enabled","ppn_rate_bps","ppn_idr","total_idr","created_at","due_at","paid_at","settlement_source","voided_at","void_reason"');
+  expect(lines[0]).toBe('"nomor_tagihan","jenis","status","periode_mulai","periode_sampai","lama_bulan","harga","dpp_nilai_lain","tarif_persen","ppn","total","dibuat","jatuh_tempo","dibayar","cara_bayar","dibatalkan","alasan_batal"');
   expect(lines).toHaveLength(2);
-  expect(lines[1]).toContain(`"${mine.number}","subscription","pending","${mine.periodStart}","${mine.periodEnd}"`);
+  expect(lines[1]).toContain(`"${mine.number}","Langganan","Menunggu pembayaran","${mine.periodStart}","${new Date(Date.parse(mine.periodEnd) - 86_400_000).toISOString().slice(0, 10)}"`);
   expect(lines[1]).toContain(`"${mine.totalIdr}"`);
   expect(lines.join("\n")).not.toContain(theirs.number);
 
