@@ -1,0 +1,103 @@
+# Staging on a server: the production images on demo data, reachable only from the server itself (docs/DEPLOY-COOLIFY.md "Staging").
+# No real mail, courier, payment or ad platform: every origin is localhost, which is what switches the simulations on. Never give it a domain.
+# All services share the network of `db`, so the database and the app are loopback for each other and nothing joins the proxy's network.
+# Use: scripts/staging.sh up | reset | down
+name: bukalaris-staging
+
+x-logging: &logging
+  driver: json-file
+  options: { max-size: 5m, max-file: "2" }
+
+x-app: &app
+  network_mode: service:db
+  env_file: ${STAGING_ENV_FILE:?}
+  logging: *logging
+
+x-env: &env
+  BETTER_AUTH_URL: http://localhost:3630
+  DATABASE_URL: postgres://bukalaris_app:bukalaris_app@127.0.0.1:5432/bukalaris_staging
+  PLATFORM_DATABASE_URL: postgres://bukalaris_platform:bukalaris_platform@127.0.0.1:5432/bukalaris_staging
+  MIGRATION_DATABASE_URL: postgres://bukalaris_owner:bukalaris_owner@127.0.0.1:5432/bukalaris_staging
+  MAIL_MODE: local
+  PROVIDER_CHECK_FAKE: "1"
+  DEV_OUTBOX: "1"
+  RELEASE_REVISION: ${STAGING_REVISION:-}
+
+x-jobs: &jobs
+  <<: *app
+  image: bukalaris-staging-jobs
+  build: { context: ., dockerfile: apps/web/Dockerfile, target: migrate }
+  environment: *env
+
+services:
+  db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_PASSWORD: staging # demo data, no port; the login roles below use their placeholder passwords too
+      POSTGRES_DB: bukalaris_staging
+    ports: ["127.0.0.1:3630:3630"]
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./packages/db/docker/05-roles.sql:/docker-entrypoint-initdb.d/05-roles.sql:ro
+      - ./packages/db/docker/staging-owner.sql:/docker-entrypoint-initdb.d/10-owner.sql:ro
+    healthcheck:
+      # Over TCP: during the first start PostgreSQL answers on its socket before the roles exist.
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U postgres -d bukalaris_staging"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+    restart: unless-stopped
+    mem_limit: 768m
+    logging: *logging
+
+  migrate:
+    <<: *jobs
+    restart: "no"
+    depends_on: { db: { condition: service_healthy } }
+    volumes: [media:/data/media, private-media:/data/private-media]
+
+  # The seeds need packages the production images leave out, so they run from the build stage. Both do nothing when the data exists.
+  seed:
+    <<: *app
+    image: bukalaris-staging-seed
+    build: { context: ., dockerfile: apps/web/Dockerfile, target: build }
+    restart: "no"
+    user: "10001:10001"
+    working_dir: /repo/packages/db
+    command: ["sh", "-c", "node src/seed.ts && node src/demo/seed-demo.ts"]
+    environment: { <<: *env, NODE_ENV: development, MEDIA_DIR: /data/media, PRIVATE_MEDIA_DIR: /data/private-media }
+    depends_on: { migrate: { condition: service_completed_successfully } }
+    volumes: [media:/data/media, private-media:/data/private-media]
+
+  web:
+    <<: *app
+    image: bukalaris-staging-web
+    build: { context: ., dockerfile: apps/web/Dockerfile, target: runner }
+    environment: { <<: *env, PORT: "3630" }
+    healthcheck: { test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:3630/api/health || exit 1"], interval: 30s, timeout: 3s, start_period: 20s }
+    depends_on: { seed: { condition: service_completed_successfully } }
+    volumes: [media:/data/media, private-media:/data/private-media]
+    restart: unless-stopped
+    mem_limit: 768m
+
+  worker:
+    <<: *jobs
+    command: ["node", "src/worker.ts"]
+    depends_on: { seed: { condition: service_completed_successfully } }
+    restart: unless-stopped
+    stop_grace_period: 60s
+    mem_limit: 384m
+
+  cleanup:
+    <<: *jobs
+    command: ["sh", "-c", "while :; do node src/cleanup.ts || true; sleep 600; done"]
+    init: true
+    depends_on: { seed: { condition: service_completed_successfully } }
+    volumes: [private-media:/data/private-media]
+    restart: unless-stopped
+    mem_limit: 256m
+
+volumes:
+  pgdata:
+  media:
+  private-media:

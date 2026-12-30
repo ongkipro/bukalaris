@@ -3456,3 +3456,10 @@ the one failure was the sign-in limit above. Screens were read at 320 px and des
 - Not checked: `pnpm verify:docker` locally (the `image` job of CI covers the image), a real phone, the invoice CSV in Excel on Windows with Indonesian settings, "Ubah pesanan" without JavaScript, and changing a bank-transfer order in the browser (the database tests cover it).
 - CI on pull request #97, commit `3dc02aaa`: all eight checks passed.
 - After the merge, tests only, no change to the application: a transfer order is changed in the browser and the buyer's first confirmation shows no account to pay to any more; an order of the paused gateway opens as a transfer; an order is changed without JavaScript; the usual COD amount leaves replaced orders out (broken on purpose: that test failed; restored, 18 of 18). The two browser tests passed three times at each width, 12 of 12. In the run before, one had failed at 320 px: the order was made, but its confirmation showed after the 5 seconds the test waits, while database tests ran beside it.
+
+## 2026-12-31 — Server and Cloudflare prepared for the first deploy
+
+- Changed live, with the owner's approval: mail token in Coolify (its build-time flag off, value unchanged); Origin CA certificates and the proxy file on the server; both zones Full (strict), always HTTPS, TLS 1.2 minimum. No DNS record, no deploy. Undo: remove `/data/coolify/proxy/dynamic/bukalaris.yaml`, set the zones back to Full.
+- Seen after it: the right certificate for three of our hosts, 503 because no web service runs yet; the other services on the server answered as before.
+- Found: no Bukalaris container runs there, against what `STATUS.md` said; an empty development database is left from 2026-12-24.
+- Not checked: a real mail, Workers Paid, the firewall rules themselves.

@@ -18,14 +18,14 @@ Updated: 2026-12-30. `main` is at `git log -1 origin/main` and holds T-159 to T-
 
 **Payment at launch:** bank transfer, confirmed by the owner on 2026-12-28; the gateway stays off (D-79).
 
-**Deploys:** the server's automatic deploy is off (read from Coolify on 2026-12-27), so a merge to `main` does not deploy; a deploy is started by hand after the owner approves it. The server still runs the build of #87 from 2026-12-24, without a public address. The deploy of #88 that day failed because `CLOUDFLARE_EMAIL_API_TOKEN` is empty there and the compose file requires it; on 2026-12-27 it was the only required setting without a value. The database was prepared with 50 migrations, so the next deploy must apply the newer ones.
+**Deploys:** the server's automatic deploy is off, so a merge to `main` does not deploy; a deploy is started by hand after the owner approves it. No Bukalaris container runs on the server (seen on 2026-12-30; an earlier version of this file said it runs the build of #87, which was wrong). What Coolify shows as "running" is an empty development database, a leftover of the first attempt of 2026-12-24. The production database holds 50 migrations, no store and no user, so the first deploy applies `0050` to `0071`.
 
-**Waits for the owner (asked on 2026-12-28, not ready yet):**
-1. Workers Paid on the Cloudflare account that holds `bukalaris.com`; without it mail reaches verified addresses only. Not checked whether it is active.
-2. A mail token with Account > Email Sending > Edit, pasted in Coolify as `CLOUDFLARE_EMAIL_API_TOKEN` (production). No deploy succeeds without it.
-3. A short-lived token for the zones `bukalaris.com` and `bukalaris.id` with DNS, SSL and Certificates, and Zone Settings (all Edit), kept in the local secrets file as `CLOUDFLARE_BUKALARIS_API_TOKEN`, never in Coolify.
+**Ready since 2026-12-30:** the mail token in Coolify (active; a real mail still has to prove it), Origin CA certificates for both zones on the server (to 2041-12-26), the proxy file, Full (strict), always HTTPS, and TLS 1.2 as minimum. The proxy shows the right certificate for `bukalaris.com`, `app.bukalaris.com` and a store on `bukalaris.id`, and answers 503 until the web service runs. The settings check, run outside the images with the values of Coolify, names only the two media folders, which exist inside the images.
+1. Waits for the owner: approval of the first deploy, and after it of the proxied DNS records (apex and `*` of both zones), which open the site.
+2. Waits for the owner: whether Workers Paid is active on the Cloudflare account of `bukalaris.com`; without it mail reaches verified addresses only.
+3. Waits for the owner: an end date for the zone token `CLOUDFLARE_BUKALARIS_API_TOKEN` (local secrets file, never in Coolify), or its removal after the DNS step; the server also asks for a restart, which stops another live service on it for a moment.
 
-**Resume here** when the tokens are there: check the server without changing it; show the owner the plan for the Origin CA certificates, the proxy file, Full (strict) and the proxied DNS records (apex and `*` of both zones); check that the Vultr firewall lets only Cloudflare reach 80/443; then ask for the first deploy. Read on 2026-12-28: both zones use Cloudflare's name servers and have no address records; the SPF, DKIM and DMARC records of the sender domain are public.
+**Resume here:** ask for the first deploy, then follow "First public deploy" in `docs/DEPLOY-COOLIFY.md` from step 2; steps 1, 4 and 5 are done. The firewall rules could not be read again (the Vultr API refuses this network); from outside, 80, 443 and 8000 do not answer. Load balancing, spare server and crawlers: "One server, and what a second one needs" there.
 
 **Before the first store:** DNS, certificates and the first deploy, one proven mail, backups that leave the server encrypted, the console staff accounts, the adviser review of the seller terms, and a live proof of a Mengantar booking.
 
@@ -52,7 +52,7 @@ This file owns the current state and the next task. Evidence: `BUILD-LOG.md`, `d
 
 ## Next
 
-1. The live steps of "Resume here" above, when the tokens are there.
+1. The live steps of "Resume here" above, when the owner approves them.
 2. Then `docs/RUNBOOK.md` "Opening the first store" with the first invited store.
 
 Later work and what each waits for: the open-task index in `docs/TASKS.md` and `docs/design/DASHBOARD-NEEDS.md` section 7. Two major upgrades wait on purpose: postgres.js 4 (until a stable Drizzle supports it) and TypeScript 7 (until typescript-eslint does).
@@ -61,7 +61,7 @@ Later work and what each waits for: the open-task index in `docs/TASKS.md` and `
 
 | Item | Who | Blocks |
 |---|---|---|
-| Mail token and Workers Paid, the short-lived DNS token, approval of the first deploy | Owner | The site going online |
+| Workers Paid, approval of the first deploy and of the DNS records | Owner | The site going online |
 | R2 bucket, its token and the offline key pair of the offsite backup (`docs/RUNBOOK.md` "Offsite copy") | Owner | The first real store (D-19) |
 | Names of three console people, and of who leads when data leaks | Owner | Opening a store |
 | Subscription bank account, NPWP, address and PKP date (`/admin/settings`) | Owner | The first subscription payment and faktur |
