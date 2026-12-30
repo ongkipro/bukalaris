@@ -3428,3 +3428,29 @@ the one failure was the sign-in limit above. Screens were read at 320 px and des
 - Screens of the themes at 320, 390, 820 and 1366 px: nothing wider than the screen, by agy's measurement; the before and after sheets were read. Not looked at: theme settings other than the default, a sold-out product, an empty collection, a paused store, and pages without JavaScript.
 - `pnpm verify:docker` was not run locally; the `image` job of CI covers the image.
 - Shipping quotes were tested against fake answers, not against the live courier service.
+
+## 2026-12-30 — T-222: changing an open order, and the postponed findings of T-221 (branch `task/after-96`, local, not deployed)
+
+**Changed.** Scope is under T-222 in `docs/TASKS.md`; decisions D-117 and D-118; migrations `0070` and `0071`.
+- Orders: "Ubah pesanan" ends an open order and places its replacement in one transaction.
+- Billing: month and sum on the faktur register, the same day rule on the Owner home, company name and address on the printed invoice, invoice CSV from the invoice's own amounts.
+- Seller Admin: a notice when a person is moved to another store. The question before unsaved settings are left opened under the phone's menu, and choosing another theme dropped unsaved settings without asking; both repaired.
+- Storefront: a store with five or more collections made the page wider than a 320 px screen. Repaired.
+
+**Looked at** what T-218 left open: 135 views of the three themes (five combinations of settings, home, collection and product, at 320, 768 and 1366 px) and 45 views of edge states (sold out, empty collection, search and cart, no products, closed for a while). Only the wide tabs were wrong. Without JavaScript a product still reaches the checkout.
+
+**Independent review** (static, a separate agent): CHANGES REQUIRED, six findings, all repaired.
+- A form left open undid a correction a colleague had saved since. It is refused now, and the form starts over.
+- A replaced order was still counted in the sum of a period, in "Pembatalan & retur" and in the usual COD amount.
+- After two quick changes the mail named an order the buyer had never heard of, and a changed e-mail address left the old one without a word.
+- An unpaid gateway order opened as COD in the form.
+- The form did not mention a used flash sale.
+- The repairs were not reviewed again. Four of the new rules were broken on purpose: four named tests failed; restored, 17 of 17. The COD amount and the gateway default have no test of their own.
+
+**Checks.**
+- Database, whole suite on the final code: 3158 of 3158 in 200 files.
+- Both migrations ran on a populated copy.
+- Lint, type checks, production build, code map, system map, contrast, operations and migration checks pass.
+- Browser, whole suite on the final build, three parts side by side: desktop 310 passed, 4 skipped; 320 px 305 passed, 1 failed, 8 skipped; host mode, gateway and 480 px 106 of 106. The failure, in `orders-contact-bulk.spec.ts`: the search did not open after Ctrl K. The unchanged file then passed twice, 10 of 10. The likely cause is that the key came before the page had its scripts, on a busy machine; the test now presses again until the search opens, and passes at both widths.
+- The new screens were read at 320 px and at desktop.
+- Not checked: `pnpm verify:docker` locally (the `image` job of CI covers the image), a real phone, the invoice CSV in Excel on Windows with Indonesian settings, "Ubah pesanan" without JavaScript, and changing a bank-transfer order in the browser (the database tests cover it).

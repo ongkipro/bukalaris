@@ -31,6 +31,14 @@ test("a member changes an open order: the new total beside the old one, one repl
   await quantity.blur();
   await expect(page.getByTestId("replaced-total")).toContainText("naik");
   await evidence(page, info, "t222-form");
+  // The form of a moment before a colleague's correction starts over instead of undoing it; what is chosen in the address goes.
+  const chosen = page.url();
+  await page.goto(chosen.replace(/sejak=\d+/, "sejak=1"));
+  await expect(page.getByRole("alert").filter({ hasText: `Pesanan #${old} baru saja diubah orang lain.` })).toBeVisible();
+  await page.getByRole("link", { name: "Mulai lagi" }).click();
+  await expect(page.getByRole("spinbutton", { name: /^Jumlah Kaos Katun Basic/ })).toHaveValue("1");
+  await page.goto(chosen);
+  await expect(page.getByTestId("replaced-total")).toContainText("naik");
   const now = (await page.getByTestId("chat-order-total").textContent())!;
   const form = page.url();
   await page.getByRole("button", { name: "Simpan perubahan" }).click();

@@ -6,6 +6,8 @@ Updated: 2026-12-30. `main` is at `git log -1 origin/main` and holds T-159 to T-
 
 **Merged with #96 (`d07b704b`, 2026-12-30), not deployed:** T-218 to T-221: three storefront themes with their own settings (D-116, migration `0069`), testimonials with photos, shipping quotes with fewer provider calls, and an audit of orders, settings, invoices, roles and the Owner console with its repairs. Checks are in `BUILD-LOG.md` 2026-12-30.
 
+**Ready on `task/after-96` (local, 2026-12-30), not pushed:** T-222: "Ubah pesanan" for an order nobody confirmed, paid or booked (D-117, migration `0070`), the faktur register by month and one rule for the month of subscription income (D-118, migration `0071`), an invoice CSV that equals the invoice, a notice when a person is moved to another store, and repairs of the theme screens. D-117 and D-118 wait for the owner's confirmation. Checks are in `BUILD-LOG.md` 2026-12-30.
+
 **Production, prepared on 2026-12-24:** the server with Coolify, PostgreSQL 17 without a public port (five roles, 50 migrations, no data), hourly backups on the server with a proven restore, the application's settings, and the sender domain for mail (D-106). Procedure and order: `docs/DEPLOY-COOLIFY.md`.
 
 **Review of T-204 to T-209:** two independent passes on 2026-12-26; findings and what was not covered are under T-209 in `docs/TASKS.md`. The owner confirmed D-110.

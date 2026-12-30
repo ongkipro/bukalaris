@@ -241,8 +241,12 @@ test("orders are found by product, courier and date, tab counts follow, and Ctrl
   await page.goto("/seller/orders?q=tidak-ada-barang-ini");
   await expect(page.getByLabel("Cari pesanan")).toHaveValue("tidak-ada-barang-ini"); // an empty result keeps the way back
 
-  await page.keyboard.press("Control+k");
+  // The shortcut is only heard once the page has its scripts.
   const dialog = page.getByRole("dialog", { name: "Pencarian" });
+  await expect(async () => {
+    if (!(await dialog.isVisible())) await page.keyboard.press("Control+k");
+    await expect(dialog).toBeVisible({ timeout: 2_000 });
+  }).toPass({ timeout: 20_000 });
   await dialog.getByRole("combobox").fill(phone);
   await expect(dialog.getByRole("option", { name: /Lihat semua di Pesanan/ })).toBeVisible();
   await expect(dialog.getByRole("option", { name: /Lihat semua di Pelanggan/ })).toBeVisible();
