@@ -377,7 +377,7 @@ export const DEMO_STORES: DemoStore[] = [
         reply: "Terima kasih ulasannya, Kak! Senang formulanya cocok di kulit Kakak. Jangan lupa lanjutkan dengan pelembap dan sunscreen di pagi hari ya.",
       },
       { rating: 5, body: "Toner mawarnya ringan dan cepat meresap, wanginya lembut alami. Pengemasan rapi pakai bubble wrap tebal." },
-      { rating: 4, body: "Serumnya tidak lengket saat ditimpa sunscreen. Baru pakai seminggu dan kulit terasa lebih halus." },
+      { rating: 4, body: "Baru pakai seminggu dan kulit terasa lebih halus. Wanginya tidak menyengat, pengiriman juga cepat." },
       { rating: 5, body: "Sunscreen-nya beneran ringan tanpa white cast, enak dipakai di bawah bedak.", waiting: true },
     ],
     products: [

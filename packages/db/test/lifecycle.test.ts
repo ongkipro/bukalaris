@@ -37,6 +37,11 @@ describe("store suspension (PR-1)", () => {
       role: "staff",
       stores: [b.storeId],
     });
+    // The seller is told which store was left; only a member learns its name.
+    expect(ctx).toMatchObject({ moved: { from: "Toko toko-a" } });
+    const c = await makeStore("toko-c");
+    expect(await sellerContext(db, a.ownerId, c.storeId)).toMatchObject({ ok: true, moved: { from: null } });
+    for (const asked of [undefined, b.storeId]) expect(await sellerContext(db, a.ownerId, asked)).not.toHaveProperty("moved");
 
     await setStoreStatus(b.op, b.storeId, { status: "suspended", reason: "Uji semua toko" });
     expect(await sellerContext(db, a.ownerId, a.storeId)).toMatchObject({ ok: false, reason: "suspended", storeName: "Toko toko-a" });

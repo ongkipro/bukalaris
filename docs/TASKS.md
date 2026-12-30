@@ -3757,28 +3757,28 @@ Source: [ADR-0013](adr/ADR-0013-seller-owned-shipping-and-payment-accounts.md), 
 - Not done: a photo per testimonial; a picture block beside it serves meanwhile.
 
 ### T-218 — Three storefront themes with settings: Etalase, Minimalis, Galeri
-- Status: Done locally on `task/after-95`, not merged
+- Status: Merged with #96, not deployed
 - Primary requirement: PR-9
 - Risk Level: R2; migration `0069`
 - Constraints: D-116 (supersedes D-90), D-56 (a draft never reaches the public shop).
 - Done when: `t218-store-themes.test.ts`, `t218-theme-form.test.ts`, `store-template.test.ts`, `demo.test.ts`, `e2e/t218-wall.spec.ts`, `e2e/theme-plugins.spec.ts` and `e2e/t10-theme-preview.spec.ts` pass on the final build, and the three themes are seen at phone, tablet and desktop width.
 
 ### T-219 — A photo per testimonial, and a new block above the order section
-- Status: Done locally on `task/after-95`, not merged; no migration
+- Status: Merged with #96, not deployed; no migration
 - Primary requirement: PR-9
 - Risk Level: R1
 - Constraints: D-115; a photo of a buyer needs the buyer's consent, which the form says.
 - Done when: `landing.test.ts` and `e2e/landing.spec.ts` at 320 px and desktop pass.
 
 ### T-220 — Faster, clearer area search and shipping quote at checkout
-- Status: Done locally on `task/after-95`, not merged; no migration, no own area database
+- Status: Merged with #96, not deployed; no migration, no own area database
 - Primary requirement: PR-9
 - Risk Level: R2
 - Constraints: areas and prices come only from the store's own courier account; no live call was made.
 - Done when: the shipping tests of `packages/db/test` and the checkout e2e specs pass on the final build; a live area search is made before the first store.
 
 ### T-221 — Audit of orders, shop settings, invoices, roles and the Owner console, and the repairs
-- Status: Done locally on `task/after-95`, not merged; no migration. The commits carry the number T-218.
+- Status: Merged with #96, not deployed; no migration. The commits carry the number T-218.
 - Primary requirement: PR-9
 - Risk Level: R3 (money, access and mail); an independent static review ran on 2026-12-30
 - Scope: five lanes, each with its own findings: order pages and buyer order status, shop settings and roles, subscription invoices, Owner console, and the code map with the documents.

@@ -176,6 +176,22 @@ test("C24: the Pesanan row and the page title follow new orders while the tab is
   await expect(page).toHaveTitle(/^\(7\) Bantuan/);
 });
 
+test("a store that can no longer be opened is named once, and the page says which store is open instead", async ({ page }) => {
+  const one = seedFixtureStore("w2-moved");
+  await login(page, one.email);
+  await page.goto("/seller");
+  await expect(page.getByTestId("store-moved")).toHaveCount(0);
+  // The browser still remembers a store this account has no part in.
+  await page.context().addCookies([{ name: "__Host-bl_store", value: "999999", url: new URL(page.url()).origin.replace("http:", "https:"), secure: true }]);
+  await page.goto("/seller/orders");
+  await expect(page.getByTestId("store-moved")).toContainText(`Kamu sekarang di ${one.name}.`);
+  await page.getByRole("button", { name: "Mengerti" }).click();
+  await expect(page).toHaveURL(/\/seller/);
+  await expect(page.getByTestId("store-moved")).toHaveCount(0);
+  await page.goto("/seller/orders");
+  await expect(page.getByTestId("store-moved")).toHaveCount(0);
+});
+
 test("F-11: switching the store keeps the page and drops what was typed for the store before", async ({ page }) => {
   const one = seedFixtureStore("w2-switch-a");
   const two = seedFixtureStore("w2-switch-b");

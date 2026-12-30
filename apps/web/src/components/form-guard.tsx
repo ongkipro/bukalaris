@@ -20,8 +20,8 @@ export const fieldDiffers = (el: Element) => {
 };
 export const differs = (form: HTMLFormElement) => [...form.elements].some(fieldDiffers);
 
-/** A link on this page to another starting text (`?mulai=`, new pages): it fills the fields anew. A panel of the page does not. */
-const refills = (a: HTMLAnchorElement) => new URLSearchParams(a.search).get("mulai") !== new URLSearchParams(location.search).get("mulai");
+/** A link on this page to another starting text (`?mulai=`, new pages) or another theme (`?tema=`): it fills the fields anew. A panel of the page does not. */
+const refills = (a: HTMLAnchorElement) => ["mulai", "tema"].some((k) => new URLSearchParams(a.search).get(k) !== new URLSearchParams(location.search).get(k));
 
 /** Where the reader was going: a link of the console, or one step back. */
 export type Leaving = { href: string } | "back";
@@ -55,6 +55,7 @@ export function useLeaveGuard(unsaved: () => boolean, ask: (to: Leaving) => void
       if (!a || (a.target && a.target !== "_self") || a.hasAttribute("download") || a.origin !== location.origin || (a.pathname === location.pathname && !refills(a)) || !latest.current.unsaved()) return;
       e.preventDefault();
       e.stopImmediatePropagation(); // nor does a second guard on the page ask again
+      a.closest<HTMLElement>("[popover]")?.hidePopover?.(); // the phone's menu lies over everything, the question too
       latest.current.ask({ href: a.pathname + a.search + a.hash });
     };
     window.addEventListener("beforeunload", onUnload);

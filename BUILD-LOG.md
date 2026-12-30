@@ -3402,7 +3402,7 @@ the one failure was the sign-in limit above. Screens were read at 320 px and des
 - 2026-12-30: the button under the subheadline is gone from the page, the editor and the demo. Again 26 of 26 and 4 of 4 in the database files, and 14 of 14 at 320 px and at desktop (landing, offers, availability, affiliate links).
 - 2026-12-30, tidier layout and full-width pictures: agy reviewed the page on its own copy and three reviewers checked the draft; what they reproduced is repaired (text against the opening picture, a caption against the next band, "Pesan" leaving no room above the heading, an order error shown far above the form, a flash note said twice after its end, focus on the video, enlarged text and long words scrolling sideways). 20 of 20 at 320 px and at desktop (landing, offers, availability, affiliate links, storefront offers). Read at 320, 390 and 1280 px, and at 320 px with text at 150% and 200%.
 
-## 2026-12-30 — T-218 to T-221: three themes, testimonials with photos, shipping quotes, and an audit with its repairs (branch `task/after-95`, not merged, not deployed)
+## 2026-12-30 — T-218 to T-221: three themes, testimonials with photos, shipping quotes, and an audit with its repairs (branch `task/after-95`, merged with #96, not deployed)
 
 **Changed.** Scope and limits are under each task in `docs/TASKS.md`; decision D-116; migration `0069`.
 - T-218: Etalase, Minimalis and Galeri, chosen under "Tema" in the side menu, each with its own settings beside a live preview.

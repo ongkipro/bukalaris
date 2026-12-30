@@ -1,4 +1,4 @@
-import { expect, type Page } from "@playwright/test";
+import { expect, test as plain, type Page } from "@playwright/test";
 import { execFileSync } from "node:child_process";
 import { resolve } from "node:path";
 import { evidence, inMenu, login, seedFixtureStore, test } from "./helpers";
@@ -217,6 +217,21 @@ test("owner sets a theme up beside a live preview; the shop changes only with th
   await expect(page.getByTestId("home-picks")).toBeVisible();
   await expect(page.getByTestId("home-story")).toContainText("Dijahit di Bandung");
   await evidence(page, info, "theme-atur-saved");
+});
+
+// `plain`: the shared `test` answers every question by itself.
+plain("another theme is not opened over unsaved changes without asking", async ({ page }) => {
+  const { email } = seedFixtureStore("temajaga");
+  await login(page, email);
+  await page.goto("/seller/theme/atur?tema=galeri", { waitUntil: "networkidle" });
+  await page.getByLabel("Pengumuman di atas toko").fill("Belum disimpan");
+  await inMenu(page, () => page.getByRole("navigation", { name: "Seller", exact: true }).getByRole("link", { name: "Atur tema", exact: true }).click());
+  await expect(page.locator("#shell-nav:popover-open"), "the phone's menu does not cover the question").toHaveCount(0);
+  const ask = page.getByRole("alertdialog", { name: "Tinggalkan halaman ini?" });
+  await expect(ask).toContainText("Perubahan yang belum disimpan akan hilang.");
+  await ask.getByRole("button", { name: "Tinggalkan" }).click();
+  await expect(page).toHaveURL(/\/seller\/theme\/atur$/);
+  await expect(page.getByLabel("Pengumuman di atas toko")).toHaveValue("");
 });
 
 test("a store with many collections never widens the page, in any theme", async ({ page }) => {

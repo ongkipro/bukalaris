@@ -5,7 +5,7 @@ import { SupportContact } from "@/components/support-contact";
 import { ReadOnlyProvider } from "@/components/read-only";
 import { StoreLabel, StoreSwitcher } from "@/components/store-switcher";
 import { portalCsrfToken } from "@/lib/auth-csrf";
-import { CsrfProvider } from "@/lib/auth-csrf-form";
+import { CsrfField, CsrfProvider } from "@/lib/auth-csrf-form";
 import { billingStateLabel, daysUntil } from "@/lib/billing";
 import { seller } from "@/lib/context";
 import { tanggal, tanggalIso } from "@/lib/format";
@@ -83,6 +83,17 @@ export default async function SellerLayout({ children }: LayoutProps<"/seller">)
       {ctx.ok ? (
         <>
           {waiting.late && <LateOrdersBar late={waiting.late} hrefs={{ late: lateHref(48), veryLate: lateHref(72) }} renew={!ctx.scope.billing.writable} />}
+          {/* The store in the cookie is suspended or not this account's: say so once, until the reader has seen it or picks a store. A stale cookie of another account reads the same as a removal. */}
+          {ctx.moved && (
+            <aside aria-label="Toko berganti" data-testid="store-moved" className="mb-6 flex flex-wrap items-center justify-between gap-x-4 gap-y-1 rounded-lg bg-warning-soft px-4 py-2 text-sm print:hidden">
+              <span>{ctx.moved.from ? `Toko ${ctx.moved.from} sedang ditangguhkan.` : "Toko yang terakhir dibuka di sini tidak ada di akunmu."} Kamu sekarang di <strong>{ctx.scope.storeName}</strong>.</span>
+              <form action={switchStore}>
+                <CsrfField />
+                <input type="hidden" name="storeId" value={ctx.scope.storeId} />
+                <button className="inline-flex min-h-6 items-center font-medium underline underline-offset-4 max-sm:min-h-11">Mengerti</button>
+              </form>
+            </aside>
+          )}
           <PlatformNotices notices={notices} />
           {/* T-50 (UX-18): unpaid: until when everything still works, then the same restriction the server enforces on every write. No role="status": each page keeps its one live region. */}
           {ctx.scope.billing.graceEndsAt && (

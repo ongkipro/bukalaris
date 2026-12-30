@@ -140,7 +140,13 @@ export function requireCap(scope: SellerScope, cap: Capability): void {
 }
 
 export type SellerContext =
-  | { ok: true; scope: SellerScope; stores: { id: number; name: string }[] }
+  | {
+      ok: true;
+      scope: SellerScope;
+      stores: { id: number; name: string }[];
+      /** The preferred store could not be opened and `scope` is another one: its name while the user is still a member (it is suspended), else null. */
+      moved?: { from: string | null };
+    }
   | { ok: false; reason: "no_membership" | "suspended" | "identity_suspended"; storeName?: string };
 
 /**
@@ -175,7 +181,8 @@ export async function sellerContext(
     billing: await billingAccess({ exec, storeId: row.storeId }, now),
     sessionId: null,
   } as SellerScope;
-  return { ok: true, scope, stores: active.map((r) => ({ id: r.storeId, name: r.name })) };
+  const moved = requestedStoreId !== undefined && requestedStoreId !== row.storeId && { from: rows.find((r) => r.storeId === requestedStoreId)?.name ?? null };
+  return { ok: true, scope, stores: active.map((r) => ({ id: r.storeId, name: r.name })), ...(moved && { moved }) };
 }
 
 /** The same scope bound to the session of the request (the web layer reads it from the server-side session, never from a form). */
