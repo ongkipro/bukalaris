@@ -2,7 +2,7 @@ import { expect, type Browser, type Page, type TestInfo } from "@playwright/test
 import { execFileSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { resolve } from "node:path";
-import { chooseDestination, evidence, login, seedFixtureStore, testPhone, test } from "./helpers";
+import { activateNoJs, chooseDestination, evidence, headerMenu, login, seedFixtureStore, testPhone, test } from "./helpers";
 
 // The order work queues, at desktop and 320 px: money to give back, goods to check, a parcel in trouble, a booking under way and the bill of a transfer.
 
@@ -283,4 +283,62 @@ test("the Mengantar balance stands on the shipping queue and in Keuangan with th
   await expect(page.getByTestId("ship-row")).toHaveCount(1);
   await expect(balance).toHaveCount(0);
   await expect(page.getByText("1.234.567")).toHaveCount(0);
+});
+
+// T-222: "Ubah pesanan" of a transfer nobody paid yet.
+test("an unpaid transfer is changed: it stays a transfer, the buyer's page of the old one asks for no money, and the new one waits for its own", async ({ page, browser }, info) => {
+  test.setTimeout(150_000);
+  const s = store("qubah");
+  const { ctx, bp, orderId } = await buy(browser, page, info, s.slug, s.productSlug, "bank_transfer");
+  await login(page, s.email);
+  await page.goto(`/seller/orders/${orderId}`);
+  await headerMenu(page, "Ubah pesanan");
+  await expect(page.getByTestId("replace-note")).toContainText(`Pastikan pembeli belum mentransfer untuk pesanan #${orderId}.`);
+  await expect(page.getByRole("radio", { name: /^Transfer bank/ })).toBeChecked();
+  const quantity = page.getByRole("spinbutton", { name: /^Jumlah Kaos Antrean/ });
+  await quantity.fill("2");
+  await quantity.blur();
+  await expect(page.getByTestId("replaced-total")).toContainText("naik");
+  await expect(page.getByRole("radio", { name: /^Transfer bank/ })).toBeChecked();
+  await noSideScroll(page);
+  await evidence(page, info, "t222-transfer-form");
+  await page.getByRole("button", { name: "Simpan perubahan" }).click();
+  await expect(page).toHaveURL(/\/seller\/orders\/\d+\?saved=diubah$/);
+  const made = Number(page.url().match(/orders\/(\d+)/)![1]);
+  await expect(page.getByTestId("order-status")).toHaveText("Menunggu pembayaran");
+
+  // The buyer who still has the first confirmation open must not pay for it.
+  await bp.reload();
+  await expect(bp.getByRole("main")).toContainText(`#${made}`);
+  await expect(bp.getByRole("heading", { name: "Pesanan diubah" })).toBeVisible();
+  await expect(bp.getByRole("main")).not.toContainText(/BCA|Budi Pemilik/);
+  await evidence(bp, info, "t222-transfer-buyer");
+  await ctx.close();
+
+  // An order of the paused gateway is a transfer in the form too, never cash on delivery by itself.
+  force(`update "order" set payment_method = 'manual_transfer' where id = ${made}`);
+  await page.goto(`/seller/orders/new?from=${made}&ganti=1`);
+  await expect(page.getByRole("radio", { name: /^Transfer bank/ })).toBeChecked();
+});
+
+test("without JavaScript an order is changed too: the total is worked out first, then saved", async ({ page, browser }, info) => {
+  test.setTimeout(150_000);
+  const s = store("qpolos");
+  const { ctx: buyer, orderId } = await buy(browser, page, info, s.slug, s.productSlug, "cod");
+  await buyer.close();
+  await login(page, s.email);
+  const ctx = await browser.newContext({ baseURL: info.project.use.baseURL!, javaScriptEnabled: false, viewport: page.viewportSize(), storageState: await page.context().storageState() });
+  const plain = await ctx.newPage();
+  await plain.goto(`/seller/orders/new?from=${orderId}&ganti=1`);
+  await plain.getByRole("spinbutton", { name: /^Jumlah Kaos Antrean/ }).fill("2");
+  await activateNoJs(plain.getByRole("button", { name: "Perbarui jumlah" }));
+  await expect(plain.getByTestId("chat-order-subtotal")).toContainText("200.000");
+  await expect(plain.getByLabel("Nama", { exact: true })).toHaveValue("Budi Santoso");
+  await activateNoJs(plain.getByRole("button", { name: "Hitung total" }));
+  await expect(plain.getByTestId("replaced-total")).toBeVisible();
+  await expect(plain.getByTestId("replaced-total")).toContainText("naik");
+  await activateNoJs(plain.getByRole("button", { name: "Simpan perubahan" }));
+  await expect(plain).toHaveURL(/\/seller\/orders\/\d+\?saved=diubah$/);
+  await expect(plain.getByTestId("replace-link")).toContainText(`Pengganti pesanan #${orderId}.`);
+  await ctx.close();
 });

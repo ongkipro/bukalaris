@@ -1,18 +1,18 @@
 # Bukalaris — status
 
-Updated: 2026-12-30. `main` is at `git log -1 origin/main` and holds T-159 to T-221 (#87 to #96), migrations up to `0069`. Repository PUBLIC on GitHub. **The site is not online yet.**
+Updated: 2026-12-30. `main` is at `git log -1 origin/main` and holds T-159 to T-222 (#87 to #97), migrations up to `0071`. Repository PUBLIC on GitHub. **The site is not online yet.**
 
 **Merged with #95 (`223e6e83`, 2026-12-30), not deployed:** T-211 to T-217: encrypted offsite backup, flash price and video on landing pages, quantity price (migration `0068`), the gaps of a page-by-page audit, and a checkout with less text and no affiliate code (D-113), and a phone view with a bottom bar and a sticky order button (D-114), and landing pages without a FAQ (D-115). Checks are in `BUILD-LOG.md` 2026-12-29. The owner confirmed D-112 (quantity price) on 2026-12-29.
 
 **Merged with #96 (`d07b704b`, 2026-12-30), not deployed:** T-218 to T-221: three storefront themes with their own settings (D-116, migration `0069`), testimonials with photos, shipping quotes with fewer provider calls, and an audit of orders, settings, invoices, roles and the Owner console with its repairs. Checks are in `BUILD-LOG.md` 2026-12-30.
 
-**In a pull request from `task/after-96` (2026-12-30), not merged:** T-222: "Ubah pesanan" for an order nobody confirmed, paid or booked (D-117, migration `0070`), the faktur register by month and one rule for the month of subscription income (D-118, migration `0071`), an invoice CSV that equals the invoice, a notice when a person is moved to another store, and repairs of the theme screens. The owner confirmed D-117 and the month rule of D-118. Checks are in `BUILD-LOG.md` 2026-12-30.
+**Merged with #97 (`0bd70434`, 2026-12-30), not deployed:** T-222: "Ubah pesanan" for an order nobody confirmed, paid or booked (D-117, migration `0070`), the faktur register by month and one rule for the month of subscription income (D-118, migration `0071`), an invoice CSV that equals the invoice, a notice when a person is moved to another store, and repairs of the theme screens. The owner confirmed D-117 and the month rule of D-118. Checks are in `BUILD-LOG.md` 2026-12-30.
 
 **Production, prepared on 2026-12-24:** the server with Coolify, PostgreSQL 17 without a public port (five roles, 50 migrations, no data), hourly backups on the server with a proven restore, the application's settings, and the sender domain for mail (D-106). Procedure and order: `docs/DEPLOY-COOLIFY.md`.
 
 **Review of T-204 to T-209:** two independent passes on 2026-12-26; findings and what was not covered are under T-209 in `docs/TASKS.md`. The owner confirmed D-110.
 
-**Checks:** all eight CI checks passed on #96 at `1f2a7e10` before its merge (2026-12-30).
+**Checks:** all eight CI checks passed on #97 at `3dc02aaa` before its merge (2026-12-30).
 
 **Payment at launch:** bank transfer, confirmed by the owner on 2026-12-28; the gateway stays off (D-79).
 

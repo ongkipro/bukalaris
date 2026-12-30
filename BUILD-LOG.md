@@ -3429,7 +3429,7 @@ the one failure was the sign-in limit above. Screens were read at 320 px and des
 - `pnpm verify:docker` was not run locally; the `image` job of CI covers the image.
 - Shipping quotes were tested against fake answers, not against the live courier service.
 
-## 2026-12-30 — T-222: changing an open order, and the postponed findings of T-221 (branch `task/after-96`, local, not deployed)
+## 2026-12-30 — T-222: changing an open order, and the postponed findings of T-221 (branch `task/after-96`, merged with #97, not deployed)
 
 **Changed.** Scope is under T-222 in `docs/TASKS.md`; decisions D-117 and D-118; migrations `0070` and `0071`.
 - Orders: "Ubah pesanan" ends an open order and places its replacement in one transaction.
@@ -3454,3 +3454,5 @@ the one failure was the sign-in limit above. Screens were read at 320 px and des
 - Browser, whole suite on the final build, three parts side by side: desktop 310 passed, 4 skipped; 320 px 305 passed, 1 failed, 8 skipped; host mode, gateway and 480 px 106 of 106. The failure, in `orders-contact-bulk.spec.ts`: the search did not open after Ctrl K. The unchanged file then passed twice, 10 of 10. The likely cause is that the key came before the page had its scripts, on a busy machine; the test now presses again until the search opens, and passes at both widths.
 - The new screens were read at 320 px and at desktop.
 - Not checked: `pnpm verify:docker` locally (the `image` job of CI covers the image), a real phone, the invoice CSV in Excel on Windows with Indonesian settings, "Ubah pesanan" without JavaScript, and changing a bank-transfer order in the browser (the database tests cover it).
+- CI on pull request #97, commit `3dc02aaa`: all eight checks passed.
+- After the merge, tests only, no change to the application: a transfer order is changed in the browser and the buyer's first confirmation shows no account to pay to any more; an order of the paused gateway opens as a transfer; an order is changed without JavaScript; the usual COD amount leaves replaced orders out (broken on purpose: that test failed; restored, 18 of 18). The two browser tests passed three times at each width, 12 of 12. In the run before, one had failed at 320 px: the order was made, but its confirmation showed after the 5 seconds the test waits, while database tests ran beside it.
