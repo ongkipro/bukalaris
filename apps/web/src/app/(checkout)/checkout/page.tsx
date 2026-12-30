@@ -1,6 +1,7 @@
 import { StoreWayOut } from "@/components/store-way-out";
 import { BuyerFrame } from "@/components/buyer-frame";
 import { Notice } from "@/components/notice";
+import { findAreas } from "@/lib/area-search";
 import { cartCsrfToken } from "@/lib/auth-csrf";
 import { CsrfField } from "@/lib/auth-csrf-form";
 import { buttonVariants } from "@/components/ui/button";
@@ -12,7 +13,7 @@ import { VisitCounter } from "@/components/visit-counter";
 import { rupiah, tanggalIso } from "@/lib/format";
 import { signalsFor } from "@/lib/signals";
 import { buyerMedia, buyerStore, checkoutCart, clientIp } from "@/lib/storefront";
-import { checkoutPaymentChannels, checkoutShippingOptions, checkoutSummary, checkoutTotals, type CheckoutTotals, coverImages, db, DomainError, feeLabel, flashPrices, gatewayEnabled, formatShippingQuote, reopensOn, searchDestinationAreas, areaPlace, districtAreas, type Area, type FeeSchedule, type PaymentChannel, type ShippingOption } from "@bukalaris/db";
+import { checkoutPaymentChannels, checkoutShippingOptions, checkoutSummary, checkoutTotals, type CheckoutTotals, coverImages, db, DomainError, feeLabel, flashPrices, gatewayEnabled, formatShippingQuote, reopensOn, AREA_SEARCH_CAP, areaPlace, districtAreas, type Area, type FeeSchedule, type PaymentChannel, type ShippingOption } from "@bukalaris/db";
 import { ChevronDownIcon, ShoppingBagIcon, StoreIcon } from "lucide-react";
 import type { Metadata } from "next";
 import { randomUUID } from "node:crypto";
@@ -23,6 +24,7 @@ import { Field } from "./field";
 import { CodDue, OrderEnd, OrderTotals, Summary } from "./order-totals";
 import { AreaPicker } from "./area-picker";
 import { AREA_FORM, ORDER_FORM } from "./forms";
+import { RetryQuote } from "./retry-quote";
 
 /** One frame around the choices of a step, a line between them; the chosen row carries the outline (D-89). */
 const optionList = "divide-y rounded-lg border";
@@ -31,9 +33,9 @@ const optionRow =
 /** The outer corners follow the frame, so the blue outline of the chosen row lies on it instead of being cut by it. */
 const cornersOfRow = "first:rounded-t-[calc(var(--radius-lg)-1px)] last:rounded-b-[calc(var(--radius-lg)-1px)]";
 const cornersOfMethod = "group-first/method:rounded-t-[calc(var(--radius-lg)-1px)] group-last/method:not-has-checked:rounded-b-[calc(var(--radius-lg)-1px)]";
-const legend = "mb-4 text-lg font-semibold tracking-tight";
+const legend = "mb-3 text-base font-semibold tracking-tight md:text-lg";
 /** What a payment method asks of the buyer, under the chosen one only. A browser without `:has` shows it for every method. */
-const chosenNote = "border-t bg-muted px-4 py-3.5 text-sm text-muted-foreground group-last/method:rounded-b-[calc(var(--radius-lg)-1px)] group-not-has-checked/method:hidden";
+const chosenNote = "border-t border-border/70 bg-muted/40 px-4 py-3 text-sm text-muted-foreground group-last/method:rounded-b-[calc(var(--radius-lg)-1px)] group-not-has-checked/method:hidden";
 const str = (v: string | string[] | undefined) => (typeof v === "string" ? v : "");
 
 /** The tab names the store the buyer is buying from, not the platform (UI-1, D-65; the store pages do the same since PR #62). */
@@ -110,7 +112,7 @@ export default async function CheckoutPage({ searchParams }: PageProps<"/checkou
   let searchError: string | undefined;
   if (needsShipping && q) {
     try {
-      results = await searchDestinationAreas(q, undefined, scope, { clientIp: await clientIp() });
+      results = await findAreas(scope, q, { clientIp: await clientIp() });
     } catch (err) {
       if (!(err instanceof DomainError)) throw err;
       searchError = err.message;
@@ -123,12 +125,14 @@ export default async function CheckoutPage({ searchParams }: PageProps<"/checkou
   const area = (district?.complete && villages.length === 1 ? villages[0] : villages.find((a) => a.id === str(sp.area))) ?? null;
   let options: ShippingOption[] = [];
   let quoteError: string | undefined;
+  let retryQuote = false; // only where asking again can help: a store that is not ready stays so
   if (needsShipping && area && summary.canShip) {
     try {
       ({ options } = await checkoutShippingOptions(scope, area.id, { lines: physicalLines, subtotal: summary.subtotal }, undefined, { clientIp: await clientIp() }));
     } catch (err) {
       if (!(err instanceof DomainError)) throw err;
       quoteError = err.message;
+      retryQuote = err.code === "provider" || err.code === "rate_limited";
     }
   }
   // Every amount the page states comes from the submit's own calculation (flash prices, automatic free shipping, COD fee).
@@ -180,10 +184,15 @@ export default async function CheckoutPage({ searchParams }: PageProps<"/checkou
   const cartHref = home === undefined || /^https?:/.test(home) ? undefined : `${home.replace(/\/$/, "")}/cart`;
   const count = summary.lines.reduce((n, l) => n + l.quantity, 0);
   const contact = (
-    <>
+    <div className="grid gap-3.5 @md:grid-cols-2">
       <Field id="buyerName" name="buyerName" label="Nama" autoComplete="name" required minLength={2} maxLength={120} />
       <Field id="buyerPhone" name="buyerPhone" label="Nomor HP / WhatsApp" type="tel" autoComplete="tel" inputMode="tel" required pattern="\+?[0-9]{10,15}" title="Masukkan 10–15 digit angka, misalnya 081234567890" />
-    </>
+    </div>
+  );
+  const privacy = (
+    <p id="capture-notice" data-testid="capture-notice" role="note" className="mt-3 text-xs leading-relaxed text-muted-foreground">
+      Data ini disimpan sementara (paling lama 30 hari) agar {summary.store.name} bisa menghubungimu jika pesanan belum selesai, dan tidak dibagikan ke platform iklan.
+    </p>
   );
   // The preselected courier and the cheapest one lead; from the fourth courier on the others open on demand.
   const fee = (o: ShippingOption) => (codOnly ? (o.cod?.buyerFee ?? Infinity) : o.prepaid.buyerFee);
@@ -199,7 +208,7 @@ export default async function CheckoutPage({ searchParams }: PageProps<"/checkou
         <input type="radio" name="courier" value={o.courier} defaultChecked={o.courier === defaultCourier?.courier} disabled={codOnly && !o.cod} data-courier-label={o.label} required className="size-4 shrink-0" />
         <span className="min-w-0 flex-1">
           <span className="block font-medium">{o.label}</span>
-          {(o.etd || noCod) && <span className="block text-xs text-muted-foreground">{[o.etd?.replace(/\bdays?\b/gi, "hari"), noCod && "Tidak melayani COD"].filter(Boolean).join(" · ")}</span>}
+          {(o.etd || noCod) && <span className="block text-xs text-muted-foreground">{[o.etd, noCod && "Tidak melayani COD"].filter(Boolean).join(" · ")}</span>}
         </span>
         <span className="shrink-0 text-right tabular-nums">
           {!codOnly && <span className="block font-medium">{rupiah(o.prepaid.buyerFee)}</span>}
@@ -270,7 +279,7 @@ export default async function CheckoutPage({ searchParams }: PageProps<"/checkou
                 <input type="hidden" name="store" value={scope.storeSlug} />
               </form>
             )}
-            <form id={ORDER_FORM} action={submitCheckout} className="flex flex-col gap-10">
+            <form id={ORDER_FORM} action={submitCheckout} className="flex flex-col gap-8">
               <CsrfField token={await cartCsrfToken(scope)} />
               {/* Same key across double-clicks/resubmits of this render: the server returns the same order. */}
               <input type="hidden" name="idempotencyKey" value={randomUUID()} />
@@ -288,7 +297,7 @@ export default async function CheckoutPage({ searchParams }: PageProps<"/checkou
               <CaptureProgress store={scope.storeSlug} />
               <fieldset className="min-w-0">
                 <legend className={legend}>Kontak</legend>
-                <div className="grid gap-4">
+                <div className="grid gap-3.5">
                   <Field
                     id="buyerEmail"
                     name="buyerEmail"
@@ -301,29 +310,31 @@ export default async function CheckoutPage({ searchParams }: PageProps<"/checkou
                     maxLength={254}
                     hint={hasDigital && "Akses produk digital dikirim ke email ini."}
                   />
-                  {!needsShipping && <div className="grid gap-4 sm:grid-cols-2">{contact}</div>}
+                  {!needsShipping && contact}
                 </div>
+                {!needsShipping && privacy}
               </fieldset>
               {needsShipping && (
                 <fieldset className="min-w-0">
                   <legend className={legend}>Alamat pengiriman</legend>
-                  <div className="grid gap-4">
-                    <div className="grid gap-4 sm:grid-cols-2">{contact}</div>
+                  <div className="grid gap-3.5">
+                    {contact}
                     <Field id="shippingAddress" name="shippingAddress" label="Alamat lengkap, RT/RW" autoComplete="street-address" required minLength={10} maxLength={500} rows={2} />
-                    <AreaPicker store={scope.storeSlug} here={here} q={q} kec={anchor?.id ?? null} area={area?.id ?? null} villages={villages.map(({ id, label }) => ({ id, ...areaPlace(label) }))} results={results.map(({ id, label }) => ({ id, ...areaPlace(label) }))} error={searchError} />
+                    <AreaPicker store={scope.storeSlug} here={here} q={q} kec={anchor?.id ?? null} area={area?.id ?? null} villages={villages.map(({ id, label }) => ({ id, ...areaPlace(label) }))} results={results.map(({ id, label }) => ({ id, ...areaPlace(label) }))} error={searchError} cap={AREA_SEARCH_CAP} />
                   </div>
+                  {privacy}
                 </fieldset>
               )}
-              <p id="capture-notice" data-testid="capture-notice" role="note" className="-mt-5 text-xs leading-relaxed text-muted-foreground">
-                Data ini disimpan sementara (paling lama 30 hari) agar {summary.store.name} bisa menghubungimu jika pesanan belum selesai, dan tidak dibagikan ke platform iklan.
-              </p>
               {needsShipping && (
                 <fieldset key={area?.id ?? "none"} className="min-w-0" data-testid="courier-step">
                   <legend className={legend}>Pengiriman</legend>
                   {!area ? (
-                    <p className="rounded-lg bg-muted px-4 py-3.5 text-sm text-muted-foreground">{anchor ? "Pilih kelurahan untuk melihat ongkir." : "Pilih kecamatan untuk melihat ongkir."}</p>
+                    <p className="text-sm text-muted-foreground">{anchor ? "Pilih kelurahan untuk melihat ongkir." : "Pilih kecamatan untuk melihat ongkir."}</p>
                   ) : quoteError ? (
-                    <p role="alert" className="text-sm text-destructive">{quoteError}</p>
+                    <div className="flex flex-wrap items-center gap-x-3">
+                      <p role="alert" className="text-sm text-destructive">{quoteError}</p>
+                      {retryQuote && <RetryQuote href={`${here}&q=${encodeURIComponent(q)}&kec=${encodeURIComponent(anchor!.id)}&area=${encodeURIComponent(area.id)}`} />}
+                    </div>
                   ) : options.length === 0 ? (
                     <p role="alert" className="text-sm text-destructive">Belum ada kurir yang melayani area ini. Coba area lain.</p>
                   ) : (
@@ -345,13 +356,13 @@ export default async function CheckoutPage({ searchParams }: PageProps<"/checkou
               {needsShipping && !area && (
                 <section>
                   <h2 className={legend}>Pembayaran</h2>
-                  <p className="rounded-lg bg-muted px-4 py-3.5 text-sm text-muted-foreground">Pilihan pembayaran tampil setelah ongkir dihitung.</p>
+                  <p className="text-sm text-muted-foreground">Pilihan pembayaran tampil setelah ongkir dihitung.</p>
                 </section>
               )}
               {(!needsShipping || options.length > 0) && (
                 <fieldset key={`pay-${area?.id ?? ""}`} className="group/pay min-w-0">
                   <legend className={legend}>Pembayaran</legend>
-                  <p className="-mt-3 mb-4 text-sm text-muted-foreground" data-testid="payee-notice">Dibayar langsung ke {summary.store.name}.</p>
+                  <p className="mb-3 text-sm text-muted-foreground" data-testid="payee-notice">Dibayar langsung ke {summary.store.name}.</p>
                   <div className={`${optionList} empty:hidden`}>
                     {codOffered && (
                       <div className="group/method">

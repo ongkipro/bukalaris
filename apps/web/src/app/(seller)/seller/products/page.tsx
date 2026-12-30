@@ -22,7 +22,7 @@ import { isUndo } from "@/lib/notice-token.mts";
 import { productStatusLabel, productStatusTone } from "@/lib/status";
 import { storefrontHome } from "@/lib/storefront";
 import { can, CATALOG_SORTS, coverImages, getProduct, IMPORT_MAX_BYTES, IMPORT_MAX_ROWS, IMPORT_TEMPLATE, LOW_STOCK_LIMIT, mediaWidths, PRODUCT_GAPS, productPage, type CatalogSort } from "@bukalaris/db";
-import { ArchiveIcon, BoxIcon, CopyPlusIcon, ExternalLinkIcon, EyeIcon, EyeOffIcon, ImagePlusIcon, ListTodoIcon, PencilIcon, PlusIcon, UploadIcon } from "lucide-react";
+import { ArchiveIcon, BoxIcon, CopyIcon, CopyPlusIcon, ExternalLinkIcon, EyeIcon, EyeOffIcon, ImagePlusIcon, ListTodoIcon, PencilIcon, PlusIcon, UploadIcon } from "lucide-react";
 import Link from "next/link";
 import { duplicateProductAction, productStatusAction } from "../actions";
 import { undoAction } from "../undo";
@@ -110,6 +110,7 @@ export default async function ProductsPage({ searchParams }: PageProps<"/seller/
       items={[
         { label: write ? "Ubah produk" : "Buka produk", icon: write ? <PencilIcon /> : <EyeIcon />, href: `/seller/products/${p.id}` },
         p.status === "active" && { label: "Lihat di toko", icon: <ExternalLinkIcon />, href: `${home}/products/${p.slug ?? p.catalogId}`, external: true },
+        p.status === "active" && { label: "Salin tautan", icon: <CopyIcon />, copy: `${home}/products/${p.slug ?? p.catalogId}` },
         write && !covers.get(p.id) && { label: "Tambah foto", icon: <ImagePlusIcon />, href: `/seller/products/${p.id}#gambar` },
         write && { label: "Duplikat", icon: <CopyPlusIcon />, action: duplicateProductAction.bind(null, p.id) },
         ...(write ? statusItems(p) : []),

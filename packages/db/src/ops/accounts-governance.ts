@@ -104,12 +104,13 @@ export async function requireAccountTarget(op: OperatorScope, userId: string, ca
 }
 
 // ── The audited transaction ─────────────────────────────────────────────────────────────────────────────────────────────
-export type GovernedInput = {
+export type GovernedInput<T = unknown> = {
   capability: PlatformCapability;
   /** Audit action name, `family.verb` (the audit viewer redacts by the family). */
   action: string;
   subjectKind: string;
-  subjectId: string;
+  /** From the result when the change makes the record. */
+  subjectId: string | ((result: T) => string);
   reasonCode: string;
   reason: string;
   /** Tenant the audit row belongs to (store-scoped history such as `storeAudit`), if any. */
@@ -124,7 +125,7 @@ export type GovernedInput = {
  * cannot be audited, or an operator whose grant was revoked meanwhile, rolls everything back. The audit reason carries the scrubbed
  * text only; the reason code goes in `purpose_code`.
  */
-export async function governed<T>(op: OperatorScope, input: GovernedInput, run: (tx: Tx, citedCase: GovernedCase | null) => Promise<T>): Promise<T> {
+export async function governed<T>(op: OperatorScope, input: GovernedInput<T>, run: (tx: Tx, citedCase: GovernedCase | null) => Promise<T>): Promise<T> {
   await requirePlatformCap(op, input.capability);
   const code = reasonCode.safeParse(input.reasonCode);
   const text = reasonText.safeParse(input.reason);
@@ -144,7 +145,7 @@ export async function governed<T>(op: OperatorScope, input: GovernedInput, run: 
       actorCapability: input.capability,
       action: input.action,
       subjectKind: input.subjectKind,
-      subjectId: input.subjectId.slice(0, 200),
+      subjectId: (typeof input.subjectId === "string" ? input.subjectId : input.subjectId(result)).slice(0, 200),
       caseId: cited?.caseNumber ?? null,
       purposeCode: code.data,
       reason: scrubText(text.data),

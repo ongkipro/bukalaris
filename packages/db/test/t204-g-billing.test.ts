@@ -19,7 +19,7 @@ import { subscriptionFigures } from "../src/ops/console-figures.ts";
 import { storeSubscriptionHistory } from "../src/ops/console-store.ts";
 import type { OperatorScope } from "../src/platform/scoped.ts";
 import { withStore } from "../src/platform/tenant.ts";
-import { auditLog, membership } from "../src/schema.ts";
+import { auditLog, mailOutbox, membership } from "../src/schema.ts";
 import { FakeAutoLaris } from "../src/payments/fake.ts";
 import { admin, db, makeUser, platform } from "./helpers.ts";
 import { approved, attemptsOf, billingStore, billingTestSetup, confirmedVat, eventsOf, invoicesOf, operatorWith, providersOf, sellerAs, subscriptionOf, type BillingStore } from "./t50-fixtures.ts";
@@ -34,6 +34,7 @@ const manager = () => operatorWith("billing.manage", "billing.read");
 const say = async (s: BillingStore, invoice: Pick<Invoice, "id">, over: Record<string, unknown> = {}) => claimSubscriptionTransfer(await s.sellerAt(), { invoiceId: invoice.id, transferDate: today(), senderName: SENDER, ...over });
 const claimsOf = (invoiceId: string) => platform.select().from(subscriptionTransferClaim).where(eq(subscriptionTransferClaim.invoiceId, invoiceId)).orderBy(subscriptionTransferClaim.id);
 const invoiceNow = async (id: string) => (await platform.select().from(subscriptionInvoice).where(eq(subscriptionInvoice.id, id)))[0]!;
+const mailTexts = () => admin.select({ subject: mailOutbox.subject, text: mailOutbox.textBody }).from(mailOutbox).orderBy(mailOutbox.id);
 const mails = async () => ((await admin.execute(sql`select count(*)::int as n from job where kind like 'mail%'`)) as unknown as { n: number }[])[0]!.n;
 
 async function pending(slug: string, term: 1 | 3 = 1) {
@@ -166,6 +167,61 @@ describe("G-03: the seller says a transfer was sent", () => {
     await say(s, invoice);
     expect((await claimsOf(invoice.id)).map((c) => c.status)).toEqual(["not_found", "open"]);
     expect((await invoiceNow(invoice.id)).status).toBe("pending");
+  });
+
+  it("a transfer that is asked to be recorded cannot be answered as missing, until the request is gone (T-218)", async () => {
+    const { s, invoice } = await pending("t218-asked");
+    await say(s, invoice);
+    const op = await manager();
+    const answer = async () => code(endTransferClaim(op, { invoiceId: invoice.id, claimId: (await claimsOf(invoice.id))[0]!.id, reason: "tidak ada di mutasi" }));
+    const row = async () => (await consoleInvoices(op, { storeId: s.storeId })).invoices[0]!;
+    expect((await row()).paidRequest).toBeNull();
+    const r = await requestMarkPaidApproval(op, { invoiceId: invoice.id, storeId: s.storeId, evidence: "mutasi t218", transferDate: today(), reason: "ada di mutasi bank" });
+    const before = await mails();
+    expect([await answer(), (await row()).paidRequest]).toEqual(["approval_open", "pending"]);
+    await decideApproval(await manager(), r.id, "approve");
+    expect([await answer(), (await row()).paidRequest]).toEqual(["approval_open", "approved"]);
+    expect(await claimsOf(invoice.id)).toMatchObject([{ status: "open" }]);
+    expect(await mails()).toBe(before);
+    // An expired request holds nothing.
+    await admin.execute(sql`alter table approval_request disable trigger user`);
+    await admin.execute(sql`update approval_request set created_at = now() - interval '3 days', expires_at = now() - interval '2 days' where id = ${r.id}`);
+    await admin.execute(sql`alter table approval_request enable trigger user`);
+    expect((await row()).paidRequest).toBeNull();
+    expect(await answer()).toBe("allowed");
+  });
+
+  it("an invoice that is asked to be recorded as paid cannot be cancelled, also without a seller's claim (T-218)", async () => {
+    const { s, invoice } = await pending("t218-void");
+    const op = await manager();
+    const cancel = () => code(voidInvoiceAsOperator(op, { invoiceId: invoice.id, storeId: s.storeId, reason: "Diganti tagihan baru" }));
+    const r = await requestMarkPaidApproval(op, { invoiceId: invoice.id, storeId: s.storeId, evidence: "mutasi t218", transferDate: today(), reason: "ada di mutasi bank" });
+    expect(await cancel()).toBe("approval_open");
+    expect((await invoiceNow(invoice.id)).status).toBe("pending");
+    await decideApproval(await manager(), r.id, "reject");
+    expect(await cancel()).toBe("allowed");
+  });
+
+  it("the mails say what the team knows: a wrong amount is not 'not found', a recorded one has its bank date, a cancelled invoice its reason (T-218)", async () => {
+    const { s, invoice } = await pending("t218-mail");
+    const op = await manager();
+    await say(s, invoice);
+    await endTransferClaim(op, { invoiceId: invoice.id, claimId: (await claimsOf(invoice.id))[0]!.id, reason: "Masuk Rp 100.000, kurang Rp 25.000" });
+    const refused = (await mailTexts()).at(-1)!;
+    expect(refused.subject).toBe(`Transfer untuk tagihan ${invoice.number} belum bisa dicatat`);
+    expect(refused.text).toContain("Masuk Rp 100.000, kurang Rp 25.000");
+    expect(refused.text).not.toContain("ditemukan");
+    const before = await mails();
+    await voidInvoiceAsOperator(op, { invoiceId: invoice.id, storeId: s.storeId, reason: "Diganti tagihan baru" });
+    expect(await mails()).toBe(before + 1);
+    const cancelled = (await mailTexts()).at(-1)!;
+    expect(cancelled.subject).toBe(`Tagihan ${invoice.number} dibatalkan`);
+    expect(cancelled.text).toMatch(/Jangan transfer untuk tagihan ini\.\s+Alasan: Diganti tagihan baru/);
+    const next = await chooseTerm(await s.sellerAt(), { termMonths: 1 });
+    const r = await requestMarkPaidApproval(op, { invoiceId: next.id, storeId: s.storeId, evidence: "mutasi t218 b", transferDate: "2026-01-31", reason: "ada di mutasi bank" });
+    await decideApproval(await manager(), r.id, "approve");
+    await markApprovedInvoicePaid(op, { invoiceId: next.id, approvalId: r.id });
+    expect((await mailTexts()).at(-1)!.text).toContain(`tanggal 31 Januari 2026 untuk tagihan ${next.number} sudah dicatat`);
   });
 
   it("recording the transfer ends the claim; nothing else can call it recorded", async () => {

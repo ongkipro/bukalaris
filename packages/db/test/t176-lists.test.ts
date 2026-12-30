@@ -157,7 +157,7 @@ describe("Owner console queues", () => {
     expect((await listCases(op, { cursor: page.nextCursor })).items.map((c) => c.id)).toEqual([expect.any(Number), first.id]);
   });
 
-  it("approvals: the oldest waiting request is reachable and found, and one page never shows more payloads than its size", async () => {
+  it("approvals: the oldest waiting request comes first and is found, and one page never shows more payloads than its size", async () => {
     const asks = await makeOperator(["staff.manage"]);
     const decides = await makeOperator(["staff.manage"]);
     const ids: number[] = [];
@@ -166,7 +166,7 @@ describe("Owner console queues", () => {
     const p1 = await approvalInbox(decides);
     const p2 = await approvalInbox(decides, "waiting", { page: 2 });
     expect(p1).toMatchObject({ total: ids.length, pages: 2 });
-    expect([...p1.items, ...p2.items].map((i) => i.id)).toEqual([...ids].reverse());
+    expect([...p1.items, ...p2.items].map((i) => i.id)).toEqual(ids); // the oldest first: it lapses first
     expect((await approvalInbox(decides, "waiting", { q: "orang-0" })).items.map((i) => i.id)).toEqual([ids[0]]);
     expect((await approvalInbox(decides, "waiting", { q: "izin sensitif", actionKeys: ["grant.sensitive"] })).total).toBe(ids.length);
     expect((await approvalInbox(decides, "waiting", { q: "tidak ada" })).items).toEqual([]);

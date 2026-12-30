@@ -35,19 +35,21 @@ function value(key: string, v: unknown, names: AuditNames): ReactNode {
 }
 
 /** Every field of the approved text; where a live value would be replaced, that value stands in front of the new one. */
-export function approvalFacts({ payloadCanonical, before }: Pick<InboxItem, "payloadCanonical" | "before">, names: AuditNames): (readonly [ReactNode, ReactNode])[] {
+export function approvalFacts({ payloadCanonical, before, invoiceNumber }: Pick<InboxItem, "payloadCanonical" | "before" | "invoiceNumber">, names: AuditNames): (readonly [ReactNode, ReactNode])[] {
   const payload: unknown = JSON.parse(payloadCanonical);
   if (typeof payload !== "object" || payload === null || Array.isArray(payload)) return [["Isi", payloadCanonical]];
   return Object.entries(payload).map(([k, v]) => {
     const now = before && k in before ? before[k] : undefined;
     return [
       FIELD[k] ?? k,
-      now === undefined ? value(k, v, names) : now === v ? <>{value(k, v, names)} <span className="text-muted-foreground">(tetap)</span></> : <><span className="text-muted-foreground"><span className="sr-only">Sebelumnya </span>{value(k, now, names)}</span> <span aria-hidden>→</span><span className="sr-only"> menjadi</span> <strong className="font-semibold">{value(k, v, names)}</strong></>,
+      k === "invoiceId" && invoiceNumber ? <>{invoiceNumber} <Code>{String(v)}</Code></> : now === undefined ? value(k, v, names) : now === v ? <>{value(k, v, names)} <span className="text-muted-foreground">(tetap)</span></> : <><span className="text-muted-foreground"><span className="sr-only">Sebelumnya </span>{value(k, now, names)}</span> <span aria-hidden>→</span><span className="sr-only"> menjadi</span> <strong className="font-semibold">{value(k, v, names)}</strong></>,
     ] as const;
   });
 }
 
-/** The page whose `ApprovalStep` or form runs an approved request. */
+/** Where a request without a page of its own leads. */
+export const APPROVAL_INBOX = "/admin/approvals?tab=ready";
+/** The page whose `ApprovalStep` or form runs an approved request; it also shows whoever decides what the request is about. */
 export function approvalPage({ actionKey, targetKind, targetId, affiliateId }: Pick<InboxItem, "actionKey" | "targetKind" | "targetId" | "affiliateId">): string {
   const id = encodeURIComponent(targetId);
   if (/^(payout|refund|affiliate_payout)\./.test(actionKey)) return `/admin/payouts/${targetKind}/${id}`;
@@ -67,7 +69,7 @@ export function approvalPage({ actionKey, targetKind, targetId, affiliateId }: P
     case "staff.mfa_reset": return `/admin/staff/${id}#status`;
     case "breakglass.approve": return "/admin/staff/break-glass#permintaan";
     case "mfa.reset": return `${affiliateId ? `/admin/affiliates/${affiliateId}` : `/admin/accounts/seller/${id}`}#menunggu`;
-    default: return "/admin/approvals?tab=ready";
+    default: return APPROVAL_INBOX;
   }
 }
 

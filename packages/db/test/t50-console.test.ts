@@ -193,7 +193,7 @@ describe("T-195: a subscription invoice paid by bank transfer extends coverage b
     // The owner is told, once, although the reminders are switched off.
     const told = async () => (await platform.execute(sql`select text_body from mail_outbox where subject like 'Pembayaran langganan%'`)) as unknown as { text_body: string }[];
     expect(await told()).toHaveLength(1);
-    expect((await told())[0]!.text_body).toContain(`Transfer Rp125.000 untuk tagihan ${invoice!.number} sudah dicatat.`);
+    expect((await told())[0]!.text_body).toMatch(new RegExp(`^Transfer Rp125\\.000 tanggal \\d+ \\w+ \\d{4} untuk tagihan ${invoice!.number} sudah dicatat\\.`));
     expect((await told())[0]!.text_body).toContain(`aktif sampai ${new Intl.DateTimeFormat("id-ID", { timeZone: "Asia/Jakarta", day: "numeric", month: "long", year: "numeric" }).format(paidUntil(invoice!))}.`);
     expect(await code(markInvoicePaidByTransfer(requester, { ...input, approvalId: req.id }))).toBe("not_found"); // paid: nothing to run again
     expect(await told()).toHaveLength(1);
@@ -300,8 +300,10 @@ describe("T-195: a subscription invoice paid by bank transfer extends coverage b
     await expect(requestMarkPaidApproval(m.requester, { ...transfer(a.storeId, invoice.id), transferDate: jakartaDate(new Date(Date.now() + DAY)) })).rejects.toThrow("masa depan");
     await expect(requestMarkPaidApproval(m.requester, { ...transfer(a.storeId, invoice.id), evidence: " " })).rejects.toThrow("Bukti transfer");
     const run = await approvedTransfer(m, a.storeId, invoice.id);
-    await voidInvoiceAsOperator(m.requester, { invoiceId: invoice.id, storeId: a.storeId, reason: "nominal salah" });
-    expect(await code(markInvoicePaidByTransfer(m.requester, run))).toBe("not_found"); // voided after the approval
+    // An approved request holds the invoice (T-221). One that is void all the same, by a void in the same instant, is never recorded as paid.
+    expect(await code(voidInvoiceAsOperator(m.requester, { invoiceId: invoice.id, storeId: a.storeId, reason: "nominal salah" }))).toBe("approval_open");
+    await admin.update(subscriptionInvoice).set({ status: "void", voidedAt: new Date(), voidReason: "nominal salah" }).where(eq(subscriptionInvoice.id, invoice.id));
+    expect(await code(markInvoicePaidByTransfer(m.requester, run))).toBe("not_found");
     expect(await ask(a.storeId, invoice.id)).toBe("not_found");
     const compReq = await requestCompApproval(m.requester, { storeId: a.storeId, periodIndex: 0, requestKey: "comp-t195-a", reason: "kompensasi gangguan" });
     await decideApproval(m.approver, compReq.id, "approve");

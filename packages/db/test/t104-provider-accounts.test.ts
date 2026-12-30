@@ -13,6 +13,7 @@ import { auditLog, mailOutbox, membership, user } from "../src/schema.ts";
 import { resealShippingCredentials } from "../src/shipping/accounts.ts";
 import { credentialKeyring, keyFingerprint, keyHint, paymentKeyring, sealCredential, shippingKeyring, unsealCredential } from "../src/shipping/credentials.ts";
 import { storeShippingAccount } from "../src/shipping/schema-accounts.ts";
+import { saveCourierRules } from "../src/shipping/rules.ts";
 import { admin, db, makeStore, makeUser, platform } from "./helpers.ts";
 import { sessionOf } from "./t37-fixtures.ts";
 
@@ -337,6 +338,15 @@ describe("T-104 seller provider accounts: sealed keys, environment, connection c
     await confirmDedicatedAccount(me, { confirmed: true });
     await admin.execute(sql`update store_shipping_account set pickup_registered_at = now(), pickup_address_id = 'pickup1' where store_id = ${s.storeId} and kind = 'seller_owned'`);
     expect(await storeReadiness(me)).toMatchObject({ shipping: { ready: true, missing: [] }, canOpen: true, physicalProducts: true });
+    // SET-3: for the seller's own screens COD is a way to pay only once a courier is on with COD.
+    await admin.execute(sql`delete from store_payment_account where store_id = ${s.storeId}`);
+    const canOpen = async () => (await sellerProviderAccounts(me)).readiness.canOpen;
+    const courier = (enabled: boolean, codEnabled: boolean) => saveCourierRules(me, { couriers: [{ courierCode: "SiCepat", enabled, codEnabled }] });
+    expect(await canOpen()).toBe(false);
+    await courier(true, false);
+    expect(await canOpen()).toBe(false);
+    await courier(true, true);
+    expect(await canOpen()).toBe(true);
     // Another account (a different key) needs its own registration and its own confirmation.
     await connect(me, "mengantar", "a-different-mengantar-account-key-0000");
     expect(await shippingReadiness(me)).toEqual({ ready: false, missing: ["dedicated", "pickup_registered"] });

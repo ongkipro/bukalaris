@@ -4,10 +4,10 @@ import { requirePortalCsrf } from "@/lib/auth-csrf";
 import { sellerScope } from "@/lib/context";
 import { savedAt, undoToken, userError } from "@/lib/errors";
 import { listReturn } from "@/lib/paging";
-import { addVariants, DomainError, IMPORT_MAX_BYTES, importProducts, previewProductImport, setProductStatuses, type ImportPreview, type ProductStatusResult } from "@bukalaris/db";
+import { addVariants, DomainError, replacingDefault, IMPORT_MAX_BYTES, importProducts, previewProductImport, setProductStatuses, type ImportPreview, type ProductStatusResult } from "@bukalaris/db";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
-import { text } from "../_run";
+import { addedNote, text } from "../_run";
 
 export type StatusState = { error?: string; results?: ProductStatusResult[]; /** The sealed "Urungkan" after archiving. */ undo?: string };
 /** The ticked products of the list; the answer names every product that was left as it is. */
@@ -27,6 +27,7 @@ export async function productStatusesAction(back: string, f: FormData): Promise<
 
 /** All rows or none; a refusal is answered in the panel, so the rows stay as they were typed. */
 export async function addVariantsAction(productId: number, _prev: { error?: string }, f: FormData): Promise<{ error?: string }> {
+  let saved: string;
   try {
     await requirePortalCsrf(f);
     const scope = await sellerScope();
@@ -36,11 +37,11 @@ export async function addVariantsAction(productId: number, _prev: { error?: stri
     } catch {
       throw new DomainError("invalid_input", "Daftar varian tidak terbaca. Muat ulang halaman, lalu coba lagi.");
     }
-    await addVariants(scope, productId, rows, text(f, "cost"));
+    saved = addedNote(await replacingDefault(scope, productId, async () => (await addVariants(scope, productId, rows, text(f, "cost"))).created > 0)) ?? "varian-banyak";
   } catch (err) {
     return { error: userError(err) };
   }
-  redirect(savedAt(`/seller/products/${productId}`, "varian", "varian-banyak"));
+  redirect(savedAt(`/seller/products/${productId}`, "varian", saved));
 }
 
 export type ImportState = { error?: string; csv?: string; preview?: ImportPreview };

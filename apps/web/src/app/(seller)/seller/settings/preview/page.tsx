@@ -3,19 +3,16 @@ import { SubmitButton } from "@/components/submit-button";
 import { buttonVariants } from "@/components/ui/button";
 import { CsrfField } from "@/lib/auth-csrf-form";
 import { sellerScope } from "@/lib/context";
-import { templateLabel, themeLabel } from "@/lib/status";
-import { can, getStoreSettings, TEMPLATES } from "@bukalaris/db";
+import { templateLabel } from "@/lib/status";
+import { can, getStoreSettings, TEMPLATES, themeOf } from "@bukalaris/db";
 import type { Metadata } from "next";
 import Link from "next/link";
-import { saveThemeAction } from "../../theme/actions";
+import { applyThemeAction } from "../../theme/actions";
 import { StorePreview } from "../../theme/store-preview";
 
-// SC-10 theme preview before publish (T-10, D-56). Owner only (`settings.manage`, the same capability that saves the theme).
-// The store comes from the seller scope, never from the URL; `?theme=` and `?template=` pick only built-in presentation options.
-// The public storefront has no such input: it always renders the saved theme and template.
+// SC-35 the three themes in full size before one is used (T-10, D-56, D-116), each in the look it had last; unsaved changes show on `/seller/theme/atur`.
+// Owner only (`settings.manage`). The store comes from the seller scope, never from the URL; `?template=` picks only a built-in theme.
 export const metadata: Metadata = { title: "Pratinjau tema — Bukalaris", robots: { index: false, follow: false } };
-
-const themes = ["responsive", "mobile"] as const;
 
 export default async function ThemePreviewPage({ searchParams }: PageProps<"/seller/settings/preview">) {
   const scope = await sellerScope();
@@ -26,60 +23,40 @@ export default async function ThemePreviewPage({ searchParams }: PageProps<"/sel
         <p role="note" data-testid="preview-denied" className="text-sm text-muted-foreground">Hanya pemilik toko yang bisa melihat pratinjau tema.</p>
       </section>
     );
-  const { slug, accent, theme: savedTheme, template: savedTemplate } = await getStoreSettings(scope);
+  const s = await getStoreSettings(scope);
   const sp = await searchParams;
-  const theme = themes.find((t) => t === sp.theme) ?? themes.find((t) => t === savedTheme) ?? "responsive";
-  const template = TEMPLATES.find((t) => t === sp.template) ?? TEMPLATES.find((t) => t === savedTemplate) ?? "etalase";
-  const isCurrent = theme === savedTheme && template === savedTemplate;
-  const themeHref = (t: (typeof themes)[number]) => (sp.template ? `/seller/settings/preview?template=${template}&theme=${t}` : `/seller/settings/preview?theme=${t}`);
-  const templateHref = (tpl: (typeof TEMPLATES)[number]) => (sp.theme ? `/seller/settings/preview?template=${tpl}&theme=${theme}` : `/seller/settings/preview?template=${tpl}`);
+  const template = TEMPLATES.find((t) => t === sp.template) ?? s.template;
+  const used = template === s.template;
   return (
     <section className="grid gap-6">
       <PageHeader
         title="Pratinjau tema"
-        description={isCurrent ? "Tampilan ini sedang dipakai." : "Belum disimpan: pembeli masih melihat tampilan yang aktif."}
-        back={{ href: "/seller/theme", label: "Kembali ke tema" }}
-        action={!isCurrent && (
-          <form action={saveThemeAction}>
-            <CsrfField />
-            <input type="hidden" name="template" value={template} />
-            <input type="hidden" name="theme" value={theme} />
-            <input type="hidden" name="accent" value={accent} />
-            <SubmitButton>Pakai</SubmitButton>
-          </form>
-        )}
+        description={used ? "Tema ini sedang dipakai." : `Belum dipakai: pembeli masih melihat tema ${templateLabel[s.template]}.`}
+        back={{ href: "/seller/theme", label: "Pilih tema" }}
+        action={
+          <>
+            <Link href={`/seller/theme/atur?tema=${template}`} className={buttonVariants({ variant: "outline" })}>Atur</Link>
+            {!used && scope.billing.writable && (
+              <form action={applyThemeAction}>
+                <CsrfField />
+                <input type="hidden" name="template" value={template} />
+                <SubmitButton pendingText="Mengganti…">Pakai tema ini</SubmitButton>
+              </form>
+            )}
+          </>
+        }
       />
-      <div className="flex flex-wrap items-center gap-x-6 gap-y-3">
-        <nav aria-label="Pilih tema pratinjau" className="flex flex-wrap items-center gap-2">
-          <span className="text-xs font-medium text-muted-foreground">Tema</span>
-          {TEMPLATES.map((tpl) => (
-            <Link
-              key={tpl}
-              href={templateHref(tpl)}
-              aria-current={tpl === template ? "page" : undefined}
-              data-testid={`preview-template-${tpl}`}
-              className={buttonVariants({ variant: tpl === template ? "default" : "outline" })}
-            >
-              {templateLabel[tpl]}
-            </Link>
-          ))}
-        </nav>
-        <nav aria-label="Pilih tata letak pratinjau" className="flex flex-wrap items-center gap-2">
-          <span className="text-xs font-medium text-muted-foreground">Tata letak</span>
-          {themes.map((t) => (
-            <Link
-              key={t}
-              href={themeHref(t)}
-              aria-current={t === theme ? "page" : undefined}
-              data-testid={`preview-theme-${t}`}
-              className={buttonVariants({ variant: t === theme ? "default" : "outline" })}
-            >
-              {themeLabel[t]}
-            </Link>
-          ))}
-        </nav>
+      <nav aria-label="Pilih tema pratinjau" className="flex flex-wrap items-center gap-2">
+        {TEMPLATES.map((t) => (
+          <Link key={t} href={`/seller/settings/preview?template=${t}`} aria-current={t === template ? "page" : undefined} data-testid={`preview-template-${t}`} className={buttonVariants({ variant: t === template ? "default" : "outline" })}>
+            {templateLabel[t]}
+          </Link>
+        ))}
+      </nav>
+      {/* A box of its own around it: the store's header sticks to that, not to the console. */}
+      <div className="min-w-0 overflow-hidden rounded-xl">
+        <StorePreview slug={s.slug} theme={s.theme} accent={s.accent} view={{ template, ...themeOf(template, s.themeConfig) }} />
       </div>
-      <StorePreview slug={slug} theme={theme} template={template} />
     </section>
   );
 }

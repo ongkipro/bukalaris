@@ -321,6 +321,7 @@ test("stores: create and suspend with and without a verification record; history
   await suspend.getByLabel("Ketik nama toko").fill("Toko Uji Tata Kelola");
   await suspend.getByLabel("Kode alasan").selectOption("risk_review");
   await suspend.getByLabel("Alasan penangguhan").fill("tinjauan risiko berjalan");
+  await suspend.getByLabel("Pesan untuk pemilik").fill("Toko sedang ditinjau.");
   await suspend.getByLabel("Kasus (opsional)").selectOption(caseNumber);
   await suspend.getByRole("button", { name: "Tangguhkan toko" }).click();
   await expect(page.getByRole("status")).toContainText("Tersimpan");

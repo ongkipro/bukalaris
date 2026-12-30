@@ -26,11 +26,11 @@ test("the console search finds a first-month question and opens its answer, whic
   await expect(page).toHaveURL(/\/seller\/help#tanya-webhook$/);
   const answer = page.locator("#tanya-webhook");
   await expect(answer).toHaveJSProperty("open", true);
-  await expect(answer.getByRole("link", { name: "Buka Akun Mengantar" })).toBeVisible();
+  await expect(answer.getByRole("link", { name: "Buka webhook Mengantar" })).toHaveAttribute("href", "/seller/shipping/account#webhook");
   for (const id of ["tanya-hp-hilang", "tanya-booking-belum-pasti", "tanya-retur", "tanya-pixel"]) await page.locator(`#${id} summary`).click();
   expect(await fits(page)).toBe(true);
   await evidence(page, info, "t205-help");
   await page.locator("#tanya-kunci-mengantar summary").click();
-  await page.getByRole("link", { name: "Buka Kurir dan COD" }).click();
+  await page.getByRole("link", { name: "Buka Akun Mengantar" }).click();
   await expect(page.locator("details#mengantar")).toHaveJSProperty("open", true);
 });

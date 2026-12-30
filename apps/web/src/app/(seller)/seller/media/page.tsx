@@ -1,6 +1,5 @@
 import { Panel } from "@/components/console-section";
 import { EmptyState } from "@/components/empty-state";
-import { FileField } from "@/components/file-field";
 import { Notice } from "@/components/notice";
 import { PageHeader } from "@/components/page-header";
 import { PanelBody, PanelFooter, panelFormClass } from "@/components/panel-form";
@@ -12,13 +11,14 @@ import { Label } from "@/components/ui/label";
 import { CsrfField } from "@/lib/auth-csrf-form";
 import { sellerScope } from "@/lib/context";
 import { pickerImage } from "@/lib/media-thumb";
-import { can, listStoreImages, MEDIA_MAX_PER_STORE, type ImageUse } from "@bukalaris/db";
+import { can, imageUseLabel, listStoreImages, MEDIA_MAX_PER_STORE, type ImageUse } from "@bukalaris/db";
 import { PencilIcon, Trash2Icon } from "lucide-react";
-import { removeImageAction, updateImageAltAction, uploadImageAction } from "./actions";
+import { removeImageAction, updateImageAltAction } from "./actions";
+import { UploadForm } from "./upload-form";
 
 export const metadata = { title: "Gambar — Bukalaris" };
 
-const usedIn = (uses: ImageUse[]) => (uses.length ? `Dipakai di ${uses.map((u) => (u.kind === "promo" ? "Halaman promo" : u.title)).join(", ")}` : "Belum dipakai");
+const usedIn = (uses: ImageUse[]) => (uses.length ? `Dipakai di ${uses.map(imageUseLabel).join(", ")}` : "Belum dipakai");
 
 /** SC-49 (C56): images that belong to the store, not to a product: banners and landing page pictures. */
 export default async function StoreImagesPage({ searchParams }: PageProps<"/seller/media">) {
@@ -67,15 +67,7 @@ export default async function StoreImagesPage({ searchParams }: PageProps<"/sell
           </ul>
         )}
         {write && images.length < MEDIA_MAX_PER_STORE && (
-          <form action={uploadImageAction} className="grid gap-4 sm:max-w-md">
-            <CsrfField />
-            <FileField name="file" label="Gambar baru" required hint={`JPG, PNG, atau WebP, maks. 5 MB. ${images.length} dari ${MEDIA_MAX_PER_STORE} gambar.`} />
-            <div className="grid min-w-0 gap-2">
-              <Label htmlFor="alt">Teks alternatif</Label>
-              <Input id="alt" name="alt" maxLength={300} placeholder="Apa yang terlihat di gambar" />
-            </div>
-            <SubmitButton variant="outline" className="justify-self-start" pendingText="Mengunggah…">Unggah gambar</SubmitButton>
-          </form>
+          <UploadForm count={images.length} max={MEDIA_MAX_PER_STORE} />
         )}
       </Panel>
       {editing && (

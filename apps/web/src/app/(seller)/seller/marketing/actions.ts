@@ -5,7 +5,8 @@ import { sellerScope } from "@/lib/context";
 import { savedAt, userError } from "@/lib/errors";
 import { clearDestinationToken, createFeedToken, feedUrls, revokeFeedToken, saveDestination } from "@bukalaris/db";
 import { revalidatePath } from "next/cache";
-import { run, text } from "../_run";
+import type { KeepFormState } from "@/components/keep-form";
+import { keep, run, text } from "../_run";
 
 const PAGE = "/seller/marketing";
 
@@ -39,10 +40,10 @@ export async function revokeFeedTokenAction(f: FormData) {
 // ── Ad destinations (T-38) ───────────────────────────────────────────────────
 
 /** Save one destination; the token field is write-only (blank keeps the stored token). */
-export async function saveDestinationAction(provider: string, f: FormData) {
+export async function saveDestinationAction(provider: string, _: KeepFormState, f: FormData): Promise<KeepFormState> {
   await requirePortalCsrf(f, PAGE);
   const scope = await sellerScope();
-  await run(PAGE, () => savedAt(PAGE, `destination-${provider}`), () =>
+  return keep(() => savedAt(PAGE, `destination-${provider}`), () =>
     saveDestination(scope, provider, {
       pixelId: text(f, "pixelId"),
       conversionLabel: text(f, "conversionLabel") || undefined,

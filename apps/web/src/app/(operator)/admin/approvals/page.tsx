@@ -14,7 +14,7 @@ import { SubmitButton } from "@/components/submit-button";
 import { buttonVariants } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { approvalFacts, approvalPage, timeLeft } from "./shared";
+import { APPROVAL_INBOX, approvalFacts, approvalPage, timeLeft } from "./shared";
 import { consoleGate } from "@/lib/console-gate";
 import { APPROVAL_ACTION_LABEL, APPROVAL_STATUS, targetLabel } from "@/lib/console-labels";
 import { tanggal } from "@/lib/format";
@@ -93,7 +93,7 @@ export default async function ApprovalsPage({ searchParams }: PageProps<"/admin/
                 <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2">
                   <div className="grid min-w-0 flex-1 basis-72 gap-0.5">
                     <h2 className="font-semibold [overflow-wrap:anywhere]">
-                      {a.own ? "Kamu" : (a.requesterName ?? "Akun yang sudah dihapus")} meminta {action}{` untuk ${store ?? names.people[a.targetId] ?? `${targetLabel(a.targetKind).toLowerCase()} ${a.targetId}`}`}
+                      {a.own ? "Kamu" : (a.requesterName ?? "Akun yang sudah dihapus")} meminta {action}{` untuk ${store ?? names.people[a.targetId] ?? (a.invoiceNumber && `tagihan ${a.invoiceNumber}`) ?? `${targetLabel(a.targetKind).toLowerCase()} ${a.targetId}`}`}
                     </h2>
                     <p className="text-sm [overflow-wrap:anywhere]">{a.reason}</p>
                     <p className="text-xs text-muted-foreground">
@@ -105,6 +105,7 @@ export default async function ApprovalsPage({ searchParams }: PageProps<"/admin/
                     <StatusBadge label={label} tone={tone} />
                     {open && <time dateTime={a.expiresAt.toISOString()} className="text-xs font-medium text-foreground">{timeLeft(a.expiresAt)}</time>}
                     {a.own && a.status === "approved" && <Link href={approvalPage(a)} className={buttonVariants({ size: "sm", variant: a.id === firstReady ? "default" : "outline", className: "max-sm:h-11" })}>Buka untuk menjalankan</Link>}
+                    {tab === "waiting" && approvalPage(a) !== APPROVAL_INBOX && <Link href={approvalPage(a)} className={buttonVariants({ size: "sm", variant: "outline", className: "max-sm:h-11" })}>Lihat datanya<span className="sr-only"> untuk permintaan #{a.id}</span></Link>}
                   </span>
                 </div>
                 {open ? facts : <Disclosure title="Isi permintaan">{facts}</Disclosure>}

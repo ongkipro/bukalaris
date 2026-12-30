@@ -35,7 +35,7 @@ test("a logo uploaded on the seller host is shown there and on the store host, e
   await login(page, email);
   expect(new URL(page.url()).origin).toBe(APP_ORIGIN);
 
-  await page.goto(`${APP_ORIGIN}/seller/theme`);
+  await page.goto(`${APP_ORIGIN}/seller/theme/atur`);
   await page.getByLabel("Logo baru").setInputFiles({ name: "logo.png", mimeType: "image/png", buffer: await logoPng() });
   await page.getByRole("button", { name: "Simpan", exact: true }).click();
   await expect(page.getByRole("status")).toHaveText("Tersimpan.");
@@ -92,7 +92,7 @@ test("the Seller Admin logo route reads a switched store only while the seller i
 
   // The first store (stores in id order) gets the logo; the second has none.
   await login(page, own.email);
-  await page.goto(`${APP_ORIGIN}/seller/theme`);
+  await page.goto(`${APP_ORIGIN}/seller/theme/atur`);
   await page.getByLabel("Logo baru").setInputFiles({ name: "logo.png", mimeType: "image/png", buffer: await logoPng() });
   await page.getByRole("button", { name: "Simpan", exact: true }).click();
   await expect(page.getByRole("status")).toHaveText("Tersimpan.");

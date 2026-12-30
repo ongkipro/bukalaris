@@ -4,7 +4,7 @@ import type { ComponentProps, ReactNode } from "react";
 const control =
   "peer block w-full rounded-lg border border-input bg-background px-3 pt-5 pb-1.5 text-base leading-5 text-foreground outline-none transition-colors focus:border-ring focus:ring-1 focus:ring-ring";
 const floating =
-  "pointer-events-none absolute top-3.5 left-3 max-w-[calc(100%-1.5rem)] origin-top-left truncate text-base leading-5 text-muted-foreground transition-transform motion-reduce:transition-none peer-focus:-translate-y-2 peer-focus:scale-75 peer-[:not(:placeholder-shown)]:-translate-y-2 peer-[:not(:placeholder-shown)]:scale-75";
+  "pointer-events-none absolute top-3 left-3 max-w-[calc(100%-1.5rem)] truncate text-base leading-6 text-muted-foreground transition-[top,font-size] motion-reduce:transition-none peer-focus:top-0.5 peer-focus:text-xs peer-[:not(:placeholder-shown)]:top-0.5 peer-[:not(:placeholder-shown)]:text-xs";
 
 type Common = { id: string; label: string; optional?: boolean; hint?: ReactNode; end?: ReactNode; className?: string };
 

@@ -3,7 +3,7 @@ import { z } from "zod";
 import { MengantarClient } from "./client.ts";
 import { DomainError } from "../../platform/scoped.ts";
 import { PARTNER_DISPATCH_LOCKED_MESSAGE } from "../copy.ts";
-import type { CourierRate } from "./schemas.ts";
+import { deliveryTime, type CourierRate } from "./schemas.ts";
 
 // Real ShippingAdapter over the platform-owned Mengantar account (Q-12/Q-2).
 // Estimate source: the ACCOUNT estimate (`/order/estimate?courier=all` with
@@ -64,7 +64,7 @@ export function toProviderQuote(key: string, rate: CourierRate, weightKg: number
   return {
     courier: key,
     label: COURIER_LABELS[key] ?? key,
-    etd: rate.estimate_delivery ?? rate.estimatedDate,
+    etd: deliveryTime(rate),
     unsupported: routeUnsupported(rate),
     unsupportedCod: rate.unsupported_cod === true,
     providerCost: toIdr(codCost - (rate.codFee ?? 0)),

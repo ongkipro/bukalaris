@@ -146,7 +146,7 @@ export default async function SettingsPage({ searchParams }: PageProps<"/admin/s
               <PanelFooter>
                 <ConfirmSubmit
                   title={`Terbitkan versi ${terms.version + 1}?`}
-                  message="Mode produksi penyedia (termasuk persetujuan yang menunggu) tertutup sampai versi ini ditinjau, dan setiap toko diminta menyetujuinya."
+                  message="Setiap toko diminta menyetujui versi ini. Mode produksi yang sudah terbuka tetap jalan; membukanya, termasuk persetujuan yang menunggu, harus menunggu versi ini ditinjau."
                 >
                   Terbitkan versi {terms.version + 1}
                 </ConfirmSubmit>

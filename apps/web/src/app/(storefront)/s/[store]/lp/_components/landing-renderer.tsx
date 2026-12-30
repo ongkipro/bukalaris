@@ -39,10 +39,10 @@ export function LandingRenderer({
   const { design, blocks } = lp.document;
   const hasOrder = blocks.some((b) => b.type === "order") && lp.product !== null;
   const img = (id: number | null) => (id ? lp.media.get(id) : undefined);
-  const Img = ({ media, label, priority }: { media: StoreMedia | undefined; label: string; priority?: boolean }) =>
+  const Img: ImgFn = ({ media, label, priority, half }) =>
     media ? (
       // eslint-disable-next-line @next/next/no-img-element -- widths are rendered at upload (D-54); the optimizer is off
-      <img src={imageSrc(media)} srcSet={mediaSrcSet(imageSrc(media), media.width)} sizes="(min-width: 44rem) 704px, 100vw" alt={media.alt} width={media.width} height={media.height} loading={priority ? "eager" : "lazy"} decoding="async" fetchPriority={priority ? "high" : "auto"} className="lp-img block" />
+      <img src={imageSrc(media)} srcSet={mediaSrcSet(imageSrc(media), media.width)} sizes={half ? "(min-width: 44rem) 296px, 100vw" : "(min-width: 44rem) 704px, 100vw"} alt={media.alt} width={media.width} height={media.height} loading={priority ? "eager" : "lazy"} decoding="async" fetchPriority={priority ? "high" : "auto"} className="lp-img block" />
     ) : (
       <div role="img" aria-label={label} className="lp-img flex aspect-[4/3] items-center justify-center">
         <NoPhoto className="size-24 opacity-40" />
@@ -103,7 +103,8 @@ const Point = ({ title, body, mark }: { title: string; body: string; mark: React
   </li>
 );
 
-type ImgFn = (p: { media: StoreMedia | undefined; label: string; priority?: boolean }) => React.ReactNode;
+/** `half`: in one of two columns on a wide page. */
+type ImgFn = (p: { media: StoreMedia | undefined; label: string; priority?: boolean; half?: boolean }) => React.ReactNode;
 
 function Block({
   block: b,
@@ -221,6 +222,7 @@ function Block({
             <ul className={`grid gap-6 ${b.items.length > 1 ? "@[40rem]:grid-cols-2 @[40rem]:gap-8" : ""}`}>
               {b.items.map((it, i) => (
                 <li key={i} className="grid content-start gap-1">
+                  {img(it.mediaId) && <div className="lp-face"><Img media={img(it.mediaId)} label="" half={b.items.length > 1} /></div>}
                   <blockquote className="text-pretty">“{it.quote}”</blockquote>
                   {(it.name || it.note) && (
                     <p className="lp-sm">

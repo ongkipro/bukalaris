@@ -45,14 +45,41 @@ export const courierRateSchema = z.looseObject({
   unsupported_cod: z.boolean().nullish(),
   unsupportedOriginSpx: z.boolean().nullish(),
   unsupportedOriginSicepat: z.boolean().nullish(),
-  estimate_delivery: z.string().optional(),
-  estimatedDate: z.string().optional(),
+  /** Read by `deliveryTime`. Unchecked here, like the schedule below: an odd delivery time never costs the buyer a courier. */
+  estimate_delivery: z.unknown().optional(),
+  estimatedDate: z.unknown().optional(),
   /** SPX only: read by `pickupWindowsOf`. Unchecked here, so an unexpected form never costs the checkout its rates. */
   pickupSchedule: z.unknown().optional(),
 });
 export type CourierRate = z.infer<typeof courierRateSchema>;
-/** `courier=all` and the 3PL estimate return a map keyed by courier estimate key, not an array. */
-export const rateMapSchema = z.record(z.string(), courierRateSchema);
+/**
+ * `courier=all` and the 3PL estimate return a map keyed by courier estimate key, not an array. Each entry is read by itself: one that cannot be read
+ * is left out, so it never hides the other couriers. Entries of which none can be read are an unreadable answer, not a route without couriers.
+ */
+export const rateMapSchema = z.record(z.string(), z.unknown()).transform((map, ctx) => {
+  const entries = Object.entries(map);
+  const rates = entries.flatMap(([key, entry]): [string, CourierRate][] => {
+    const rate = courierRateSchema.safeParse(entry);
+    return rate.success ? [[key, rate.data]] : [];
+  });
+  if (entries.length > 0 && rates.length === 0) ctx.addIssue({ code: "custom", message: "no readable courier entry" });
+  return Object.fromEntries(rates);
+});
+
+/**
+ * The delivery time of an estimate entry in Indonesian ("1–2 hari"), from the first of its two fields that names one. The provider writes it in several
+ * forms and languages, and "-" or "undefined" when it has none; anything that is not a number of days is left out, never shown as it came.
+ */
+export function deliveryTime(rate: Pick<CourierRate, "estimate_delivery" | "estimatedDate">): string | undefined {
+  for (const text of [rate.estimate_delivery, rate.estimatedDate]) {
+    const m = typeof text === "string" ? /^\s*(\d{1,2})(?:\s*[-–]\s*(\d{1,2}))?\s*(?:days?|hari)\s*$/i.exec(text) : null;
+    if (!m) continue;
+    const from = Number(m[1]);
+    const to = Number(m[2] ?? m[1]);
+    if (to >= Math.max(from, 1)) return from === to ? `${to} hari` : `${from}–${to} hari`;
+  }
+  return undefined;
+}
 
 /** `GET /getReceiverScoreByNumberUser`: shape is account-specific; keep it loose. */
 export const receiverScoreSchema = z.looseObject({}).nullable();

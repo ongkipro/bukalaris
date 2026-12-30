@@ -19,7 +19,7 @@ import { decideApproval } from "../src/ops/capabilities-approvals.ts";
 import { MengantarClient, MengantarError } from "../src/shipping/mengantar/client.ts";
 import { areaProvince, chosenShippingFee, formatShippingQuote, rememberAreas, saveCourierRules, saveShippingRules, saveShippingSettings, SELLER_PROVIDER_LIMITS, sellerMethods, sellerShippingRules, type MethodContext } from "../src/shipping/rules.ts";
 import { storeShippingAccount } from "../src/shipping/schema-accounts.ts";
-import { providerLiveSetting, storeCourierRule, storeShippingSetting } from "../src/shipping/schema-shipping.ts";
+import { providerLiveSetting, shippingArea, storeCourierRule, storeShippingSetting } from "../src/shipping/schema-shipping.ts";
 import { fakeSellerMengantar, SellerMengantar, sellerTransport, setSellerMengantarFetch } from "../src/shipping/seller.ts";
 import { confirmDedicatedAccount } from "../src/shipping/sync.ts";
 import { searchPickupAreas, setPickupAddress, setPickupArea, shippingOptions } from "../src/shipping/shipping.ts";
@@ -303,6 +303,34 @@ describe("T-105 prices on the seller's key: public rate, no provider COD fee, st
 });
 
 describe("T-105 pickup registration and the readiness columns", () => {
+  it("SET-1: another area is saved with its address in one step: shipping stays ready, and a refusal leaves the old area, address and registration", async () => {
+    const s = await ownStore("t105-move");
+    const pickup = async () => (await platform.execute(sql`select p.area_id, p.address_text, a.pickup_address_id from store_pickup_area p join store_shipping_account a on a.store_id = p.store_id and a.kind = 'seller_owned' where p.store_id = ${s.storeId}`))[0]!;
+    const contact = { contactName: "Budi", contactPhone: "081234567890" };
+    const area = { areaId: "a2a2a2a2a2a2a2a2a2a2a2a2", areaLabel: "Cihapit, Bandung Wetan, Bandung, Jawa Barat 40114" };
+    const before = await pickup();
+    fakeSellerMengantar.failRegistration = true;
+    expect(await code(setPickupAddress(s.me, { addressText: "Jl. Cihapit No. 3, Bandung", ...contact, area }))).toBe("pickup_registration_failed");
+    expect(await pickup()).toEqual(before);
+    fakeSellerMengantar.failRegistration = false;
+    const register = vi.spyOn(SellerMengantar.prototype, "registerPickup");
+    await setPickupAddress(s.me, { addressText: "Jl. Cihapit No. 3, Bandung", ...contact, area });
+    expect(register.mock.lastCall![0]).toMatchObject({ areaId: area.areaId, existingId: null }); // a new address: one changed in place keeps the old map pin
+    expect(await pickup()).toMatchObject({ area_id: area.areaId, address_text: "Jl. Cihapit No. 3, Bandung" });
+    expect(await shippingReadiness(s.me)).toEqual({ ready: true, missing: [] });
+    expect(await code(quote(s))).toBe("ok");
+    await setPickupAddress(s.me, { addressText: "Jl. Cihapit No. 4, Bandung", ...contact });
+    expect(register.mock.lastCall![0]).toMatchObject({ areaId: area.areaId, existingId: expect.any(String) });
+    register.mockRestore();
+  });
+
+  it("SET-1: the first pickup point is saved in one step too, and an address without any area is refused", async () => {
+    const s = await makeStore("t105-first", { pickupArea: false });
+    expect(await code(setPickupAddress(s.owner, { addressText: "Jl. Braga No. 10, Bandung" }))).toBe("no_pickup_area");
+    await setPickupAddress(s.owner, { addressText: "Jl. Braga No. 10, Bandung", area: PICKUP_AREA });
+    expect(await platform.execute(sql`select area_id, address_text from store_pickup_area where store_id = ${s.storeId}`)).toEqual([{ area_id: PICKUP_AREA.areaId, address_text: "Jl. Braga No. 10, Bandung" }]);
+  });
+
   it("the pickup address is registered with the store's account first; a refusal changes nothing; another area or key drops it; the database bounds the readiness columns", async () => {
     const s = await ownStore("t105-pickup");
     expect(await shippingReadiness(s.me)).toEqual({ ready: true, missing: [] });
@@ -610,6 +638,15 @@ describe("T-105 review fixes: onboarding order, province per environment, provid
     const areas = await searchPickupAreas(me, "menteng");
     expect(areas[0]).toMatchObject({ id: MENTENG, province: "DKI JAKARTA" });
     expect(calls.at(-1)!.url).toBe(`${keyed}/address/search?keyword=menteng`);
+    // A key the account refuses is named to the seller, not to a buyer; an outage is the same sentence for both.
+    const down = (status: number) => setSellerMengantarFetch((async () => new Response(JSON.stringify({ success: false, message: "Not allowed" }), { status })) as typeof fetch);
+    for (const status of [401, 403]) {
+      down(status);
+      await expect(searchPickupAreas(me, "menteng")).rejects.toMatchObject({ code: "key_refused", message: expect.stringContaining("menolak kunci toko ini") });
+      await expect(searchDestinationAreas("menteng", undefined, s.sf)).rejects.toMatchObject({ code: "provider", message: expect.not.stringContaining("kunci") });
+    }
+    down(502);
+    await expect(searchPickupAreas(me, "menteng")).rejects.toMatchObject({ code: "provider" });
     // A refused key stores nothing (the check is a provider read on that key).
     setSellerMengantarFetch((async () => new Response(JSON.stringify({ success: false, message: "invalid key" }), { status: 401 })) as typeof fetch);
     expect(await code(saveProviderKey(me, { provider: "mengantar", environment: "sandbox", apiKey: `${KEY}-WRONG`, proofId: await issueSellerStepUp(me, { action: "integrations.provider_key", subjectId: "mengantar" }) }))).toBe("check_failed");
@@ -621,6 +658,27 @@ describe("T-105 review fixes: onboarding order, province per environment, provid
     expect(await areaProvince(db, MENTENG, "production")).toBe("dki-jakarta");
     expect(await areaProvince(db, MENTENG, "sandbox")).toBe("papua");
     expect(await areaProvince(db, GUBENG, "production")).toBeNull();
+  });
+
+  it("one search writes its areas in one statement, and only a changed province name is written again", async () => {
+    const id = (n: number) => n.toString(16).padStart(24, "0");
+    const area = (n: number, province: string | null) => ({ id: id(n), label: `Area ${n}`, province });
+    const rows = async () => new Map((await admin.select().from(shippingArea)).map((r) => [r.areaId, r]));
+    const insert = vi.spyOn(db, "insert");
+    try {
+      await rememberAreas(db, [area(1, "BALI"), area(2, "BANTEN"), area(3, null), area(1, "BALI"), { id: "not-an-id", label: "x", province: "BALI" }], "sandbox");
+      expect(insert).toHaveBeenCalledTimes(1);
+      const before = await rows();
+      expect([...before.values()].map((r) => [r.areaId, r.provinceName]).sort()).toEqual([[id(1), "BALI"], [id(2), "BANTEN"], [id(3), null]]);
+      await rememberAreas(db, [area(3, "PAPUA"), area(2, "BANTEN"), area(1, "JAWA BARAT")], "sandbox");
+      const after = await rows();
+      expect([1, 2, 3].map((n) => after.get(id(n))!.provinceName)).toEqual(["JAWA BARAT", "BANTEN", "PAPUA"]);
+      expect([1, 2, 3].map((n) => after.get(id(n))!.updatedAt.getTime() !== before.get(id(n))!.updatedAt.getTime())).toEqual([true, false, true]);
+      await rememberAreas(db, [], "sandbox");
+      expect(insert).toHaveBeenCalledTimes(2);
+    } finally {
+      insert.mockRestore();
+    }
   });
 
   it("buyer-driven provider calls on a seller's key are rate limited per client IP and per store, before any call; the seller's pickup search has its own bucket", async () => {

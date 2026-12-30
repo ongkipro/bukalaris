@@ -17,7 +17,7 @@ All active tasks in the 2026-11-14/15 direction work order (`T-100` to `T-117`, 
 | Group | Tasks |
 |---|---|
 | Specification and contract remainders | T-2, T-3, T-4, T-5, T-6, T-9, T-10, T-16, T-17, T-19, T-33, T-86, T-87 |
-| First launch (D-74), merged, not deployed | T-159 to T-210; T-211 to T-217 are in review and not merged; what only a person can supply is in `STATUS.md` |
+| First launch (D-74), merged, not deployed | T-159 to T-217 (#87 to #95); what only a person can supply is in `STATUS.md` |
 | Delivered locally with deferred slices, not Done | T-45, T-46, T-49, T-50, T-52, T-57, T-59, T-60, T-62, T-63, T-65, T-68, T-70, T-73, T-74, T-91, T-94 |
 | Planned product work | T-58 (buyer portal), T-66 and T-71 (statements, startup tax UI; re-scope first), T-72 (affiliate and buyer governance; slice A done 2026-12-17, slices B and C wait for T-58), T-69 (Update Log, optional) |
 | Planned runtime and release work | T-79 (local half merged 2026-12-13, PR #42; production half needs hosting, D-23) |
@@ -3695,28 +3695,28 @@ Source: [ADR-0013](adr/ADR-0013-seller-owned-shipping-and-payment-accounts.md), 
 - Not taken from the review: a link on the whole COD payout row (a click beside a tick would leave the page and lose the ticks), `role="status"` on the warning lists (it hides the list from a screen reader), and dropping "Belum ada data" per landing page (the line above says it only when no page has data).
 
 ### T-211 — Backups that leave the server, and documents that match the code
-- Status: Done, in review (branch `task/launch-bank-transfer`), not deployed; no migration. The script never ran against a real R2 bucket
+- Status: Merged (#95, `223e6e83`, 2026-12-30), not deployed; no migration. The script never ran against a real R2 bucket
 - Primary requirement: DR-1; no recovery time is claimed until a real restore. Procedure in `docs/RUNBOOK.md` "Offsite copy"
 - Risk Level: R3 (customer data leaves the server, encrypted)
 - Constraints: the server holds the public key only; the private key stays offline with the owner. No bucket, token or key was made.
 - Done when: `pnpm ops:check` proves encrypt, upload, a repeated upload and restore against a fake `age` target; `STATUS.md`, runbook, deploy guide and task statuses say what the code does.
 
 ### T-212 — Landing page: running flash price and video
-- Status: Done, in review (branch `task/launch-bank-transfer`), not deployed; no migration
+- Status: Merged (#95, `223e6e83`, 2026-12-30), not deployed; no migration
 - Primary requirement: PR-26
 - Risk Level: R2
 - Constraints: D-111. The page shows the price the checkout charges.
 - Done when: a product in a running flash sale shows that price, the old price and the end time on the landing page; the video block refuses every address that is not YouTube and requests nothing before a tap; `landing.test.ts` and `e2e/t212-offers.spec.ts` pass at desktop and 320 px.
 
 ### T-213 — Quantity price ("harga grosir")
-- Status: Done, in review (branch `task/launch-bank-transfer`), not deployed; migration `0068`. D-112 confirmed by the owner on 2026-12-29
+- Status: Merged (#95, `223e6e83`, 2026-12-30), not deployed; migration `0068`. D-112 confirmed by the owner on 2026-12-29
 - Primary requirement: PR-26
 - Risk Level: R3 (money)
 - Constraints: D-112. Price comes from the server; cart, checkout, chat order, abandoned cart, order correction and ad signals use one function (`seller/commerce/quantity-price.ts`).
 - Done when: `t213-quantity-price.test.ts` passes, and each of its rules fails a named test when it is broken; the migration runs on a filled database without changing a row.
 
 ### T-214 — Gaps found by walking every menu and page
-- Status: Done, in review (branch `task/launch-bank-transfer`), not deployed; no migration
+- Status: Merged (#95, `223e6e83`, 2026-12-30), not deployed; no migration
 - Primary requirement: PR-18
 - Risk Level: R2
 - Done when: every accepted finding below has its change and the browser specs of the touched screens pass.
@@ -3732,7 +3732,7 @@ Source: [ADR-0013](adr/ADR-0013-seller-owned-shipping-and-payment-accounts.md), 
 - Waits for the owner: the effective date of the public terms; prices on the public page read from the plan; a support contact when none is set; whether "Payment gateway" stays on the plugin page as "Segera hadir" while D-79 has no date.
 
 ### T-215 — Checkout with less text, no affiliate code, and a filled demo
-- Status: Done, in review (branch `task/launch-bank-transfer`), not deployed; no migration
+- Status: Merged (#95, `223e6e83`, 2026-12-30), not deployed; no migration
 - Primary requirement: PR-5
 - Risk Level: R3 (commission attribution)
 - Constraints: D-113. Commission through links stays as it was; amounts and the notice about stored data stay on the page.
@@ -3741,7 +3741,7 @@ Source: [ADR-0013](adr/ADR-0013-seller-owned-shipping-and-payment-accounts.md), 
 - The demo video is a stand-in (Big Buck Bunny, Blender Foundation). The demo pictures were generated; the person in them does not exist.
 
 ### T-216 — Phone view of the store and checkout, and variants without a price
-- Status: Done, in review (branch `task/launch-bank-transfer`), not deployed; no migration
+- Status: Merged (#95, `223e6e83`, 2026-12-30), not deployed; no migration
 - Primary requirement: PR-5
 - Risk Level: R1 (presentation; amounts still come from the server)
 - Constraints: D-114.
@@ -3749,9 +3749,40 @@ Source: [ADR-0013](adr/ADR-0013-seller-owned-shipping-and-payment-accounts.md), 
 - Not done: the seller's theme preview does not draw the bottom bar.
 
 ### T-217 — Landing pages without a FAQ, in a selling order
-- Status: Done, in review (branch `task/launch-bank-transfer`), not deployed; no migration
+- Status: Merged (#95, `223e6e83`, 2026-12-30), not deployed; no migration
 - Primary requirement: PR-9
 - Risk Level: R1
 - Constraints: D-115.
 - Done when: `landing.test.ts` (a FAQ is not offered, an old page with one still parses, the limits of the new lists), `demo.test.ts`, and `e2e/landing.spec.ts` at 320 px and desktop pass.
 - Not done: a photo per testimonial; a picture block beside it serves meanwhile.
+
+### T-218 — Three storefront themes with settings: Etalase, Minimalis, Galeri
+- Status: Done locally on `task/after-95`, not merged
+- Primary requirement: PR-9
+- Risk Level: R2; migration `0069`
+- Constraints: D-116 (supersedes D-90), D-56 (a draft never reaches the public shop).
+- Done when: `t218-store-themes.test.ts`, `t218-theme-form.test.ts`, `store-template.test.ts`, `demo.test.ts`, `e2e/t218-wall.spec.ts`, `e2e/theme-plugins.spec.ts` and `e2e/t10-theme-preview.spec.ts` pass on the final build, and the three themes are seen at phone, tablet and desktop width.
+
+### T-219 — A photo per testimonial, and a new block above the order section
+- Status: Done locally on `task/after-95`, not merged; no migration
+- Primary requirement: PR-9
+- Risk Level: R1
+- Constraints: D-115; a photo of a buyer needs the buyer's consent, which the form says.
+- Done when: `landing.test.ts` and `e2e/landing.spec.ts` at 320 px and desktop pass.
+
+### T-220 — Faster, clearer area search and shipping quote at checkout
+- Status: Done locally on `task/after-95`, not merged; no migration, no own area database
+- Primary requirement: PR-9
+- Risk Level: R2
+- Constraints: areas and prices come only from the store's own courier account; no live call was made.
+- Done when: the shipping tests of `packages/db/test` and the checkout e2e specs pass on the final build; a live area search is made before the first store.
+
+### T-221 — Audit of orders, shop settings, invoices, roles and the Owner console, and the repairs
+- Status: Done locally on `task/after-95`, not merged; no migration. The commits carry the number T-218.
+- Primary requirement: PR-9
+- Risk Level: R3 (money, access and mail); an independent static review ran on 2026-12-30
+- Scope: five lanes, each with its own findings: order pages and buyer order status, shop settings and roles, subscription invoices, Owner console, and the code map with the documents.
+- Constraints: D-27 (Bukalaris holds no seller money), D-91, D-108, D-110.
+- Done when: `t218-console.test.ts`, `t204-g-billing.test.ts` and the browser specs of the changed screens pass on the final build.
+- Limits: money that arrives after an order was cancelled is recorded through "Pesan lagi", not on the cancelled order. Asking to record a transfer does not take the subscription lock, so a void in the same instant can leave a request that can no longer be carried out; its execution refuses an invoice that is no longer pending.
+- Not done: changing an order before it is shipped, a replacement shipment, and four smaller findings (ADMIN-8, INV-6, INV-7, ROLE-7).

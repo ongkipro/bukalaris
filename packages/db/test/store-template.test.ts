@@ -17,19 +17,19 @@ import { withStore } from "../src/platform/tenant.ts";
 import { db, makeStore, makeUser, platform, seller } from "./helpers.ts";
 import { image } from "./images.ts";
 
-describe("storefront template (etalase | butik)", () => {
+describe("storefront theme (etalase | minimalis | galeri)", () => {
   it("defaults to etalase, owner may change and audit records it, staff is refused, invalid values fail in service and database, other store stays untouched", async () => {
     const a = await makeStore("toko-a");
     const b = await makeStore("toko-b");
 
-    expect(TEMPLATES).toEqual(["etalase", "butik"]);
+    expect(TEMPLATES).toEqual(["etalase", "minimalis", "galeri"]);
     expect(await getStoreSettings(a.owner)).toMatchObject({ template: "etalase", theme: "responsive" });
     expect(await getStorefrontStore(a.sf)).toMatchObject({ template: "etalase", theme: "responsive" });
 
-    // Owner changes template to butik and back to etalase.
-    await updateStoreTemplate(a.owner, { template: "butik" });
-    expect(await getStoreSettings(a.owner)).toMatchObject({ template: "butik", theme: "responsive", accent: "ink" });
-    expect(await getStorefrontStore(a.sf)).toMatchObject({ template: "butik", theme: "responsive" });
+    // Owner changes template to minimalis and back to etalase.
+    await updateStoreTemplate(a.owner, { template: "minimalis" });
+    expect(await getStoreSettings(a.owner)).toMatchObject({ template: "minimalis", theme: "responsive", accent: "ink" });
+    expect(await getStorefrontStore(a.sf)).toMatchObject({ template: "minimalis", theme: "responsive" });
 
     // Other store is untouched.
     expect(await getStorefrontStore(b.sf)).toMatchObject({ template: "etalase" });
@@ -38,25 +38,25 @@ describe("storefront template (etalase | butik)", () => {
     // Profile and look updates preserve the chosen template.
     await updateStoreProfile(a.owner, { name: "Toko Butik A", description: "Katalog pilihan.", whatsapp: "", publicAddress: "", publicCity: "", publicEmail: "", instagram: "", tiktok: "" });
     await updateStoreLook(a.owner, { theme: "mobile", accent: "teal" });
-    expect(await getStorefrontStore(a.sf)).toMatchObject({ template: "butik", theme: "mobile", accent: "teal" });
+    expect(await getStorefrontStore(a.sf)).toMatchObject({ template: "minimalis", theme: "mobile", accent: "teal" });
 
     // Staff is refused; template stays unchanged.
     const staffId = await makeUser("staff");
     await platform.insert(membership).values({ storeId: a.storeId, userId: staffId, role: "staff" });
     const staff = await seller(staffId);
     await expect(updateStoreTemplate(staff, { template: "etalase" })).rejects.toMatchObject({ code: "forbidden" });
-    expect(await getStorefrontStore(a.sf)).toMatchObject({ template: "butik" });
+    expect(await getStorefrontStore(a.sf)).toMatchObject({ template: "minimalis" });
 
     // Invalid value refused by Zod and by the database check constraint.
-    await expect(updateStoreTemplate(a.owner, { template: "minimalis" })).rejects.toBeInstanceOf(ZodError);
-    await expect(updateStoreSettings(a.owner, { name: "Toko A", template: "minimalis" })).rejects.toBeInstanceOf(ZodError);
-    await expect(platform.update(store).set({ template: "minimalis" as never }).where(eq(store.id, a.storeId))).rejects.toMatchObject({
+    await expect(updateStoreTemplate(a.owner, { template: "butik" })).rejects.toBeInstanceOf(ZodError);
+    await expect(updateStoreSettings(a.owner, { name: "Toko A", template: "butik" })).rejects.toBeInstanceOf(ZodError);
+    await expect(platform.update(store).set({ template: "butik" as never }).where(eq(store.id, a.storeId))).rejects.toMatchObject({
       cause: { constraint_name: "store_template_chk" },
     });
-    expect(await getStorefrontStore(a.sf)).toMatchObject({ template: "butik" });
+    expect(await getStorefrontStore(a.sf)).toMatchObject({ template: "minimalis" });
 
     // RLS prevents cross-store UPDATE on template even via raw app-role query.
-    expect(await withStore(db, a.storeId, (tx) => tx.update(store).set({ template: "butik" }).where(eq(store.id, b.storeId)).returning({ id: store.id }))).toEqual([]);
+    expect(await withStore(db, a.storeId, (tx) => tx.update(store).set({ template: "minimalis" }).where(eq(store.id, b.storeId)).returning({ id: store.id }))).toEqual([]);
     expect(await getStorefrontStore(b.sf)).toMatchObject({ template: "etalase" });
 
     // Switch back to etalase and verify both audit entries.
@@ -68,7 +68,7 @@ describe("storefront template (etalase | butik)", () => {
       .where(and(eq(auditLog.storeId, a.storeId), like(auditLog.action, "store.template:%")))
       .orderBy(asc(auditLog.id));
     expect(audit).toEqual([
-      { action: "store.template:butik", actorUserId: a.ownerId },
+      { action: "store.template:minimalis", actorUserId: a.ownerId },
       { action: "store.template:etalase", actorUserId: a.ownerId },
     ]);
   });

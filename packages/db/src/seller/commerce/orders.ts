@@ -79,6 +79,8 @@ export function orderDays(period: string): { from: Date; to?: Date } | null {
   return named.success ? { from: periodRange(named.data).from } : null;
 }
 const hasProof = (...status: ("sent" | "accepted")[]) => sql<boolean>`exists (select 1 from ${paymentProof} where ${paymentProof.storeId} = ${order.storeId} and ${paymentProof.orderId} = ${order.id} and ${inArray(paymentProof.status, status)})`;
+/** A colleague left a note on the order: the one rule for the list, the shipping queue and the packing slips. */
+export const HAS_NOTE = sql<boolean>`exists (select 1 from ${orderNote} where ${orderNote.storeId} = ${order.storeId} and ${orderNote.orderId} = ${order.id} and ${orderNote.subject} = 'order')`;
 /** "Bukti masuk": a transfer that is not paid yet and whose buyer sent a proof the store has not decided on. */
 export const PROOF_WAITING = sql<boolean>`(${TRANSFER_TO_CHECK})`;
 /** Everything of the filter but the status: the list and the counts on its tabs use the same conditions, so a count is the number of rows behind it. */
@@ -176,7 +178,7 @@ export async function listOrders(scope: SellerScope, opts: OrderFilter & { sort?
         trackingNumber: order.trackingNumber,
         proofWaiting: PROOF_WAITING,
         refundOwed: REFUND_OWED,
-        hasNote: sql<boolean>`exists (select 1 from ${orderNote} where ${orderNote.storeId} = ${order.storeId} and ${orderNote.orderId} = ${order.id} and ${orderNote.subject} = 'order')`,
+        hasNote: HAS_NOTE,
       })
       .from(order)
       .leftJoin(orderFinancials, hasBill)
@@ -490,8 +492,8 @@ export const allowedActions = (status: OrderStatus, hasPhysical = true): OrderAc
 export const shipInput = z.strictObject({ trackingNumber: z.string().trim().min(3, "Nomor resi minimal 3 karakter.").max(80) });
 export const reasonInput = z.strictObject({ reason: z.string().trim().min(5, "Alasan minimal 5 karakter.").max(500) });
 
-/** For a caller that did not look at the order. `skipHeld`: refuse one on hold. `unpaidOnly`: refuse one that no longer waits for its payment, or whose buyer sent a transfer proof nobody decided on yet. */
-type StepGuards = { skipHeld?: boolean; unpaidOnly?: boolean };
+/** For a caller that did not look at the order. `skipHeld`: refuse one on hold. `unpaidOnly`: refuse one that no longer waits for its payment, or whose buyer sent a transfer proof nobody decided on yet. `proofUnseen`: the caller may not see proofs, so an unpaid order with one is refused. */
+type StepGuards = { skipHeld?: boolean; unpaidOnly?: boolean; proofUnseen?: boolean };
 
 /**
  * Apply one seller action. `raw` carries the action's input (tracking number for
@@ -510,7 +512,9 @@ export async function transitionOrder(scope: SellerScope, orderId: number, actio
     // T-113 (decision 38): a bank-transfer order is paid only through `confirmBankTransfer` (reason, the proof looked at, one record); the database refuses it too.
     if (action === "pay" && (await exec.select({ m: order.paymentMethod }).from(order).where(and(eq(order.storeId, scope.storeId), eq(order.id, orderId))))[0]?.m === "bank_transfer")
       throw new DomainError("bank_transfer_confirmation_required", "Pembayaran transfer bank dikonfirmasi lewat formulir konfirmasi transfer pada pesanan ini, dengan alasan.");
-    return applyTransition(exec, scope.storeId, orderId, action, note, scope.userId, opts);
+    // Whoever cannot look at the proof cannot decide that the buyer did not pay.
+    const proofUnseen = action === "cancel" && !can(scope, "finance.confirm_payment");
+    return applyTransition(exec, scope.storeId, orderId, action, note, scope.userId, { ...opts, proofUnseen });
   });
 }
 
@@ -528,11 +532,12 @@ export async function applyTransition(tx: Executor, storeId: number, orderId: nu
     .for("update");
   if (!o) throw new DomainError("not_found", "Pesanan tidak ditemukan.");
   if (opts.skipHeld && o.status === "on_hold") throw new DomainError("invalid_transition", "Pesanan sedang ditahan. Buka pesanannya dulu.");
-  if (opts.unpaidOnly) {
-    if (o.status !== "awaiting_payment") throw new DomainError("invalid_transition", `Pesanan berstatus "${ORDER_STATUS_LABEL[o.status]}", bukan menunggu pembayaran.`);
+  if (opts.unpaidOnly && o.status !== "awaiting_payment")
+    throw new DomainError("invalid_transition", `Pesanan berstatus "${ORDER_STATUS_LABEL[o.status]}", bukan menunggu pembayaran.`);
+  if ((opts.unpaidOnly || opts.proofUnseen) && o.status === "awaiting_payment") {
     // An upload locks the order row first (`uploadPaymentProof`), so no proof can arrive between this look and the cancellation.
     const [sent] = await tx.select({ id: paymentProof.id }).from(paymentProof).where(and(eq(paymentProof.storeId, storeId), eq(paymentProof.orderId, orderId), eq(paymentProof.status, "sent"))).limit(1);
-    if (sent) throw new DomainError("proof_waiting", "Pembeli sudah kirim bukti transfer. Buka pesanannya dan cek dulu.");
+    if (sent) throw new DomainError("proof_waiting", `Pembeli sudah kirim bukti transfer. ${opts.proofUnseen ? "Pemilik toko yang mengeceknya." : "Buka pesanannya dan cek dulu."}`);
   }
   if (!o.hasPhysical && (action === "process" || action === "ship")) {
     throw new DomainError("invalid_transition", "Pesanan digital tidak memiliki proses pengiriman fisik.");

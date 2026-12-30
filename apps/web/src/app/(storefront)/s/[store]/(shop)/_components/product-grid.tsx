@@ -1,96 +1,87 @@
 import { STAR } from "@/components/review";
 import { buttonVariants } from "@/components/ui/button";
 import { angka, nilai, rupiah } from "@/lib/format";
-import { canonicalSlug, type Cover, type FlashPrice, type Template } from "@bukalaris/db";
+import { NONCE_HEADER } from "@/lib/security-headers";
+import { canonicalSlug, type Cover, type FlashPrice } from "@bukalaris/db";
 import { InfoIcon, StarIcon } from "lucide-react";
+import { headers } from "next/headers";
 import Link from "next/link";
+import type { ThemeView } from "../_lib";
 import { StoreImage } from "./store-image";
 import { LoadMore } from "./load-more";
+import { Wall } from "./wall";
 
 export type CardProduct = { id: number; catalogId: string; title: string; slug: string | null; minPrice: number | null; soldOut?: boolean };
 
-/** Card width in the responsive theme: 2 columns, 4 from a 672px container (704px viewport), capped by the 72rem wrap. */
-const CARD_SIZES = "(min-width: 1152px) 258px, (min-width: 704px) 25vw, 50vw";
-/** Butik stays at 3 columns on wide viewports (~347px inside the 72rem wrap). */
-const CARD_SIZES_BUTIK = "(min-width: 1152px) 347px, (min-width: 704px) 33vw, 50vw";
+/** Width of the page between its margins (`--sf-wrap`), and of one card in it: the phone's columns, four from a 704 px screen on, the seller's number on a wide one. */
+const PAGE = { etalase: 1104, minimalis: 1104, galeri: 1360 };
+function cardSizes({ template, look }: ThemeView, n: number) {
+  // Minimalis shows few products large (minimalis.css).
+  const most = template === "minimalis" ? n : Infinity;
+  const wide = Math.min(Number(look.wide), Math.max(2, most));
+  return `(min-width: ${PAGE[template] + 48}px) ${Math.round((PAGE[template] - (wide - 1) * 24) / wide)}px, (min-width: 704px) ${Math.round(100 / Math.min(template === "minimalis" ? 3 : 4, wide))}vw, ${100 / Math.min(Number(look.phone), most)}vw`;
+}
 
-/** Both themes: photos on the page itself, without a box (Butik's measures are in globals.css). */
-const LOOK = {
-  etalase: {
-    list: "gap-x-4 gap-y-6 @2xl:grid-cols-4 @2xl:gap-x-6 @2xl:gap-y-10",
-    link: "block rounded-lg",
-    media: "rounded-lg",
-    title: "line-clamp-2 mt-2 text-sm leading-snug",
-  },
-  butik: {
-    list: "gap-x-3 gap-y-6 @2xl:grid-cols-3 @2xl:gap-x-5 @2xl:gap-y-8 @5xl:grid-cols-4",
-    link: "block rounded-xl",
-    media: "rounded-xl border border-border/60",
-    title: "line-clamp-2 mt-2.5 text-sm font-medium leading-snug @2xl:text-base",
-  },
-} as const;
+/** A photo in its own shape, within 9:16 and 16:9: a very long one does not take the whole screen, a very flat one is no mere stripe. */
+const shape = ({ width, height }: Cover) => (height * 9 > width * 16 ? "aspect-[9/16]" : width * 9 > height * 16 ? "aspect-video" : "");
 
-/** Container-query grid: 2 columns in the 480px mobile theme, 4 in the responsive theme (3 in Butik). */
-/** `imageBase`: where a product's images are served, when not under `base` (the seller theme preview: Seller Admin's own image route, T-143). */
-export function ProductGrid({ base, products, covers, flash, ratings, priorityCount = 4, template = "etalase", imageBase }: {
+/**
+ * Product cards: photos on the page itself, without a box. Columns and the photo's shape are the seller's (`.sf-grid`, `.sf-card-img` in globals.css);
+ * photos in their own shape make a {@link Wall}.
+ * `imageBase`: where a product's images are served, when not under `base` (the seller theme preview: Seller Admin's own image route, T-143).
+ */
+export async function ProductGrid({ base, products, covers, flash, ratings, view, priorityCount = 4, imageBase }: {
   base: string;
   products: CardProduct[];
   covers: Map<number, Cover>;
   /** Running flash prices by product (`cardFlashPrices`). */
   flash?: Map<number, FlashPrice>;
-  /** Shown reviews by product (`productRatings`); a product without one says nothing. Butik draws none. */
+  /** Shown reviews by product (`cardRatings`); a product without one says nothing. */
   ratings?: Map<number, { average: number; count: number }>;
+  view: ThemeView;
   priorityCount?: number;
-  template?: Template;
   imageBase?: (productId: number) => string;
 }) {
-  const sizes = template === "butik" ? CARD_SIZES_BUTIK : CARD_SIZES;
-  const look = LOOK[template];
-  return (
-    <ul className={`sf-grid grid grid-cols-2 ${look.list}`} data-testid="product-grid">
-      {products.map((p, i) => {
-        const running = p.soldOut ? undefined : flash?.get(p.id);
-        // A cheaper variant without a sale keeps the card on its normal lowest price.
-        const sale = running && running.salePrice <= (p.minPrice ?? Infinity) ? running : undefined;
-        const rating = template === "butik" ? undefined : ratings?.get(p.id);
-        return (
-        <li key={p.id}>
-          <Link
-            href={`${base}/products/${canonicalSlug(p)}`}
-            className={`group outline-none focus-visible:ring-3 focus-visible:ring-ring/50 ${look.link}`}
-          >
-            <div className={`sf-card-media relative overflow-hidden bg-muted ${look.media}`}>
-              <StoreImage
-                base={imageBase?.(p.id) ?? base}
-                image={covers.get(p.id)}
-                sizes={sizes}
-                priority={i < priorityCount}
-                className={`sf-card-img aspect-square w-full motion-safe:transition-transform motion-safe:duration-300 motion-safe:group-hover:scale-[1.03] ${p.soldOut ? "opacity-60" : ""}`}
-              />
-              {/* The card still opens the product page, which says what each variant has. */}
-              {p.soldOut && <span className="absolute bottom-2 left-2 rounded-full bg-foreground px-2.5 py-1 text-xs font-medium text-background">Stok habis</span>}
-              {sale && template === "butik" && <SaleBadge {...sale} className="absolute top-2 left-2" />}
+  const sizes = cardSizes(view, products.length);
+  // Etalase says the percent beside the price, the quieter cards on the photo.
+  const onPhoto = view.template !== "etalase";
+  const wall = view.look.photo === "asli";
+  const cards = products.map((p, i) => {
+    const running = p.soldOut ? undefined : flash?.get(p.id);
+    // A cheaper variant without a sale keeps the card on its normal lowest price.
+    const sale = running && running.salePrice <= (p.minPrice ?? Infinity) ? running : undefined;
+    const rating = ratings?.get(p.id);
+    const cover = covers.get(p.id);
+    return (
+      <li key={p.id} className="sf-card" suppressHydrationWarning={wall}>
+        <Link href={`${base}/products/${canonicalSlug(p)}`} className="group block rounded-lg outline-none focus-visible:ring-3 focus-visible:ring-ring/50">
+          <div className="sf-card-media relative overflow-hidden rounded-lg bg-muted">
+            <StoreImage
+              base={imageBase?.(p.id) ?? base}
+              image={cover}
+              sizes={sizes}
+              priority={i < priorityCount}
+              className={`sf-card-img w-full ${wall && cover ? shape(cover) : ""} motion-safe:transition-transform motion-safe:duration-300 motion-safe:group-hover:scale-[1.03] ${p.soldOut ? "opacity-60" : ""}`}
+            />
+            {/* The card still opens the product page, which says what each variant has. */}
+            {p.soldOut && <span className="absolute bottom-2 left-2 rounded-full bg-foreground px-2.5 py-1 text-xs font-medium text-background">Stok habis</span>}
+            {sale && onPhoto && <SalePercent {...sale} className="sf-sale-badge absolute bottom-2 left-2 rounded-md bg-(--sale) px-2 py-1 text-xs font-semibold text-white" />}
+          </div>
+          <h3 className="sf-card-title mt-(--sf-card-gap) line-clamp-2 text-sm leading-snug font-medium break-words decoration-primary group-hover:underline">{p.title}</h3>
+          {sale ? <SalePrice {...sale} percent={!onPhoto} /> : <p className="sf-card-price mt-1 text-[0.9375rem] font-semibold tabular-nums">{rupiah(p.minPrice)}</p>}
+          {rating && (
+            <div className="mt-1 flex items-center gap-1 text-xs tabular-nums text-muted-foreground">
+              <StarIcon className={`size-3.5 ${STAR}`} aria-hidden />
+              <span aria-hidden>{nilai(rating.average)} ({angka(rating.count)})</span>
+              <span className="sr-only">Nilai {nilai(rating.average)} dari 5, {angka(rating.count)} ulasan</span>
             </div>
-            <h3 className={`sf-card-title break-words decoration-primary group-hover:underline ${look.title}`}>{p.title}</h3>
-            {template === "butik" ? (
-              <p className={`sf-card-price mt-1 flex flex-wrap items-baseline gap-x-2 text-base font-semibold tabular-nums @2xl:text-lg ${sale ? "text-destructive" : ""}`}>
-                {rupiah(sale ? sale.salePrice : p.minPrice)}
-                {sale && <s className="text-xs font-normal text-muted-foreground"><span className="sr-only">Harga normal </span>{rupiah(sale.basePrice)}</s>}
-              </p>
-            ) : sale ? <SalePrice {...sale} /> : <p className="mt-1 text-base font-semibold tabular-nums">{rupiah(p.minPrice)}</p>}
-            {rating && (
-              <div className="mt-0.5 flex items-center gap-1 text-sm tabular-nums text-muted-foreground">
-                <StarIcon className={`size-3.5 ${STAR}`} aria-hidden />
-                <span aria-hidden>{nilai(rating.average)} ({angka(rating.count)})</span>
-                <span className="sr-only">Nilai {nilai(rating.average)} dari 5, {angka(rating.count)} ulasan</span>
-              </div>
-            )}
-          </Link>
-        </li>
-        );
-      })}
-    </ul>
-  );
+          )}
+        </Link>
+      </li>
+    );
+  });
+  if (wall) return <Wall nonce={(await headers()).get(NONCE_HEADER) ?? undefined}>{cards}</Wall>;
+  return <ul className="sf-grid grid gap-x-(--sf-gap-x) gap-y-(--sf-gap-y)" data-testid="product-grid">{cards}</ul>;
 }
 
 type Sale = { basePrice: number; salePrice: number };
@@ -102,29 +93,21 @@ export function SalePercent({ basePrice, salePrice, className = "" }: Sale & { c
   return <span className={`tabular-nums ${className}`}><span className="sr-only">Diskon </span>−{percent}%</span>;
 }
 
-/** Butik draws it as a label. */
-export function SaleBadge({ className = "", ...sale }: Sale & { className?: string }) {
-  return <SalePercent {...sale} className={`rounded-md bg-destructive px-1.5 py-0.5 text-xs font-semibold text-white ${className}`} />;
-}
-
-/** Etalase: a card's sale price in `--sale` (globals.css) with its percent, the normal price under it. */
-export function SalePrice(sale: Sale) {
+/** A card's sale price in `--sale` (globals.css) with its percent, unless the photo says that; the normal price under it. */
+export function SalePrice({ percent = true, ...sale }: Sale & { percent?: boolean }) {
   return (
-    <div className="mt-1 text-sm tabular-nums">
-      <p className="flex flex-wrap items-baseline gap-x-2 text-(--sale)"><span className="text-base font-semibold">{rupiah(sale.salePrice)}</span><SalePercent {...sale} /></p>
+    <div className="mt-1 text-xs tabular-nums">
+      <p className="flex flex-wrap items-baseline gap-x-1.5 text-(--sale)"><span className="sf-card-price text-[0.9375rem] font-semibold">{rupiah(sale.salePrice)}</span>{percent && <SalePercent {...sale} className="font-medium" />}</p>
       <s className="text-muted-foreground"><span className="sr-only">Harga normal </span>{rupiah(sale.basePrice)}</s>
     </div>
   );
 }
 
-/** A collection link drawn as a pill (home and promo hub). */
-export const collectionPill = "inline-flex min-h-10 items-center rounded-full border border-input bg-background px-3.5 py-1.5 text-sm font-medium outline-none transition-colors hover:bg-muted focus-visible:ring-3 focus-visible:ring-ring/50";
-
 /** D-51: a refused or used-up cursor shows page one with this note. Information, not an error: a neutral `role="status"`. */
 export function GridNotice({ text }: { text?: string }) {
   if (!text) return null;
   return (
-    <p role="status" className="sf-note flex items-start gap-2 rounded-lg border bg-muted/50 px-3 py-2.5 text-sm">
+    <p role="status" className="flex items-start gap-2 text-sm">
       <InfoIcon className="mt-0.5 size-4 shrink-0 text-muted-foreground" aria-hidden />
       <span className="min-w-0 break-words">{text}</span>
     </p>
@@ -145,10 +128,9 @@ export function GridPager({ page, more, href }: { page: { products: unknown[]; c
   );
 }
 
-export function EmptyState({ title, hint, action, icon }: { title: React.ReactNode; hint?: string; action?: React.ReactNode; icon?: React.ReactNode }) {
+export function EmptyState({ title, hint, action }: { title: React.ReactNode; hint?: string; action?: React.ReactNode }) {
   return (
-    <div className="sf-note sf-empty grid justify-items-center gap-2 rounded-xl border border-dashed bg-muted/20 px-6 py-10 text-center">
-      {icon && <span aria-hidden className="mb-1 grid size-12 place-items-center rounded-full bg-muted text-muted-foreground">{icon}</span>}
+    <div className="grid justify-items-start gap-2">
       <p className="text-base font-semibold">{title}</p>
       {hint && <p className="max-w-sm text-sm text-muted-foreground">{hint}</p>}
       {action && <div className="mt-3">{action}</div>}

@@ -75,7 +75,7 @@ describe("a case changes hands", () => {
     await rescheduleCase(op, id, { from: { priority: "urgent", dueAt }, to: { priority: "urgent", dueAt: null }, ...why });
     const c = (await getCase(op, id))!;
     expect(c).toMatchObject({ priority: "urgent", dueAt: null });
-    expect(c.notes.map((n) => n.body)).toEqual(["priority normal -> urgent, due - -> 30/12/2026: uji perubahan kasus", "due 30/12/2026 -> -: uji perubahan kasus"]);
+    expect(c.notes.filter((n) => n.kind === "system").map((n) => n.body)).toEqual(["priority normal -> urgent, due - -> 30/12/2026: uji perubahan kasus", "due 30/12/2026 -> -: uji perubahan kasus"]);
     expect(await audits(op, "case.reschedule")).toHaveLength(2);
   });
 

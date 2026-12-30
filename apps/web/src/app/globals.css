@@ -108,6 +108,7 @@
   --input: #858585; /* control boundary: 3.7:1 on surface, 3.4:1 on --muted (was #e5e5e5, 1.3:1) */
   --button-border: #858585; /* outline button: its label already names it, so a console may draw it lighter (D-88) */
   --ring: #171717; /* focus outline: 17.9:1 on surface (was #a1a1a1 at 50 %, 1.5:1) */
+  --star: #d97706; /* rating stars and bars (T-170): 3.2:1 on surface */
   --chart-1: #d4d4d4;
   --chart-2: #737373;
   --chart-3: #525252;
@@ -568,8 +569,8 @@ main:has(.awning) {
     width: 100%;
   }
 }
-/* Disabled fields stay legible on the light admin surface (the shared primitive uses a tint of the control boundary). */
-.admin-ui :is(input, textarea, select):disabled {
+/* Disabled fields stay legible on the light admin surface (the shared primitive uses a tint of the control boundary); a tick or a switch still shows whether it is on. */
+.admin-ui :is(input:not([type="checkbox"]), textarea, select):disabled {
   background-color: var(--muted);
 }
 /* One visible focus indicator (2 px, ≥ 3:1 on every admin background) instead of the 50 % ring; not on <main> after the skip link. */
@@ -616,8 +617,8 @@ main:has(.awning) {
   }
 }
 
-/* D-114: below the two-column width the order button sticks to the bottom; what gets the focus stops above it. */
-@media (width < 64rem) {
+/* D-114: below the two-column width (48rem) the order button sticks to the bottom; what gets the focus stops above it. */
+@media (width < 48rem) {
   [data-buyer-checkout] form :is(a, button, input, select, summary, textarea) {
     scroll-margin-bottom: 7rem;
   }
@@ -818,366 +819,168 @@ main:has(.awning) {
   }
 }
 /* ---------------------------------------------------------------------------
-   Storefront themes (PR-8, UI-5). The seller picks `responsive` (default, wide
-   product-first layout) or `mobile` (one 480 CSS px column centred on wide
-   viewports). Both reflow at 320px; pages adapt via container queries on <main>.
+   Storefront (PR-8, UI-5, D-116). `.sf` carries the seller's choices as attributes (`themeAttrs` in _lib.ts). `data-template` is the theme: the
+   rules here are the shell of every theme in Etalase's look, and `(shop)/_themes/minimalis.css` and `galeri.css` change it for theirs. `data-theme`
+   is the layout: `responsive`, or `mobile`, one 480 px column on any screen. Wide rules follow the width of the shell or of <main>, never the
+   screen's, so the phone column and the seller's preview are laid out like a phone. Both reflow at 320 px.
+   A radius here is always written from `--radius`: `--radius-lg` and its like were worked out on :root and do not follow the seller's corners.
    --------------------------------------------------------------------------- */
 .sf-wrap {
   width: 100%;
+  max-width: var(--sf-wrap);
   margin-inline: auto;
-  padding-inline: 1rem;
+  padding-inline: var(--sf-gutter);
 }
-.sf .sf-search-top {
-  display: none;
-}
-[data-theme="responsive"] .sf-wrap {
-  max-width: 72rem;
-}
-@media (min-width: 48rem) {
-  [data-theme="responsive"] .sf-wrap {
-    padding-inline: 1.5rem;
-  }
-  [data-theme="responsive"] .sf-search-top {
-    display: block;
-  }
-  [data-theme="responsive"] .sf-search-inline,
-  /* The header's search icon stands in for the header search wherever that is hidden. */
-  [data-theme="responsive"] .sf-search-link {
-    display: none;
-  }
-}
-[data-theme="mobile"] {
+.sf[data-theme="mobile"] {
   background: color-mix(in oklch, var(--muted) 60%, var(--background));
 }
-[data-theme="mobile"] .sf-shell {
+.sf[data-theme="mobile"] .sf-shell {
   max-width: 480px;
   margin-inline: auto;
+  overflow-x: clip; /* the band ends with the phone column */
 }
 @media (min-width: 30rem) {
-  [data-theme="mobile"] .sf-shell {
+  .sf[data-theme="mobile"] .sf-shell {
     box-shadow: 0 0 0 1px var(--border);
   }
 }
 
-/* ---------------------------------------------------------------------------
-   Storefront template `butik`: centred brand + menu underneath, promo banner or
-   large store name, portrait 4:5 cards (2 cols phone, 3 cols wide, more space,
-   regular title and smaller price), text collection links, and stacked large
-   product photos beside a sticky buy column from the two-column width on.
-   Etalase, the default, has its own block after this one.
-   --------------------------------------------------------------------------- */
-[data-template="butik"] .sf-header-bar {
-  display: grid;
-  grid-template-columns: 1fr minmax(0, auto) 1fr;
-  align-items: center;
-  column-gap: 0.5rem;
-  padding-block: 0.625rem;
+/* The seller's choices. Ground of the page: white is the buyer tokens themselves; the other two are measured by scripts/token-contrast.mjs like them. */
+.sf[data-ground="hangat"] {
+  --background: #fbf7f0;
+  --muted: #f3ece0;
+  --secondary: #f3ece0;
+  --accent: #f3ece0;
+  --muted-foreground: #665d50;
+  --border: #e6decf;
+  --input: #857b6c;
+  --button-border: #857b6c;
+  --star: #c96a04;
 }
-[data-template="butik"] .sf-brand {
-  grid-column: 2;
-  grid-row: 1;
-  justify-self: center;
-  max-width: 100%;
-  font-size: 1.25rem;
-  font-weight: 500;
-  letter-spacing: -0.015em;
+.sf[data-ground="abu"] {
+  --background: #f4f5f7;
+  --muted: #e7e9ed;
+  --secondary: #e7e9ed;
+  --accent: #e7e9ed;
+  --muted-foreground: #5b6069;
+  --border: #d9dce1;
+  --input: #7a808a;
+  --button-border: #7a808a;
+  --star: #c76803;
 }
-[data-template="butik"] .sf-brand img {
-  object-position: center;
+/* Headings: the serif every device has, so a page loads no font. */
+.sf[data-corner="siku"] {
+  --radius: 0rem;
 }
-[data-template="butik"] .sf-header-search {
-  display: none;
-  grid-column: 1;
-  grid-row: 1;
-  justify-content: flex-start;
-  min-width: 0;
+.sf[data-corner="bulat"] {
+  --radius: 1rem;
 }
-@media (min-width: 48rem) {
-  [data-theme="responsive"][data-template="butik"] .sf-header-bar {
-    padding-block: 0.875rem;
-    column-gap: 1rem;
+.sf[data-heading="serif"] :is(h1, h2, .sf-brand) {
+  font-family: ui-serif, Georgia, Cambria, "Times New Roman", serif;
+}
+/* Product cards beside each other. A photo keeps its own shape only without a ratio here: its width and height then hold the place while it loads. */
+.sf-grid {
+  --cols: 2;
+  grid-template-columns: repeat(var(--cols), minmax(0, 1fr));
+}
+.sf[data-phone="1"] .sf-grid {
+  --cols: 1;
+}
+@container (width >= 36rem) {
+  .sf[data-wide] .sf-grid {
+    --cols: 3;
   }
-  [data-theme="responsive"][data-template="butik"] .sf-header-search {
-    display: flex;
+}
+@container (width >= 48rem) {
+  .sf[data-wide] .sf-grid {
+    --cols: 4;
   }
-  [data-theme="responsive"][data-template="butik"] .sf-search-top {
-    max-width: 14rem;
+  .sf[data-wide="3"] .sf-grid {
+    --cols: 3;
   }
 }
-[data-template="butik"] .sf-search-link {
-  grid-column: 1;
-  grid-row: 1;
-  justify-self: start;
+@container (width >= 60rem) {
+  .sf[data-wide="5"] .sf-grid {
+    --cols: 5;
+  }
 }
-[data-template="butik"] .sf-cart-link {
-  grid-column: 3;
-  grid-row: 1;
-  justify-self: end;
+.sf:not([data-photo="asli"]) .sf-card-img,
+div.sf-card-img {
+  aspect-ratio: 1;
 }
-[data-template="butik"] .sf-nav {
-  border-top: 1px solid color-mix(in srgb, var(--border) 60%, transparent);
-}
-[data-template="butik"] .sf-nav-strip {
-  margin-top: 0;
-  padding-block: 0.25rem;
-}
-[data-template="butik"] .sf-nav-list {
-  width: max-content;
-  margin-inline: auto;
-  gap: 0.25rem;
-}
-[data-template="butik"] .sf-home {
-  gap: 2.5rem;
-}
-[data-template="butik"] .sf-hero {
-  justify-items: center;
-  text-align: center;
-  gap: 0.75rem;
-  padding-block: 1.5rem 0.5rem;
-}
-[data-template="butik"] .sf-hero-title {
-  font-size: 2rem;
-  font-weight: 400;
-  line-height: 1.15;
-  letter-spacing: -0.02em;
-}
-[data-template="butik"] .sf-hero-desc {
-  max-width: 36rem;
-}
-[data-template="butik"] .sf-collections {
-  justify-items: center;
-  gap: 0.75rem;
-}
-[data-template="butik"] .sf-collections-heading {
-  font-size: 0.75rem;
-  font-weight: 500;
-  letter-spacing: 0.12em;
-  text-transform: uppercase;
-  color: var(--muted-foreground);
-}
-[data-template="butik"] .sf-collections-list {
-  margin-inline: 0;
-  padding: 0;
-  overflow: visible;
-  flex-wrap: wrap;
-  justify-content: center;
-  column-gap: 1.5rem;
-  row-gap: 0.25rem;
-}
-[data-template="butik"] .sf-collections-item {
-  flex-shrink: 1;
-  min-width: 0;
-  max-width: 100%;
-}
-[data-template="butik"] .sf-collection-link {
-  min-height: 2.75rem;
-  border: 0;
-  border-radius: 0.25rem;
-  background: transparent;
-  padding: 0.25rem 0;
-  font-size: 1.125rem;
-  font-weight: 400;
-  line-height: 1.35;
-  text-align: center;
-  overflow-wrap: anywhere;
-}
-[data-template="butik"] .sf-collection-link:hover {
-  background: transparent;
-  text-decoration: underline;
-  text-underline-offset: 0.3em;
-  text-decoration-color: var(--primary);
-}
-[data-template="butik"] .sf-section-heading {
-  font-weight: 500;
-}
-[data-template="butik"] .sf-grid {
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  column-gap: 1rem;
-  row-gap: 2rem;
-}
-[data-template="butik"] .sf-card-media {
-  border-color: transparent;
-  border-radius: 0.25rem;
-}
-[data-template="butik"] .sf-card-img {
+.sf[data-photo="tegak"] .sf-card-img {
   aspect-ratio: 4 / 5;
-}
-[data-template="butik"] .sf-card-title {
-  margin-top: 0.75rem;
-  font-size: 0.9375rem;
-  font-weight: 400;
-  line-height: 1.4;
-}
-[data-template="butik"] .sf-card-price {
-  margin-top: 0.25rem;
-  font-size: 0.8125rem;
-  font-weight: 400;
-  color: var(--muted-foreground);
-}
-[data-template="butik"] .sf-pdp-img {
-  aspect-ratio: 4 / 5;
-}
-[data-template="butik"] .sf-pdp-title {
-  font-weight: 400;
-}
-@container (min-width: 42rem) {
-  [data-template="butik"] .sf-home {
-    gap: 3.5rem;
-  }
-  [data-template="butik"] .sf-hero {
-    padding-block: 3rem 1rem;
-    gap: 1rem;
-  }
-  [data-template="butik"] .sf-hero-title {
-    font-size: 3rem;
-  }
-  [data-template="butik"] .sf-collections-list {
-    column-gap: 2.25rem;
-    row-gap: 0.5rem;
-  }
-  [data-template="butik"] .sf-collection-link {
-    font-size: 1.5rem;
-  }
-  [data-template="butik"] .sf-grid {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-    column-gap: 2rem;
-    row-gap: 3rem;
-  }
-  [data-template="butik"] .sf-card-title {
-    font-size: 1rem;
-  }
-  [data-template="butik"] .sf-card-price {
-    font-size: 0.875rem;
-  }
-  [data-template="butik"] .sf-pdp-gallery {
-    display: grid;
-    grid-template-columns: 1fr;
-    gap: 1rem;
-    overflow: visible;
-  }
-  [data-template="butik"] .sf-pdp-img {
-    border-radius: 0.25rem;
-  }
-}
-@container (min-width: 48rem) {
-  [data-template="butik"] .sf-brand {
-    font-size: 1.5rem;
-  }
-  [data-template="butik"] .sf-pdp {
-    align-items: start;
-    column-gap: 3.5rem;
-  }
-  [data-template="butik"] .sf-pdp-gallery {
-    gap: 1.25rem;
-  }
-  [data-template="butik"] .sf-pdp-buy {
-    position: sticky;
-    top: 8rem;
-  }
 }
 
-/* ---------------------------------------------------------------------------
-   Storefront template `etalase` (the default): product photos on a plain white page, sections separated by air. Only the flash sale has a ground of
-   its own (`.sf-band`). Wide rules follow the container, because the `mobile` layout is a 480 px column on any screen.
-   --------------------------------------------------------------------------- */
 /* The header and `--sf-head` answer to the shell's own width, not the screen's: a scroll bar, the seller's preview and the phone-column layout then
    never put them at odds. */
-[data-template="etalase"] .sf-shell {
+.sf-shell {
   container: sf-head / inline-size;
+  --sf-wrap: 72rem;
+  --sf-gutter: 1rem;
+  --sf-section: 2rem;
+  --sf-gap-x: 1rem;
+  --sf-gap-y: 1.5rem;
+  --sf-card-gap: 0.5rem;
   --sf-head: 3.75rem; /* the sticky header's height on one line: what sticks under it starts here */
+  --sf-main-pt: 1.5rem;
   --sale: var(--destructive); /* prices of a sale and the ground under it */
 }
 /* The accent is itself a red, so it is the sale colour too: two reds never stand beside each other. */
-[data-template="etalase"][data-store-accent="rose"] .sf-shell {
+.sf[data-store-accent="rose"] .sf-shell {
   --sale: var(--primary);
 }
-[data-theme="mobile"][data-template="etalase"] .sf-shell {
-  overflow-x: clip; /* the band ends with the phone column */
+.sf[data-store-accent="rose"]:not([data-ground="putih"]) .sf-shell {
+  --sale: var(--primary-hover); /* small red words on a tinted ground */
 }
-/* A soft ground from edge to edge of the page, behind content that stays in the column. */
+/* A soft ground from edge to edge of the page, behind content that stays in the column. The one tinted band on neutral ground. */
 .sf-band {
-  --band: color-mix(in srgb, var(--sale) 3%, var(--background));
+  --band: color-mix(in srgb, var(--sale) 3.5%, var(--background));
   background: var(--band);
   box-shadow: 0 0 0 100vmax var(--band);
   clip-path: inset(0 -100vmax);
 }
-[data-template="etalase"] .sf-shell > footer {
-  margin-top: 1rem;
+.sf:not([data-template="minimalis"]) [data-home] > h1 + .sf-band {
+  margin-top: calc(var(--sf-main-pt) * -1);
 }
-[data-template="etalase"] [aria-label="Jalur halaman"] {
-  margin-top: -0.75rem;
+.sf .sf-main {
+  padding-top: var(--sf-main-pt);
+  padding-bottom: var(--sf-section);
 }
-[data-template="etalase"] [aria-label="Jalur halaman"] svg {
+.sf .sf-shell > footer {
+  margin-top: 0;
+  background: var(--background);
+}
+.sf [aria-label="Jalur halaman"] {
+  margin-top: -0.5rem;
+}
+.sf [aria-label="Jalur halaman"] svg {
   margin-left: -0.375rem; /* the arrow, not its box, stands on the margin */
 }
-[data-template="etalase"] .sf-note {
-  border: 0;
-  background: none;
-}
-[data-template="etalase"] .sf-empty {
-  justify-items: start;
-  padding: 0;
-  text-align: left;
-}
-[data-template="etalase"] [role="search"] :is(input, button) {
-  border-radius: var(--radius-lg);
-}
 /* A 40 px logo then stays inside the 44 px row, which `--sf-head` counts on. */
-[data-template="etalase"] .sf-brand {
+.sf .sf-brand {
   flex: 1 1 0;
   overflow: visible; /* the name cuts itself; the link must not cut the logo's corners */
   padding-block: 0;
   font-size: 1rem;
 }
 /* A square mark, the one with the name beside it. */
-[data-template="etalase"] .sf-brand img:not(:only-child) {
-  border-radius: var(--radius-md);
+.sf .sf-brand img:not(:only-child) {
+  border-radius: calc(var(--radius) * 0.8);
 }
-[data-template="etalase"] .sf-header-search,
+.sf .sf-header-search,
 .sf-menu-button,
 .sf-nav-title,
 .sf-tabs {
   display: none;
 }
-[data-template="etalase"] .sf-search-link {
+.sf .sf-search-link {
   display: inline-flex;
 }
-[data-template="etalase"] .sf-search-top {
-  display: flex;
-  max-width: none;
-}
-[data-template="etalase"] .sf-search-top input {
+.sf .sf-search-top input {
   height: 2.5rem;
   border-color: transparent;
   background: var(--muted);
-}
-[data-template="etalase"] .sf-cart-link {
-  margin-inline: -0.5rem -0.75rem; /* the glyph, not its 44 px target, stands on the margin */
-  border: 0;
-  padding: 0;
-}
-[data-template="etalase"] .sf-cart-link > svg {
-  width: 1.25rem;
-  height: 1.25rem;
-}
-[data-template="etalase"] .sf-cart-count {
-  top: 0.3125rem;
-  right: 0.375rem;
-  height: 1rem;
-  min-width: 1rem;
-  font-size: 0.6875rem;
-  line-height: 1;
-  box-shadow: 0 0 0 1px var(--background);
-}
-[data-template="etalase"] .sf-cart-link:has(.sf-cart-count) {
-  margin-right: -0.375rem; /* now the count stands on the margin */
-}
-[data-template="etalase"] .sf-cart-word {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  overflow: hidden;
-  clip-path: inset(50%);
 }
 /* The menu is a `popover` only for the narrow drawer: everywhere else it stands in the header like any <nav>. */
 .sf-nav {
@@ -1193,13 +996,13 @@ main:has(.awning) {
   background: transparent;
   color: inherit;
 }
-[data-template="etalase"] .sf-nav [aria-current],
-[data-template="etalase"] .sf-nav-list > li:has([aria-current]) summary {
+.sf .sf-nav [aria-current],
+.sf .sf-nav-list > li:has([aria-current]) summary {
   color: var(--foreground);
   font-weight: 600;
 }
 @container sf-head (width < 48rem) {
-  [data-template="etalase"] .sf-menu-button {
+  .sf .sf-menu-button {
     display: inline-flex;
     margin-inline: -0.75rem -0.25rem;
   }
@@ -1207,33 +1010,36 @@ main:has(.awning) {
   .sf-shell:not(:has([data-bottom-bar])) .sf-tabs {
     display: block;
   }
-  [data-template="etalase"] .sf-shell:has(.sf-tabs):not(:has([data-bottom-bar])) .sf-menu-button,
-  [data-template="etalase"] .sf-shell:has([data-home], .sf-search-page) .sf-search-link {
+  .sf .sf-shell:has(.sf-tabs):not(:has([data-bottom-bar])) .sf-menu-button,
+  .sf .sf-shell:has([data-home], .sf-search-page) .sf-search-link {
     display: none;
   }
   /* Nothing shines through the header while the page moves under it. */
-  [data-template="etalase"] .sf-header {
+  .sf .sf-header {
     background: var(--background);
     backdrop-filter: none;
   }
   /* The home page has the search field in the header, in a line of its own. */
-  [data-template="etalase"] .sf-shell:has([data-home]) > * {
-    --sf-head: 6.5rem;
+  .sf .sf-search-top input {
+    height: 2.75rem;
   }
-  [data-template="etalase"] .sf-shell:has([data-home]) .sf-header-bar {
+  .sf .sf-shell:has([data-home]) > * {
+    --sf-head: 6.8125rem;
+  }
+  .sf .sf-shell:has([data-home]) .sf-header-bar {
     flex-wrap: wrap;
     row-gap: 0.25rem;
   }
-  [data-template="etalase"] .sf-shell:has([data-home]) .sf-header-search {
+  .sf .sf-shell:has([data-home]) .sf-header-search {
     display: flex;
     flex: 1 0 100%;
     order: 1;
   }
   /* A browser without popovers drops this rule and shows the menu as a line under the name. */
-  [data-template="etalase"] .sf-nav:not(:popover-open) {
+  .sf .sf-nav:not(:popover-open) {
     display: none;
   }
-  [data-template="etalase"] .sf-nav:popover-open {
+  .sf .sf-nav:popover-open {
     position: fixed;
     inset: 0 auto 0 0;
     width: min(20rem, 86vw);
@@ -1246,7 +1052,7 @@ main:has(.awning) {
     color: var(--foreground);
     box-shadow: 0 0 2rem rgb(0 0 0 / 0.2);
   }
-  [data-template="etalase"][data-theme="mobile"] .sf-nav:popover-open {
+  .sf[data-theme="mobile"] .sf-nav:popover-open {
     left: max(0px, calc(50vw - 240px));
   }
   .sf-nav:popover-open .sf-nav-title {
@@ -1266,7 +1072,7 @@ main:has(.awning) {
     display: flex;
     min-height: 2.75rem;
     justify-content: flex-start;
-    border-radius: var(--radius-md);
+    border-radius: calc(var(--radius) * 0.8);
     color: var(--foreground);
   }
   .sf-nav:popover-open summary > svg {
@@ -1282,15 +1088,16 @@ main:has(.awning) {
     padding: 0 0 0.25rem 0.75rem;
   }
   .sf-nav:popover-open [aria-current] {
-    background: color-mix(in srgb, var(--primary) 10%, var(--background));
+    background: var(--muted);
+    box-shadow: inset 3px 0 0 var(--primary);
   }
 }
 /* A phone's product page starts with the photo; the way back lies on it. */
 @container sf-head (width < 42rem) {
-  [data-template="etalase"] .sf-photo {
-    margin-top: -1.5rem;
+  .sf .sf-photo {
+    margin-top: calc(var(--sf-main-pt) * -1);
   }
-  [data-template="etalase"] .sf-photo > .sf-back {
+  .sf .sf-photo > .sf-back {
     position: absolute;
     z-index: 1;
     top: 0.75rem;
@@ -1305,7 +1112,7 @@ main:has(.awning) {
     background: rgb(255 255 255 / 0.9);
     color: var(--foreground);
   }
-  [data-template="etalase"] .sf-photo > .sf-back svg {
+  .sf .sf-photo > .sf-back svg {
     width: 1.25rem;
     height: 1.25rem;
     margin: 0 0.125rem 0 0;
@@ -1332,91 +1139,105 @@ main:has(.awning) {
   }
 }
 @container sf-head (width >= 48rem) {
-  [data-template="etalase"] .sf-shell:has(.sf-nav) > * {
+  .sf .sf-shell > * {
+    --sf-gutter: 1.5rem;
+    --sf-section: 2.5rem;
+    --sf-gap-x: 1.25rem;
+    --sf-gap-y: 2rem;
+    --sf-main-pt: 2rem;
+  }
+  .sf .sf-shell:has(.sf-nav) > * {
     --sf-head: 6.25rem;
   }
-  [data-template="etalase"] .sf-header-bar {
+  .sf .sf-header-bar {
     gap: 1rem;
   }
-  [data-template="etalase"] .sf-header-search {
+  .sf .sf-header-search {
     display: flex;
     flex: 0 1 20rem;
     margin-left: auto;
   }
-  [data-template="etalase"] :is(.sf-search-link, .sf-search-page) {
+  .sf :is(.sf-search-link, .sf-search-page) {
     display: none;
   }
-  [data-template="etalase"] .sf-brand {
+  .sf .sf-brand {
     flex: 0 0 auto;
     max-width: 24rem;
     font-size: 1.25rem;
   }
-  [data-template="etalase"] .sf-nav-list {
+  .sf .sf-nav-list {
     margin-left: -0.625rem; /* the first word stands on the margin */
   }
   /* The current page is underlined in the store's accent, across the word. */
-  [data-template="etalase"] .sf-nav-item {
-    border-radius: var(--radius-md);
+  .sf .sf-nav-item {
+    border-radius: calc(var(--radius) * 0.8);
     padding-inline: 0.625rem;
   }
-  [data-template="etalase"] .sf-nav-item[aria-current],
-  [data-template="etalase"] .sf-nav-list > li:has([aria-current]) summary {
+  .sf .sf-nav-item[aria-current],
+  .sf .sf-nav-list > li:has([aria-current]) summary {
     background: linear-gradient(var(--primary), var(--primary)) 50% 100% / calc(100% - 1.25rem) 2px no-repeat;
   }
 }
 /* One line: the bar gives up its box, so the menu can stand between the name and the search. */
 @container sf-head (width >= 67rem) {
-  [data-template="etalase"] .sf-shell:has([data-menu="inline"]) > * {
-    --sf-head: 3.75rem;
+  .sf .sf-shell > * {
+    --sf-gutter: 1.5rem;
+    --sf-section: 3rem;
+    --sf-gap-x: 1.5rem;
+    --sf-gap-y: 2.25rem;
+    --sf-main-pt: 2.25rem;
   }
-  [data-template="etalase"] [data-menu="inline"] > .sf-header-in {
+  .sf .sf-shell:has([data-menu="inline"]) > * {
+    --sf-head: 4.0625rem;
+  }
+  .sf [data-menu="inline"] > .sf-header-in {
     display: flex;
     align-items: center;
     gap: 0.75rem;
-    max-width: 72rem;
+    max-width: var(--sf-wrap);
     margin-inline: auto;
-    padding: 0.5rem 1.5rem;
+    padding: 0.625rem var(--sf-gutter);
   }
-  [data-template="etalase"] [data-menu="inline"] .sf-header-bar {
+  .sf [data-menu="inline"] .sf-header-bar {
     display: contents;
   }
-  [data-template="etalase"] [data-menu="inline"] .sf-brand {
+  .sf [data-menu="inline"] .sf-brand {
     max-width: 14rem;
   }
-  [data-template="etalase"] [data-menu="inline"] .sf-nav {
+  .sf [data-menu="inline"] .sf-nav {
     position: static;
     order: 1;
     flex: 0 1 auto;
     min-width: 0;
     margin-left: 1rem;
   }
-  [data-template="etalase"] [data-menu="inline"] .sf-header-search {
+  .sf [data-menu="inline"] .sf-header-search {
     order: 2;
     flex: 0 1 14rem;
   }
-  [data-template="etalase"] [data-menu="inline"] .sf-cart-link {
+  .sf [data-menu="inline"] .sf-cart-link {
     order: 3;
   }
-  [data-template="etalase"] [data-menu="inline"] .sf-nav-strip {
+  .sf [data-menu="inline"] .sf-nav-strip {
     margin: 0;
     padding: 0;
     overflow: visible;
   }
-  [data-template="etalase"] [data-menu="inline"] .sf-nav-list {
+  .sf [data-menu="inline"] .sf-nav-list {
     flex-wrap: wrap;
     margin-left: 0;
   }
-  [data-template="etalase"] [data-menu="inline"] .sf-nav-list > li {
+  .sf [data-menu="inline"] .sf-nav-list > li {
     position: relative;
   }
-  [data-template="etalase"] [data-menu="inline"] .sf-sub {
+  .sf [data-menu="inline"] .sf-sub {
     inset: calc(100% + 0.5rem) auto auto 0;
     width: 15rem;
     border: 0;
-    border-radius: var(--radius-lg);
+    border-radius: var(--radius);
     box-shadow: 0 0 0 1px rgb(0 0 0 / 0.06), 0 12px 32px rgb(0 0 0 / 0.16);
   }
-  [data-template="etalase"] [data-menu="inline"] .sf-sub > ul {
+  .sf [data-menu="inline"] .sf-sub > ul {
     padding: 0.375rem;
   }
 }
@@ -1442,11 +1263,9 @@ main:has(.awning) {
   line-height: 1.3;
   margin-top: 1.6em;
 }
-.prose-lite h2 { font-size: 1.375rem; }
-.prose-lite h3 { font-size: 1.125rem; }
+.prose-lite h2 { font-size: 1.25rem; }
+.prose-lite h3 { font-size: 1rem; }
 .prose-lite h4 { font-size: 1rem; }
-[data-template="etalase"] .prose-lite h2 { font-size: 1.25rem; }
-[data-template="etalase"] .prose-lite h3 { font-size: 1rem; }
 .prose-lite ul,
 .prose-lite ol {
   padding-inline-start: 1.5em;

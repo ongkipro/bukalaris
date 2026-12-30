@@ -43,14 +43,16 @@ test("owner searches an area, picks it, saves the pickup address; staff can only
   await expect(results).toHaveCount(4);
   await evidence(page, info, "42-seller-shipping-search");
 
-  await page.getByRole("button", { name: /^Pilih Braga/ }).click();
-  await expect(page.getByRole("status")).toHaveText("Tersimpan.");
-  await expect(page.getByTestId("pickup-area")).toContainText("Braga, Sumur Bandung, Bandung, Jawa Barat 40111");
-
-  if (await changePickup.isVisible() && !(await page.getByLabel("Alamat jemput lengkap").isVisible())) await changePickup.click();
+  // Choosing an area saves nothing yet: it is saved together with its address.
+  await page.getByRole("link", { name: /^Pilih Cihapit/ }).click();
+  await expect(page.getByLabel("Alamat jemput lengkap")).toHaveValue(""); // never the address of the old area
+  await page.getByRole("link", { name: "Ganti area" }).click();
+  await page.getByRole("link", { name: /^Pilih Braga/ }).click();
+  await expect(page.getByRole("form", { name: "Alamat jemput" })).toContainText("Braga, Sumur Bandung, Bandung, Jawa Barat 40111");
   await page.getByLabel("Alamat jemput lengkap").fill(`Jl. Braga No. 10, samping toko roti (${info.project.name})`);
   await page.getByRole("button", { name: "Simpan alamat" }).click();
   await expect(page.getByRole("status")).toHaveText("Tersimpan.");
+  await expect(page.getByTestId("pickup-area")).toContainText("Braga, Sumur Bandung, Bandung, Jawa Barat 40111");
   await expect(page.getByTestId("pickup-area")).toContainText(`Jl. Braga No. 10, samping toko roti (${info.project.name})`);
   await evidence(page, info, "43-seller-shipping-saved");
 

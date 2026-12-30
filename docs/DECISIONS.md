@@ -1879,3 +1879,13 @@ The owner wants landing pages without a FAQ and pointed to another shop's pages 
 7. Pictures and the video cover run edge to edge (owner, 2026-12-30). The page is one column of at most 44rem on a tinted ground, so on a wide screen a picture fills the column: a 4:3 photo across 1280 px would be 960 px high. A portrait video stops at 26rem.
 8. Sections alternate white and neutral grey; the seller's accent marks the buttons, the ticks and the chosen variant only. The order section has no box around it.
 9. The landing page asks for the variant and the quantity. Address, courier and payment are asked on `/checkout`, the same page the store uses (owner, 2026-12-30).
+
+## D-116 — Three themes, each with its own settings (owner, 2026-12-29, T-218; supersedes D-90)
+
+The owner asked for a "Tema" menu with exactly three themes and settings inside each: the present one, a clean minimal one in the manner of Shopify's Dawn, and one in the manner of Pinterest. Only layout patterns are taken: no name, logo, text or code.
+
+1. **Etalase** (many products, offers first), **Minimalis** (one large picture, few words; it replaces Butik, and stores on Butik move to it) and **Galeri** (a wall of photos in their own height).
+2. Every theme keeps its own look while another is in use. The content (announcement, chosen collection, story) belongs to the store and shows in every theme that shows its part.
+3. A theme offers only choices that suit it: headings, corners, ground, photo shape, columns, logo, rating, bottom bar, and the order of the home parts. The product list cannot be left out.
+4. The home part "Ulasan pembeli" shows the newest reviews whatever their rating (D-93).
+5. The public shop reads the saved theme only. A draft shows in the seller's preview and nowhere else (D-56).

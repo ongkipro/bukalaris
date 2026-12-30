@@ -238,7 +238,6 @@ test("no-gateway launch: buyer completes COD and bank transfer, all screens hide
   await assertNoGatewayVisible(page, "/admin/settings", { excludeSelectors: ["#terms-body"] });
 
   await page.goto("/admin/settings/providers");
-  await expect(page.getByTestId("provider-autolaris")).toHaveCount(0);
   await expect(page.getByTestId("autolaris-production")).toHaveCount(0);
   await assertNoGatewayVisible(page, "/admin/settings/providers");
   await evidence(page, info, "t161-admin-providers");

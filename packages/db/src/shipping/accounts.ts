@@ -144,8 +144,8 @@ export async function queueShippingAccountRecovery(op: OperatorScope, raw: unkno
 }
 
 export const SHIPPING_ACCOUNTS_PAGE_SIZE = 10;
-/** Where the accounts of one store stand together: the worst of them. */
-export const ACCOUNT_STATES = ["attention", "pending", "active"] as const;
+/** Where the accounts of one store stand together: the worst of them. `unconnected`: the seller has not linked an own account, the only one such a store ships on (D-37). */
+export const ACCOUNT_STATES = ["attention", "pending", "unconnected", "active"] as const;
 export type AccountState = (typeof ACCOUNT_STATES)[number];
 const accountsInput = z.strictObject({ q: z.string().optional(), storeId: z.number().int().positive().optional(), state: z.enum(ACCOUNT_STATES).optional(), page: z.number().int().positive().default(1) });
 
@@ -162,15 +162,17 @@ export async function shippingAccountHealth(op: OperatorScope, raw: unknown = {}
   const failing = sql`${a.kind} <> 'platform_master' and ${a.status} = 'active' and (${a.lastResult} is distinct from 'ready' or (${a.kind} = 'seller_owned' and ${storeShippingSync.scanError} is not null))`;
   // A store on its own account ships only on that one (ADR-0013), so a platform account that was never made does not hold it at "pending".
   const waits = sql`${a.status} = 'pending' and not exists (select 1 from store_shipping_account own where own.store_id = ${a.storeId} and own.kind = 'seller_owned')`;
-  const state = sql<AccountState>`case when bool_or(${a.status} in ('needs_key', 'disabled') or ${conflictRoundsExhausted} or (${failing})) then 'attention' when bool_or(${waits}) then 'pending' else 'active' end`;
-  const states = op.exec.select({ storeId: store.id, storeName: store.name, state: state.as("state") }).from(a).innerJoin(store, eq(store.id, a.storeId)).leftJoin(storeShippingSync, eq(storeShippingSync.storeId, a.storeId)).where(found).groupBy(store.id).as("states");
-  const counts: Record<"all" | AccountState, number> = { all: 0, attention: 0, pending: 0, active: 0 };
+  // The platform kinds exist for every store and serve a pre-0027 one only, so nothing they say is about any other store.
+  const used = sql`(${a.kind} = 'seller_owned' or ${store.legacyPlatformShipping})`;
+  const state = sql<AccountState>`case when not bool_or(${used}) then 'unconnected' when bool_or(${used} and (${a.status} in ('needs_key', 'disabled') or ${conflictRoundsExhausted} or (${failing}))) then 'attention' when bool_or(${used} and ${waits}) then 'pending' else 'active' end`;
+  const states = op.exec.select({ storeId: store.id, storeName: store.name, legacy: store.legacyPlatformShipping, state: state.as("state") }).from(a).innerJoin(store, eq(store.id, a.storeId)).leftJoin(storeShippingSync, eq(storeShippingSync.storeId, a.storeId)).where(found).groupBy(store.id).as("states");
+  const counts: Record<"all" | AccountState, number> = { all: 0, attention: 0, pending: 0, unconnected: 0, active: 0 };
   for (const r of await op.exec.select({ state: states.state, n: sql<number>`count(*)::int` }).from(states).groupBy(states.state)) {
     counts[r.state] = r.n;
     counts.all += r.n;
   }
   const total = counts[f.state ?? "all"], at = pageAt(total, f.page, SHIPPING_ACCOUNTS_PAGE_SIZE);
-  const rows = await op.exec.select().from(states).where(f.state ? eq(states.state, f.state) : undefined).orderBy(sql`array_position(array['attention', 'pending', 'active'], ${states.state})`, asc(states.storeId)).limit(SHIPPING_ACCOUNTS_PAGE_SIZE).offset(at.offset);
+  const rows = await op.exec.select().from(states).where(f.state ? eq(states.state, f.state) : undefined).orderBy(sql`array_position(array['attention', 'pending', 'unconnected', 'active'], ${states.state})`, asc(states.storeId)).limit(SHIPPING_ACCOUNTS_PAGE_SIZE).offset(at.offset);
   const accounts = rows.length ? await op.exec.select({ ...SHIPPING_ACCOUNT_OPERATOR_VIEW, storeName: store.name, autoRetryStopped: conflictRoundsExhausted.mapWith(Boolean), failing: sql<boolean>`(${failing})`, reads: COURIER_READS }).from(a).innerJoin(store, eq(store.id, a.storeId)).leftJoin(storeShippingSync, eq(storeShippingSync.storeId, a.storeId)).where(inArray(a.storeId, rows.map((r) => r.storeId))).orderBy(asc(a.id)) : [];
   return { stores: rows.map((r) => ({ ...r, accounts: accounts.filter((x) => x.storeId === r.storeId) })), accounts, counts, total, page: at.page, pages: at.pages, rotationRecorded: mengantarRotationRecorded(), providerCalls: "disabled" as const, mode: "fake" as const };
 }

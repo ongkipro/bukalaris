@@ -151,6 +151,8 @@ function folded(items: readonly AuditEntry[]) {
 const Open = ({ e, here, children }: { e: AuditEntry; here: string; children: ReactNode }) => <Link href={openedAt(`/admin/audit/${e.id}`, here)} className="relative inline-block min-h-6 underline-offset-4 hover:underline">{children}<span className="sr-only">, entri #{e.id}</span></Link>;
 function EntryTable({ page, fold, here }: { page: AuditPage; fold: boolean; here: string }) {
   const groups = fold ? folded(page.items) : page.items.map((e): [AuditEntry, ...AuditEntry[]] => [e]);
+  /** Whose record it is, where the target itself does not say so. */
+  const ofStore = (e: AuditEntry) => (e.storeId && e.subjectKind && e.subjectKind !== "store" ? page.names.stores[e.storeId] : undefined);
   return (
     <Table cards stickyHeader aria-label="Catatan audit">
       <TableHeader><TableRow><TableHead className="w-[55%]">Tindakan</TableHead><TableHead>Pelaku</TableHead><TableHead>Waktu</TableHead></TableRow></TableHeader>
@@ -159,7 +161,7 @@ function EntryTable({ page, fold, here }: { page: AuditPage; fold: boolean; here
           <TableRow key={e.id} href={openedAt(`/admin/audit/${e.id}`, here)} data-testid="audit-row" data-action={e.action}>
             <TableCell place="name" className="align-top whitespace-normal [overflow-wrap:anywhere]">
               <span className="font-medium"><Open e={e} here={here}>{auditSentence(e, page.names)}</Open></span>
-              {(e.reason || Object.keys(e.fields).length > 0) && <span className="line-clamp-2 text-xs text-muted-foreground">{[...Object.entries(e.fields).map(([k, v]) => `${k}=${v}`), e.reason].filter(Boolean).join(" · ")}</span>}
+              {(ofStore(e) || e.reason || Object.keys(e.fields).length > 0) && <span className="line-clamp-2 text-xs text-muted-foreground">{[ofStore(e), ...Object.entries(e.fields).map(([k, v]) => `${k}=${v}`), e.reason].filter(Boolean).join(" · ")}</span>}
               {more.length > 0 && (
                 <details className="text-xs">
                   <summary className="min-h-6 w-fit cursor-pointer py-1 font-medium text-primary underline-offset-4 hover:underline">{more.length + 1} kali</summary>

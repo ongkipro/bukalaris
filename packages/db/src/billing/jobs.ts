@@ -6,11 +6,15 @@ import { registerSchedule } from "../ops/jobs/scheduler.ts";
 import { PaymentContractError } from "../payments/contract.ts";
 import { gatewayEnabled } from "../payments/gateway.ts";
 import { activePaymentAdapter } from "../payments/jobs.ts";
+import { capabilityHolders } from "../ops/capabilities.ts";
+import { dbMailer } from "../platform/accounts.ts";
+import { surfaceOriginsFromEnv } from "../platform/host.ts";
 import { withStore } from "../platform/tenant.ts";
 import { getAttempt, markSubscriptionCreationOutcome, recordSubscriptionInquiry, storeSubscriptionInstruction, SUBSCRIPTION_INSTRUCTION, SUBSCRIPTION_VERIFY, subscriptionCreateInput, type SubscriptionScope } from "./attempts.ts";
 import { runBillingCycle } from "./cycle.ts";
 import { getInvoice } from "./invoices.ts";
-import { subscriptionPaymentAttempt } from "./schema-billing.ts";
+import { subscriptionInvoice, subscriptionPaymentAttempt, subscriptionTransferClaim } from "./schema-billing.ts";
+import { TRANSFER_CLAIM_NOTIFY } from "./transfer-claim.ts";
 
 // Worker side of the subscription billing (T-50): the instruction creation and the verify-by-pull settlement of a subscription attempt on the T-49
 // contract (owner kind `subscription_invoice`), and the hourly billing cycle (JOB-09, enqueued by the T-74 periodic enqueuer as JOB-21). Importing this
@@ -19,6 +23,30 @@ import { subscriptionPaymentAttempt } from "./schema-billing.ts";
 export const BILLING_CYCLE = "billing.cycle";
 
 const attemptPayload = z.object({ attemptId: z.uuid() });
+
+/**
+ * A seller says a transfer was sent: whoever can record it is told by mail, since the grace runs on meanwhile. The mails and the mark that this job went out are one
+ * transaction. The invoice number and a link only: no store, sender, date or amount. Nothing is sent once the claim was answered.
+ */
+registerHandler(TRANSFER_CLAIM_NOTIFY, async ({ db }, j) => {
+  const { claimId } = z.object({ claimId: z.number().int().positive() }).parse(j.payload);
+  await db.transaction(async (tx) => {
+    const [claim] = await tx.select({ invoiceId: subscriptionInvoice.id, number: subscriptionInvoice.number }).from(subscriptionTransferClaim).innerJoin(subscriptionInvoice, eq(subscriptionInvoice.id, subscriptionTransferClaim.invoiceId))
+      .where(and(eq(subscriptionTransferClaim.id, claimId), eq(subscriptionTransferClaim.storeId, j.storeId), eq(subscriptionTransferClaim.status, "open")));
+    if (!claim) return;
+    await markDispatched(tx, j);
+    const mailer = dbMailer(tx);
+    for (const to of await capabilityHolders(tx, "billing.manage")) {
+      await mailer.send({
+        to,
+        subject: `Transfer untuk tagihan ${claim.number} perlu dicek`,
+        text: [`Penjual bilang sudah transfer untuk tagihan ${claim.number}. Cocokkan dengan mutasi rekening, lalu catat atau jawab.`, "", `Buka: ${surfaceOriginsFromEnv(process.env).ownerOrigin}/admin/billing/invoices/${claim.invoiceId}`].join("\n"),
+      });
+    }
+  });
+}, { replaySafe: true });
+/** `unknown` means the transaction with the mails committed and only the end of the job was lost. */
+registerReconciler(TRANSFER_CLAIM_NOTIFY, async () => "done");
 
 /**
  * Create the payment instruction of a persisted attempt. The `reff_id` already exists (committed with the invoice and the attempt), so every retry

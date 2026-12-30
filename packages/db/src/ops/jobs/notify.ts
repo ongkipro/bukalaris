@@ -1,6 +1,6 @@
 import "./mail.ts"; // registers the durable delivery handler used by each rendered notification
 import { createHmac, timingSafeEqual } from "node:crypto";
-import { and, asc, eq } from "drizzle-orm";
+import { and, asc, eq, inArray } from "drizzle-orm";
 import { z } from "zod";
 import { dbMailer, type Mail, type Mailer } from "../../platform/accounts.ts";
 import { primaryStoreLinks } from "../../platform/custom-host.ts";
@@ -8,6 +8,7 @@ import { storeLinks, surfaceOriginsFromEnv } from "../../platform/host.ts";
 import type { Executor } from "../../client.ts";
 import { bankTransferDeadline } from "../../payments/transfer-deadline.ts";
 import { orderPaymentOutcome } from "../../payments/view.ts";
+import { supportContact } from "../../platform/support.ts";
 import { resolveOrderStore } from "../../platform/resolvers.ts";
 import { enqueue, registerHandler } from "./jobs.ts";
 import type { OrderAction } from "../../seller/commerce/orders.ts";
@@ -397,18 +398,35 @@ export function setNotifyMailer(factory: (exec: Executor) => Mailer): void {
 }
 
 /** Owners of the store receive seller mail (seller notification preferences are out of scope, T-36). */
-export async function ownerEmails(exec: Executor, storeId: number): Promise<string[]> {
+export const ownerEmails = (exec: Executor, storeId: number): Promise<string[]> => memberEmails(exec, storeId, ["owner"]);
+async function memberEmails(exec: Executor, storeId: number, roles: ("owner" | "staff")[]): Promise<string[]> {
   const rows = await exec
     .select({ email: user.email })
     .from(membership)
     .innerJoin(user, eq(user.id, membership.userId))
-    .where(and(eq(membership.storeId, storeId), eq(membership.role, "owner")))
+    .where(and(eq(membership.storeId, storeId), inArray(membership.role, roles)))
     .orderBy(asc(user.email));
   return rows.map((r) => r.email.toLowerCase());
 }
 /** A plain mail to every owner of the store, committed with the caller's transaction (a proof to check, a payment to refund). */
 export async function notifyOwners(tx: Executor, storeId: number, subject: string, text: string): Promise<void> {
   for (const to of new Set(await ownerEmails(tx, storeId))) await dbMailer(tx).send({ to, subject, text });
+}
+
+/**
+ * ROLE-3: who owns a store changed. Call it in the transaction of the change and BEFORE its write, so an owner who is demoted or removed is still told; the
+ * way to Bukalaris stands in it because that person can no longer open the store.
+ */
+export async function mailOwnerChange(tx: Executor, storeId: number, storeName: string, what: string): Promise<void> {
+  const { whatsapp, email } = supportContact();
+  const support = [email, whatsapp && `https://wa.me/${whatsapp}`].filter(Boolean).join(" atau ");
+  await notifyOwners(tx, storeId, `Pemilik toko ${storeName} berubah`, [
+    `${what} pada ${wib.format(new Date())} WIB.`,
+    "",
+    "Kalau kamu tahu soal ini, tidak perlu melakukan apa-apa.",
+    `Bukan kamu? Segera ganti kata sandi akunmu: ${surfaceOriginsFromEnv(process.env).appOrigin}/account/security`,
+    `Tidak bisa membuka toko lagi? Hubungi Bukalaris${support ? `: ${support}` : "."}`,
+  ].join("\n"));
 }
 
 registerHandler(ORDER_NOTIFY, async ({ db }, j) => {
@@ -427,7 +445,7 @@ registerHandler(ORDER_NOTIFY, async ({ db }, j) => {
     if (event === "proof_rejected" && o.status !== "awaiting_payment") return;
     const [proof] = proofId === undefined ? [] : await tx.select({ reason: paymentProof.rejectReason }).from(paymentProof).where(and(eq(paymentProof.storeId, j.storeId), eq(paymentProof.orderId, orderId), eq(paymentProof.id, proofId)));
     if (proofId !== undefined && !proof?.reason) return;
-    const addresses = recipient === "buyer" ? (o.buyerEmail ? [o.buyerEmail] : []) : await ownerEmails(tx, j.storeId);
+    const addresses = recipient === "buyer" ? (o.buyerEmail ? [o.buyerEmail] : []) : await memberEmails(tx, j.storeId, event === "created" ? ["owner", "staff"] : ["owner"]); // a helper handles new orders; everything else is the owner's
     const mailer = mailerFor(tx);
     for (const to of addresses) {
       const [fresh] = await tx

@@ -22,6 +22,8 @@ must have an explicit active context; browser UI visibility is never authority.
 | Affiliate (Implemented locally T-52/T-108..T-110, IAM-13) | Own platform affiliate identity | Per-store membership (approved by each seller), own store links/codes, shared statement of seller-owed commissions, bank details; no platform wallet or seller membership (cross-store storefront deferred T-55) |
 | Buyer (Proposed, IAM-4/IAM-14) | Own platform buyer identity and confirmed links | Cross-seller own order history/tracking, own profile/address book; no seller/admin/affiliate power |
 
+> **Direction change (2026-12-30, code read):** the built store roles are owner and staff, each with the fixed list in `packages/db/src/platform/scoped.ts`. Seller Manager and grants per person are not built; roles per job are deferred (`docs/design/DASHBOARD-NEEDS.md` section 7).
+
 > **Direction change (D-27, 2026-11-14, ADR-0013):** implemented locally on `main` (T-104 to T-107, T-113, T-115). The Seller Owner also connects, replaces and removes the store's own Mengantar and AutoLaris keys and lists the store's bank accounts for bank transfer, under `integrations.manage` with a fresh step-up (IAM-8, IAM-9). Owner console "money queues" cover only money Bukalaris holds (subscription invoices); no seller payout, refund or COD reconciliation queue exists for a `seller_owned` store.
 
 > **Direction change (D-29, 2026-11-14, ADR-0015):** implemented locally on `main` (T-52, T-108 to T-110). One platform affiliate identity, membership per store approved by that store's seller, own links and codes per store, and one shared statement of seller-owed commissions; no platform wallet. The affiliate's own storefront and cross-store offers are deferred (T-55 not scheduled).
@@ -110,6 +112,8 @@ seller membership cannot query whether the buyer also shops at another store.
   are proposed internal policy identifiers, not claims of implemented API scopes.
 - Acceptance: Each action has allowed and denied cases, including a valid login
   with no active membership and a store member with insufficient capability.
+
+> **Direction change (2026-12-30, code read):** the built store roles are owner and staff, each with the fixed list in `packages/db/src/platform/scoped.ts`. Seller Manager and grants per person are not built; roles per job are deferred (`docs/design/DASHBOARD-NEEDS.md` section 7).
 
 | Capability | Seller Owner | Seller Manager | Seller Staff | Platform operator |
 |---|---|---|---|---|

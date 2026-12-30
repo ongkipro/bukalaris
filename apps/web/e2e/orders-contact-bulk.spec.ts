@@ -96,8 +96,8 @@ test("the buyer confirms by WhatsApp, the seller answers and sends the status li
   await page.getByRole("button", { name: "Buat tautan status" }).click(); // the earlier one told the earlier status
   expect((await chatOf(page, "send-status-link")).text).toContain("RESI-CHAT-1.");
   await buyer.reload();
-  await expect(buyer.getByTestId("order-contact")).toHaveText("Barang bermasalah? Chat penjual");
-  expect((await chatOf(buyer, "order-contact")).text).toContain(`pesanan #${id} bermasalah`);
+  await expect(buyer.getByTestId("order-contact")).toHaveText("Hubungi penjual lewat WhatsApp"); // a complaint only once the goods are there
+  expect((await chatOf(buyer, "order-contact")).text).toContain(`saya mau tanya pesanan #${id}.`);
   await expect(buyer.getByTestId("return-policy")).toHaveCount(0); // not published
   await sql`insert into page (store_id, title, slug, body, status, published_title, published_body, published_at)
     select id, 'Kebijakan pengembalian', 'kebijakan-pengembalian', 'Aturan toko.', 'published', 'Kebijakan pengembalian', 'Aturan toko.', now() from store where slug = 'toko-a'

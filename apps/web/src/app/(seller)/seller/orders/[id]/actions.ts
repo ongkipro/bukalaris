@@ -85,13 +85,10 @@ export async function statusLinkAction(orderId: number, _previous: StatusLinkSta
 }
 
 /** T-107 (ADR-0013 decision 26): the owner records a refund made outside Bukalaris; nothing is paid or moved by this action. */
-export async function recordRefundAction(orderId: number, f: FormData) {
-  await requirePortalCsrf(f, `/seller/orders/${orderId}`);
-  const scope = await sellerScope();
-  const back = await orderPage(orderId);
+export async function recordRefundAction(orderId: number, _prev: KeepFormState, f: FormData): Promise<KeepFormState> {
   const text = (k: string) => String(f.get(k) ?? "");
-  await run(back, () => saved(back, "refund"), () =>
-    recordSellerRefund(scope, orderId, { amountIdr: text("amountIdr").replace(/[^0-9]/g, ""), refundedOn: text("refundedOn"), method: text("method"), reference: text("reference"), reason: text("reason") }),
+  return keep(orderId, f, "refund", async () =>
+    recordSellerRefund(await sellerScope(), orderId, { amountIdr: text("amountIdr").replace(/[^0-9]/g, ""), refundedOn: text("refundedOn"), method: text("method"), reference: text("reference"), reason: text("reason") }),
   );
 }
 
@@ -100,7 +97,7 @@ export async function confirmBankTransferAction(orderId: number, f: FormData) {
   await requirePortalCsrf(f, `/seller/orders/${orderId}`);
   const scope = await sellerScope();
   const back = await orderPage(orderId);
-  await run(back, () => savedAt(back, "bank-transfer", "bank_confirmed"), () => confirmBankTransfer(scope, { orderId, reason: String(f.get("reason") ?? ""), proofId: String(f.get("proofId") ?? "") }));
+  await run(back, () => savedAt(back, "actions", "bank_confirmed"), () => confirmBankTransfer(scope, { orderId, reason: String(f.get("reason") ?? ""), proofId: String(f.get("proofId") ?? "") }));
 }
 
 /** T-204 (S-08): more time for an unpaid transfer. The form carries the deadline it showed, so a second press adds nothing. */

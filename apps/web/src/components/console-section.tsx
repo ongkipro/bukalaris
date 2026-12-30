@@ -35,7 +35,7 @@ export const Panel = ({ className, ...props }: ComponentProps<"div">) => <div da
 export const Facts = ({ items, columns = 1, className }: { items: readonly (readonly [label: ReactNode, value: ReactNode] | null | false | undefined)[]; columns?: 1 | 2 | 3; className?: string }) => (
   <dl className={cn("grid gap-x-8 gap-y-3 text-sm", columns === 2 && "sm:grid-cols-2", columns === 3 && "sm:grid-cols-2 lg:grid-cols-3", className)}>
     {items.map((item, i) => item && (
-      <div key={i} className="grid min-w-0 gap-0.5">
+      <div key={i} className="grid min-w-0 content-start gap-0.5">
         <dt className="text-xs text-muted-foreground">{item[0]}</dt>
         <dd className="min-w-0 [overflow-wrap:anywhere]">{item[1]}</dd>
       </div>

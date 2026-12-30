@@ -10,7 +10,6 @@ import { previewVoucher } from "./actions";
 import { Field } from "./field";
 import { ORDER_FORM } from "./forms";
 
-
 type Choice = { courier: string | null; courierLabel: string; cod: boolean };
 type State = {
   needsShipping: boolean;
@@ -114,7 +113,7 @@ function Amounts() {
     <>
       <Row label="Subtotal" extra={`· ${goods.count} barang`} value={rupiah(goods.subtotal)} />
       {goodsDiscount > 0 && <Row label="Diskon barang" value={`−${rupiah(goodsDiscount)}`} good />}
-      <Row label="Ongkir" extra={shown && needsShipping ? choice.courierLabel : ""} value={!needsShipping ? "Tanpa ongkir" : shown ? rupiah(shown.shipping + shown.shippingDiscount) : "Pilih alamat dulu"} />
+      <Row label="Ongkir" extra={shown && needsShipping ? choice.courierLabel : ""} value={!needsShipping ? "Tanpa ongkir" : shown ? rupiah(shown.shipping + shown.shippingDiscount) : "Belum dihitung"} />
       {shown && shown.shippingDiscount > 0 && <Row label="Diskon ongkir" value={`−${rupiah(shown.shippingDiscount)}`} good />}
       {shown && shown.codFee > 0 && <Row label="Biaya COD" value={rupiah(shown.codFee)} />}
     </>
@@ -148,18 +147,18 @@ export function Summary({ items }: { items: ReactNode }) {
   const input = useRef<HTMLInputElement>(null);
   return (
     <div className="group/summary">
-      <label className="-mx-4 flex min-h-14 cursor-pointer items-center gap-2 px-4 py-3 has-focus-visible:outline-2 has-focus-visible:-outline-offset-2 has-focus-visible:outline-ring sm:-mx-6 sm:px-6 lg:hidden">
+      <label className="-mx-4 flex min-h-14 cursor-pointer items-center gap-2 px-4 py-3 has-focus-visible:outline-2 has-focus-visible:-outline-offset-2 has-focus-visible:outline-ring sm:-mx-6 sm:px-6 md:hidden">
         <input type="checkbox" className="sr-only" />
         <span className="text-sm font-medium text-primary">Lihat ringkasan pesanan</span>
         <ChevronDownIcon aria-hidden className="size-4 shrink-0 text-primary transition-transform group-has-[label>input:checked]/summary:rotate-180" />
         <span className="ml-auto text-lg font-semibold tabular-nums">{rupiah(payable(t))}</span>
       </label>
-      <h2 className="text-base font-semibold max-lg:sr-only">Ringkasan pesanan</h2>
-      <div className="hidden pb-5 group-has-[label>input:checked]/summary:block lg:block lg:pb-0">
-        <div className="pt-4 lg:pt-6">{items}</div>
+      <h2 className="text-base font-semibold max-md:sr-only">Ringkasan pesanan</h2>
+      <div className="hidden pb-5 group-has-[label>input:checked]/summary:block md:block md:pb-0">
+        <div className="pt-4 md:pt-5">{items}</div>
         <div data-testid="checkout-estimate">
-          <dl className="mt-6 grid gap-2 border-t pt-4 text-sm"><Amounts /></dl>
-          <div className="mt-4 grid gap-4 border-t pt-4">
+          <dl className="mt-5 grid gap-2 border-t pt-4 text-sm"><Amounts /></dl>
+          <div className="mt-4 grid gap-3 border-t pt-4">
             <div>
               <div className="flex gap-2">
                 <Field
@@ -181,9 +180,9 @@ export function Summary({ items }: { items: ReactNode }) {
                   }}
                 />
                 {hasVoucher ? (
-                  <Button type="button" variant="outline" className="h-12 px-4" onClick={() => { edit(""); input.current?.focus(); }}><XIcon data-icon="inline-start" />Hapus<span className="sr-only"> voucher</span></Button>
+                  <Button type="button" variant="outline" className="h-12 shrink-0 px-3.5" onClick={() => { edit(""); input.current?.focus(); }}><XIcon data-icon="inline-start" />Hapus<span className="sr-only"> voucher</span></Button>
                 ) : (
-                  <Button type="button" variant="outline" className="h-12 px-4" onClick={apply} disabled={pending || !code.trim()}>{pending ? "Memeriksa…" : <>Terapkan<span className="sr-only"> voucher</span></>}</Button>
+                  <Button type="button" variant="outline" className="h-12 shrink-0 px-3.5" onClick={apply} disabled={pending || !code.trim()}>{pending ? "Memeriksa…" : <>Terapkan<span className="sr-only"> voucher</span></>}</Button>
                 )}
               </div>
               <div aria-live="polite" data-testid="voucher-result" className="text-xs">
@@ -197,7 +196,6 @@ export function Summary({ items }: { items: ReactNode }) {
             <span className="text-2xl font-semibold tabular-nums" data-testid="promo-total">{rupiah(payable(t))}</span>
           </p>
         </div>
-        {!shown && needsShipping && <p className="mt-2 text-xs text-muted-foreground">Belum termasuk ongkir.</p>}
       </div>
     </div>
   );
@@ -213,23 +211,23 @@ export function OrderEnd({ submit, form, cart }: { submit: boolean; form?: strin
   const cod = t.shown && t.choice.cod;
   return (
     <>
-      <section aria-labelledby="rincian" className="lg:hidden">
-        <h2 id="rincian" className="mb-4 text-lg font-semibold tracking-tight">Rincian pembayaran</h2>
+      <section aria-labelledby="rincian" className="md:hidden">
+        <h2 id="rincian" className="mb-3 text-base font-semibold tracking-tight">Rincian pembayaran</h2>
         <dl className="grid gap-2 text-sm"><Amounts /></dl>
       </section>
-      <div data-order-bar className="sticky bottom-0 z-20 -mx-4 border-t bg-background px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:-mx-6 sm:px-6 lg:static lg:mx-0 lg:border-0 lg:p-0">
+      <div data-order-bar className="sticky bottom-0 z-20 -mx-4 border-t bg-background px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:-mx-6 sm:px-6 md:static md:mx-0 md:border-0 md:p-0">
         <div aria-live="polite">{t.problem && <p role="alert" className="mb-3 text-sm text-destructive">{t.problem}</p>}</div>
         {t.code.trim() && !t.hasVoucher && <p className="mb-3 text-sm text-muted-foreground">Kode voucher belum diterapkan, jadi potongannya belum masuk total ini.</p>}
         <div className="flex items-center gap-4">
-          <p className="min-w-0 flex-1 lg:hidden">
+          <p className="min-w-0 flex-1 md:hidden">
             <span className="block text-xs text-muted-foreground">{cod ? "Bayar ke kurir (COD)" : `Total (${t.goods.count} barang)`}</span>
             <span className="block text-lg leading-6 font-semibold tabular-nums">{rupiah(payable(t))}</span>
             {!t.shown && t.needsShipping && <span className="block text-xs text-muted-foreground">Belum termasuk ongkir</span>}
           </p>
-          <SubmitButton form={form} size="lg" pendingText="Membuat pesanan…" className="h-12 shrink-0 px-6 text-base font-semibold lg:h-13 lg:w-full" disabled={!submit}>Buat pesanan</SubmitButton>
+          <SubmitButton form={form} size="lg" pendingText="Membuat pesanan…" className="h-12 shrink-0 px-6 text-base font-semibold md:w-full" disabled={!submit}>Buat pesanan</SubmitButton>
         </div>
       </div>
-      {cart && <a href={cart} className="mx-auto -mt-6 flex min-h-11 w-fit items-center text-sm text-muted-foreground underline underline-offset-4 hover:text-primary">Kembali ke keranjang</a>}
+      {cart && <a href={cart} className="mx-auto -mt-4 flex min-h-11 w-fit items-center text-sm text-muted-foreground underline underline-offset-4 hover:text-primary">Kembali ke keranjang</a>}
     </>
   );
 }

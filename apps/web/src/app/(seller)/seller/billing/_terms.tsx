@@ -43,8 +43,8 @@ const Row = ({ label, copy, children }: { label: string; copy?: string; children
   </div>
 );
 
-/** T-197: where and what to transfer for one unpaid invoice; the team records the transfer. Without an account set, the team is the way. */
-export function TransferSteps({ invoice, account, storeName }: { invoice: Pick<Invoice, "number" | "totalIdr">; account: TransferAccount | null; storeName: string }) {
+/** T-197: where and what to transfer for one unpaid invoice; the team records the transfer. Without an account set, the team is the way. `pay`: the reader has the button "Saya sudah transfer". */
+export function TransferSteps({ invoice, account, storeName, pay }: { invoice: Pick<Invoice, "number" | "totalIdr">; account: TransferAccount | null; storeName: string; pay: boolean }) {
   if (!account) {
     return (
       <div className="grid gap-1 text-sm">
@@ -62,7 +62,7 @@ export function TransferSteps({ invoice, account, storeName }: { invoice: Pick<I
         <Row label="Jumlah transfer" copy={String(invoice.totalIdr)}>{rupiah(invoice.totalIdr)}</Row>
         <Row label="Berita transfer" copy={invoice.number}><span className="font-mono">{invoice.number}</span></Row>
       </dl>
-      <p className="text-muted-foreground">Transfer tepat sejumlah itu dan tulis nomor tagihannya, lalu tekan “Saya sudah transfer”. Tagihan lunas setelah tim mencatat transfermu.</p>
+      <p className="text-muted-foreground">Transfer tepat sejumlah itu dan tulis nomor tagihannya, {pay ? "lalu tekan “Saya sudah transfer”." : "lalu minta pemilik toko menekan “Saya sudah transfer” di halaman ini."} Tagihan lunas setelah tim mencatat transfermu.</p>
       <SupportContact storeName={storeName} about={`saya sudah transfer ${rupiah(invoice.totalIdr)} untuk tagihan ${invoice.number}.`} />
     </div>
   );

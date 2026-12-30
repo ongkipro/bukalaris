@@ -116,7 +116,7 @@ export async function consoleNewStores(op: OperatorScope, now = new Date()): Pro
 }
 
 export interface SubscriptionFigures {
-  /** What the running subscriptions bring in a month: of every paid invoice whose periods cover today, one month's share of its DPP. */
+  /** What the subscriptions bring in a month: per store one month's share of the DPP of its paid invoice that runs now, or else of the next one, paid ahead (in the trial). */
   recurringIdr: number;
   paying: number;
   comped: number;
@@ -142,14 +142,14 @@ export async function subscriptionFigures(op: OperatorScope): Promise<Subscripti
       with free as (
         select store_id from ${storeSubscription} where ${vipNowSql}
       ), cover as (
-        select store_id, kind, dpp_idr, term_months from subscription_invoice
-        where store_id not in (select store_id from free) and status = 'paid' and period_start <= (now() at time zone 'Asia/Jakarta')::date and period_end > (now() at time zone 'Asia/Jakarta')::date
+        select store_id, kind, period_start, dpp_idr, term_months from subscription_invoice
+        where store_id not in (select store_id from free) and status = 'paid' and (kind = 'subscription' or period_start <= (now() at time zone 'Asia/Jakarta')::date) and period_end > (now() at time zone 'Asia/Jakarta')::date
       ), sub as (
         select ss.store_id, ss.trial_ends_at, ss.until from (select store_id, trial_ends_at, ${coveredUntilSql} as until from ${storeSubscription}) ss
         where ss.store_id not in (select store_id from free)
       )
       select
-        (select coalesce(round(sum(dpp_idr::numeric / term_months)), 0)::text from cover where kind = 'subscription') as recurring,
+        (select coalesce(round(sum(dpp_idr::numeric / term_months)), 0)::text from (select distinct on (store_id) dpp_idr, term_months from cover where kind = 'subscription' order by store_id, period_start) one) as recurring,
         (select count(distinct store_id)::int from cover where kind = 'subscription') as paying,
         (select count(distinct store_id)::int from cover where kind = 'comp') as comped,
         (select count(*)::int from free) as vip,

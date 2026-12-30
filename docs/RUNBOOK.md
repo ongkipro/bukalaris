@@ -503,11 +503,14 @@ people and steps 5 to 7 in a browser.
    third (D-85). The first run gives only `staff.manage` and `break_glass.approve`, so
    hand out before step 3:
    - **sensitive, each to two people** (the one who approves an action must hold its
-     permission too): `billing.manage`, `shipping.manage`, `providers.manage`,
-     `accounts.support`;
+     permission too): `billing.manage` and, not sensitive, `billing.read` for the same
+     two people (without it the billing pages stay closed), `shipping.manage`,
+     `providers.manage`, `accounts.support`;
    - **one person is enough:** `settings.manage`, `tenants.read`, `tenants.manage`,
      `cases.read`, `cases.write`, `accounts.read`, `ops.read`, `ops.jobs.manage`,
-     `logs.read`, `audit.read`, and `finance.read` for who follows the money.
+     `logs.read`, `audit.read`, `ops.issues.manage` (reports from sellers), `tax.manage`
+     for who exports the faktur list, and `finance.read` for who follows the money;
+   - **best for all three:** `dashboard.read`, the first page after sign-in.
    A change of permissions signs that person out.
 3. **Seller terms.** Version 1 names AutoLaris and cannot be edited. Publish
    version 2 without it on `/admin/settings` and record the adviser review there.
@@ -523,7 +526,9 @@ people and steps 5 to 7 in a browser.
    one person asks for the subscription bank account on `/admin/settings` and a
    second approves it: until then a seller sees no account to transfer to. After the
    trial, record transfers as in "Recording a subscription transfer"; a free month
-   also needs a second person.
+   also needs a second person. Check that "Jadwalkan pengingat email" is on
+   (`/admin/billing?tab=paket`, "Atur penjadwal"): it starts off, and without it no
+   invoice, reminder or trial mail goes out.
 
 ## Recording a subscription transfer (D-79, T-195, T-204)
 
@@ -537,15 +542,19 @@ Two people with `billing.manage`. The rules are in `docs/11-BILLING-PAYMENTS.md`
 3. **Approve.** The second person opens the statement too, then approves.
 4. **Record.** The first person runs the approved request. The paid period starts counting
    once. An unused approval changes nothing.
-5. **Not on the statement:** answer "tidak ditemukan" with a reason. The seller reads it,
-   gets a mail and may send again.
+5. **Not on the statement, or the wrong amount:** answer "Belum bisa dicatat" with a
+   reason. The seller reads it, gets a mail and may send again. For a wrong amount write
+   what arrived and what is still missing ("Masuk Rp 125.000, kurang Rp 13.750"). When the
+   rest arrives, record the invoice with both bank references. The earlier answers stay on
+   the invoice page. While a transfer waits for the second person, the claim cannot be
+   answered; cancel or reject the request first.
 6. **Recorded on the wrong invoice:** use the correction on that invoice (two people). It is
    refused after a faktur or a later paid period; then it is a refund question for the
    accountant.
 7. **Faktur pajak:** made by hand in Coretax from `/admin/billing/faktur` (D-108).
 
-A wrong amount has no button. Agree with the seller on a second transfer or a refund
-outside Bukalaris, and note it on the store's page.
+Too much money, or money to give back: agree on it with the seller outside Bukalaris, and
+note it on the store's page.
 
 ## A seller who cannot sign in
 
@@ -562,16 +571,19 @@ outside Bukalaris, and note it on the store's page.
 
 ## Mail does not arrive
 
-1. `/admin/ops` shows waiting and failed mail. Nothing waiting and nothing failed: the provider took
-   it. Ask the person to look in spam and to check the address.
+1. Find the person on `/admin/accounts`: "Email terakhir" shows their last five mails and where each
+   stands. "Diterima penyedia" means the provider took it: ask the person to look in spam. For a buyer, or
+   for all mail at once, use `/admin/ops`.
 2. Many jobs waiting and none running: the worker is down. Read its log and restart it.
-3. Look for `mail_provider_refused` in the worker log. `reason` holds the provider's answer.
+3. `/admin/ops` groups the failed mails by the provider's answer, with the kind and a masked address per
+   mail (`mail_provider_refused` in the worker log says the same).
    401 or 403: the token is wrong or lacks Email Sending. 429: too many messages. Addresses that are not verified
    are refused until the Cloudflare account is on Workers Paid.
 4. Fix the cause before any job runs again.
-5. A mail job marked "belum diketahui hasilnya" may have been sent. Look it up in Cloudflare's Email
-   Sending log, then settle it with what you found. Do not repeat it blindly: the provider has no
-   protection against a second copy.
+5. Mails under "Belum diketahui" wait for you; nothing sends them again by itself. A group refused with
+   401, 403 or 429 was surely not sent: press "Kirim ulang" on the group. Any other may have been sent. Look
+   it up in Cloudflare's Email Sending log, then settle it with what you found. Do not repeat it blindly: the
+   provider has no protection against a second copy.
 6. Password and invitation links expire. Ask for a new one instead of sending an old mail again.
 
 ## Closing a store on written request

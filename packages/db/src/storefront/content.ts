@@ -1,22 +1,23 @@
 import { and, asc, count, desc, eq, getTableColumns, ilike, inArray, isNotNull, isNull, max, or, sql, type SQL } from "drizzle-orm";
 import { z } from "zod";
-import { accountStatusEvent, ACCENTS, auditLog, collection, collectionProduct, landingPage, landingPageRevision, media, membership, order, page, product, promoHub, store, TEMPLATES, user, variant } from "../schema.ts";
+import { accountStatusEvent, ACCENTS, type Accent, auditLog, collection, collectionProduct, landingPage, landingPageRevision, media, membership, order, page, product, promoHub, store, type Template, TEMPLATES, user, variant } from "../schema.ts";
 import { DomainError, requireCap, type OperatorScope, type SellerScope, type StorefrontScope } from "../platform/scoped.ts";
 import { isReservedHostLabel, RESERVED_ROUTE_ROOTS, surfaceOriginsFromEnv, validClaimableLabel } from "../platform/host.ts";
 import { inStore } from "../platform/tenant.ts";
-import { canonicalSlug, lockProduct } from "../seller/commerce/catalog.ts";
+import { canonicalSlug, lockProduct, slugifyTitle } from "../seller/commerce/catalog.ts";
 import { withPersonalDataAccess } from "../ops/console-access.ts";
-import { auditView } from "../ops/console-redaction.ts";
+import { auditOfStore, auditView } from "../ops/console-redaction.ts";
 import { governed, maskEmail, maskName } from "../ops/accounts-governance.ts";
 import { DEMO_STORE_SLUGS } from "../ops/console-figures.ts";
 import { projectOffers } from "../affiliate/catalog.ts";
 import { affiliateCatalog } from "../affiliate/schema-affiliate.ts";
-import { firstBlank } from "./page-starters.ts";
+import { firstBlank, freeSlug } from "./page-starters.ts";
 import { pauseColumns } from "./pause.ts";
 import { dbMailer, inviteFirstOwner, openOwnerInvitation } from "../platform/accounts.ts";
 import { hasPlatformCap, pgCode, requirePlatformCap } from "../ops/capabilities.ts";
 import { shownPrice } from "../promotions/storefront.ts";
 import { MEDIA_MAX_PIXELS, MEDIA_PIXELS_MESSAGE, mediaFileKeys, renderedKeys, renderVariants } from "./media-variants.ts";
+import { type Look, parseContent, parseLook, type ThemeContent, themeOf, THEMES } from "./theme.ts";
 
 // M2 content track: store settings/theme (SC-10/11), collections (SC-05/06, SF-02),
 // CMS pages (SC-07/08, SF-05), product media (DATA-6) and storefront search (SF-03).
@@ -30,6 +31,11 @@ const slug = z
   .max(80)
   .regex(/^[a-z0-9]+(-[a-z0-9]+)*$/, "Slug hanya huruf kecil, angka dan tanda hubung.");
 const publish = z.enum(["draft", "published"]);
+/** A new collection or page whose address was left empty gets one from its title. Two at once: the unique constraint answers the second. */
+async function withSlug(raw: unknown, word: string, taken: () => Promise<readonly string[]>): Promise<unknown> {
+  const { title, slug: typed } = (raw ?? {}) as { title?: unknown; slug?: unknown };
+  return typeof typed === "string" && !typed.trim() && typeof title === "string" ? { ...(raw as object), slug: freeSlug(slugifyTitle(title) ?? word, await taken()) } : raw;
+}
 const notFound = (what: string) => new DomainError("not_found", `${what} tidak ditemukan.`);
 
 function constraint(err: unknown): string | undefined {
@@ -110,7 +116,7 @@ export const logoRef = (storeId: number, logo: StoreLogo) => ({ storeId, id: log
 export async function getStoreSettings(scope: SellerScope) {
   return inStore(scope, async (scope) => {
     const [row] = await scope.exec
-      .select({ name: store.name, slug: store.slug, description: store.description, whatsapp: store.whatsapp, theme: store.theme, template: store.template, accent: store.accent, ...pauseColumns, ...contactColumns, ...logoColumns })
+      .select({ name: store.name, slug: store.slug, description: store.description, whatsapp: store.whatsapp, theme: store.theme, template: store.template, themeConfig: store.themeConfig, accent: store.accent, ...pauseColumns, ...contactColumns, ...logoColumns })
       .from(store)
       .where(eq(store.id, scope.storeId));
     const { version, width, height, ...settings } = row!;
@@ -128,25 +134,42 @@ export const STORE_BUSY = "Toko sedang menerima pesanan pembeli. Coba simpan lag
 const LOOK = { theme: true, accent: true, template: true } as const;
 /** Both parts at once: the demo seed and tests. The two pages save only what they show, so one can never reset the other. */
 export const updateStoreSettings = (scope: SellerScope, raw: unknown) => saveSettings(scope, () => storeSettingsInput.parse(raw));
-/** SC-10 and C55, `/seller/settings`: name, description, WhatsApp number and the public contact, saved together or not at all. */
-export const updateStoreProfile = (scope: SellerScope, raw: unknown) => saveSettings(scope, () => storeSettingsInput.omit(LOOK).extend(storeContactInput.shape).parse(raw));
+const profileInput = storeSettingsInput.omit(LOOK).extend(storeContactInput.shape);
+const profileText = z.record(z.string(), z.unknown()).transform((r) => Object.fromEntries(Object.entries(r).map(([k, v]) => [k, typeof v === "string" ? v.replace(/\r\n?/g, "\n") : v]))); // a form sends other line ends than it was given
+/**
+ * SC-10 and C55, `/seller/settings`: name, description, WhatsApp number and the public contact, saved together or not at all. `shown`: the fields as the page
+ * showed them. Only what differs from them is written, so a tab left open cannot put back an old number (SET-4).
+ */
+export const updateStoreProfile = (scope: SellerScope, raw: unknown, shown?: unknown) =>
+  saveSettings(scope, () => {
+    const input = profileInput.parse(raw);
+    if (shown === undefined) return input;
+    const [now, was] = [profileText.parse(raw), profileText.parse(shown)];
+    const same = (k: string, field: z.ZodType) => {
+      const before = field.safeParse(was[k]);
+      return before.success && before.data === field.parse(now[k]);
+    };
+    return Object.fromEntries(Object.entries(input).filter(([k]) => !same(k, profileInput.shape[k as keyof typeof profileInput.shape]))) as Partial<typeof input>;
+  });
 /** `/seller/theme`: layout and accent colour. Both are required here: a form without them is a mistake, not a wish for the default. */
 export const updateStoreLook = (scope: SellerScope, raw: unknown) =>
   saveSettings(scope, () => z.strictObject({ theme: storeSettingsInput.shape.theme.unwrap(), accent: storeSettingsInput.shape.accent.unwrap() }).parse(raw));
-/** `/seller/theme`: storefront visual template (`etalase` | `butik`), saved independently of layout and accent. */
+/** "Pakai tema ini" on `/seller/theme` (D-116): the store changes to another theme, in the look that theme had last; nothing else changes. */
 export const updateStoreTemplate = (scope: SellerScope, raw: unknown) =>
   saveSettings(scope, () => z.strictObject({ template: storeSettingsInput.shape.template.unwrap() }).parse(raw));
 
-/** What `/seller/theme` saves in one go (P-16). All three are required: a form without them is a mistake, not a wish for the default. */
-const themeInput = z.strictObject({ template: storeSettingsInput.shape.template.unwrap(), theme: storeSettingsInput.shape.theme.unwrap(), accent: storeSettingsInput.shape.accent.unwrap() });
+/** What `/seller/theme/atur` saves in one go (P-16, D-116). Everything is required: a form without it is a mistake, not a wish for the default. */
+const themeInput = z.strictObject({ template: storeSettingsInput.shape.template.unwrap(), theme: storeSettingsInput.shape.theme.unwrap(), accent: storeSettingsInput.shape.accent.unwrap(), look: z.unknown(), content: z.unknown() });
 
 async function saveSettings(scope: SellerScope, parse: () => Partial<z.output<typeof storeSettingsInput> & StoreContact>): Promise<void> {
   requireCap(scope, "settings.manage"); // owner only; refused while the subscription is past due (T-50), like every Seller Admin write
   const input = parse();
+  const fields = Object.keys(input);
+  if (!fields.length) return;
   const action = input.theme ? `store.settings:${input.theme}` : input.template ? `store.template:${input.template}` : "store.settings";
   await inStore(scope, async ({ exec: tx }) => {
     await lockProduct(tx, () => tx.update(store).set(input).where(eq(store.id, scope.storeId)), STORE_BUSY);
-    await tx.insert(auditLog).values({ actorUserId: scope.userId, storeId: scope.storeId, action });
+    await tx.insert(auditLog).values({ actorUserId: scope.userId, storeId: scope.storeId, action, ...(action === "store.settings" && { reason: `fields=${fields.join(",")}` }) }); // names only, never a value
   });
 }
 
@@ -167,24 +190,27 @@ export async function setStoreLogo(
   persist: PersistLogo = async () => {},
   discard: DiscardLogo = async () => {},
 ): Promise<{ logo: StoreLogo; stale: string[] }> {
-  const { logo, stale } = await saveBrand(scope, {}, bytes, (version) => `store.logo:${version}`, persist, discard);
+  const { logo, stale } = await saveBrand(scope, null, bytes, (version) => `store.logo:${version}`, persist, discard);
   return { logo: logo!, stale };
 }
 
 /**
- * P-16: theme, layout, accent and logo in one transaction with one audit row, so buyers never meet half of a new look. `logo`: new bytes, "remove", or
- * null to leave it. Files as in `setStoreLogo`; the caller removes `stale` after the commit.
+ * P-16, D-116: the theme with its look, the store's content in it, layout, accent and logo in one transaction with one audit row, so buyers never meet
+ * half of a new look. The looks of the other themes stay as they are. `logo`: new bytes, "remove", or null to leave it. Files as in `setStoreLogo`; the
+ * caller removes `stale` after the commit.
  */
 export async function saveStoreTheme(scope: SellerScope, raw: unknown, logo: Uint8Array | "remove" | null, persist: PersistLogo = async () => {}, discard: DiscardLogo = async () => {}): Promise<{ stale: string[] }> {
   requireCap(scope, "settings.manage");
-  const look = themeInput.parse(raw);
+  const { look: rawLook, content: rawContent, ...brand } = themeInput.parse(raw);
+  const theme = { ...brand, look: parseLook(brand.template, rawLook), content: parseContent(rawContent) };
   const part = logo === null ? "" : logo === "remove" ? "/logo-removed" : "/logo";
-  return saveBrand(scope, look, logo, () => `store.theme:${look.template}/${look.theme}/${look.accent}${part}`, persist, discard);
+  return saveBrand(scope, theme, logo, () => `store.theme:${brand.template}/${brand.theme}/${brand.accent}${part}`, persist, discard);
 }
 
 type PersistLogo = (files: { key: string; bytes: Uint8Array }[]) => Promise<void>;
 type DiscardLogo = (keys: string[]) => Promise<void>;
-async function saveBrand(scope: SellerScope, look: Partial<z.output<typeof themeInput>>, change: Uint8Array | "remove" | null, action: (version: number) => string, persist: PersistLogo, discard: DiscardLogo): Promise<{ logo: StoreLogo | null; stale: string[] }> {
+type SavedTheme = { template: Template; theme: Theme; accent: Accent; look: Look; content: ThemeContent };
+async function saveBrand(scope: SellerScope, saved: SavedTheme | null, change: Uint8Array | "remove" | null, action: (version: number) => string, persist: PersistLogo, discard: DiscardLogo): Promise<{ logo: StoreLogo | null; stale: string[] }> {
   requireCap(scope, "settings.manage");
   const bytes = change instanceof Uint8Array ? change : null;
   if (bytes) {
@@ -193,13 +219,24 @@ async function saveBrand(scope: SellerScope, look: Partial<z.output<typeof theme
   }
   const out = bytes && (await renderVariants(bytes, scope.storeId));
   return inStore(scope, async ({ exec: tx }) => {
-    const [before] = await lockProduct(tx, () => tx.select(logoColumns).from(store).where(eq(store.id, scope.storeId)).for("no key update"), STORE_BUSY);
+    const [before] = await lockProduct(tx, () => tx.select({ ...logoColumns, themeConfig: store.themeConfig }).from(store).where(eq(store.id, scope.storeId)).for("no key update"), STORE_BUSY);
     const old = logoOf(before!);
     // Without a new logo the version stays, so the next one never takes a key whose file may still be cached.
     const logo = out ? { version: before!.version + 1, width: out.width, height: out.height } : change === "remove" ? null : old;
+    if (saved) await ownThemeContent(tx, scope.storeId, saved.content);
     await tx
       .update(store)
-      .set({ ...look, logoVersion: logo?.version ?? before!.version, logoWidth: logo?.width ?? null, logoHeight: logo?.height ?? null })
+      .set({
+        ...(saved && {
+          template: saved.template,
+          theme: saved.theme,
+          accent: saved.accent,
+          themeConfig: { looks: { ...before!.themeConfig.looks, [saved.template]: saved.look }, content: saved.content },
+        }),
+        logoVersion: logo?.version ?? before!.version,
+        logoWidth: logo?.width ?? null,
+        logoHeight: logo?.height ?? null,
+      })
       .where(eq(store.id, scope.storeId));
     const files = out ? renderedKeys({ storeId: scope.storeId, id: logo!.version, logo: true }, out) : [];
     try {
@@ -211,6 +248,14 @@ async function saveBrand(scope: SellerScope, look: Partial<z.output<typeof theme
     }
     return { logo, stale: old && change !== null ? mediaFileKeys(logoRef(scope.storeId, old)) : [] };
   });
+}
+
+/** D-116: a theme names only this store's own collection and an image of its library. The image is locked like a landing page's, so `removeStoreImage` sees this use or is seen here. */
+async function ownThemeContent(tx: SellerScope["exec"], storeId: number, { featured, story }: ThemeContent) {
+  if (featured !== null && !(await tx.$count(collection, and(eq(collection.storeId, storeId), eq(collection.id, featured))))) throw notFound("Koleksi pilihan");
+  if (story.mediaId === null) return;
+  const [m] = await tx.select({ id: media.id }).from(media).where(and(eq(media.storeId, storeId), eq(media.id, story.mediaId), isNull(media.productId))).for("key share");
+  if (!m) throw notFound("Gambar cerita");
 }
 
 /** T-136: remove the store's logo (the shell shows the name again). Returns its files, which the caller removes after the commit. */
@@ -318,9 +363,10 @@ function collectionError(err: unknown): never {
 
 export async function createCollection(scope: SellerScope, raw: unknown): Promise<number> {
   requireCap(scope, "catalog.write");
-  const { productIds: ids, ...input } = collectionInput.parse(raw);
   try {
     return await inStore(scope, async ({ exec: tx }) => {
+      const taken = async () => (await tx.select({ slug: collection.slug }).from(collection).where(eq(collection.storeId, scope.storeId))).map((c) => c.slug);
+      const { productIds: ids, ...input } = collectionInput.parse(await withSlug(raw, "koleksi", taken));
       const [c] = await tx.insert(collection).values({ ...input, storeId: scope.storeId }).returning({ id: collection.id });
       await setMembers(tx, scope, c!.id, ids);
       return c!.id;
@@ -430,7 +476,8 @@ export async function getPage(scope: SellerScope, pageId: number) {
 export async function createPage(scope: SellerScope, raw: unknown): Promise<number> {
   requireCap(scope, "catalog.write");
   return inStore(scope, async (scope) => {
-    const input = pageInput.parse(raw);
+    const taken = async () => [...RESERVED_PAGE_SLUGS, ...(await scope.exec.select({ slug: page.slug }).from(page).where(eq(page.storeId, scope.storeId))).map((p) => p.slug)];
+    const input = pageInput.parse(await withSlug(raw, "halaman", taken));
     if (input.status === "published") assertNoBlank(input);
     const live = input.status === "published" ? { publishedTitle: input.title, publishedBody: input.body, publishedAt: new Date() } : {};
     try {
@@ -671,10 +718,19 @@ export async function removeProductMedia(scope: SellerScope, mediaId: number): P
 // ---------------------------------------------------------------------------
 export const MEDIA_MAX_PER_STORE = 50;
 
-/** Revision `r` of a landing page shows image `media.id` in one of its blocks. */
-const showsImage = sql`r.document @> jsonb_build_object('blocks', jsonb_build_array(jsonb_build_object('mediaId', ${media.id})))`;
-/** Something a buyer can open now shows this image: the promo page that is switched on, or the published revision of a published landing page. */
+/** Revision `r` of a landing page shows image `media.id` in one of its blocks, or in an item of one (the photo of a testimonial). */
+const showsImage = sql`(r.document @> jsonb_build_object('blocks', jsonb_build_array(jsonb_build_object('mediaId', ${media.id})))
+  or r.document @> jsonb_build_object('blocks', jsonb_build_array(jsonb_build_object('items', jsonb_build_array(jsonb_build_object('mediaId', ${media.id}))))))`;
+/** Store `s` has image `media.id` in its story (D-116). */
+const storyImage = sql`s.id = ${media.storeId} and s.theme_config #> '{content,story,mediaId}' = to_jsonb(${media.id})`;
+/** The parts each theme shows until the seller saves a look for it, as `lookOf` reads them. */
+const themeParts = sql.raw(`'${JSON.stringify(Object.fromEntries(TEMPLATES.map((t) => [t, THEMES[t].look.parts])))}'::jsonb`);
+/**
+ * Something a buyer can open now shows this image: the promo page that is switched on, the published revision of a published landing page, or the story on
+ * the home page of the theme in use.
+ */
 const shownPublicly = sql`(exists (select 1 from ${promoHub} h where h.store_id = ${media.storeId} and h.enabled and h.banner_media_id = ${media.id})
+  or exists (select 1 from ${store} s where ${storyImage} and coalesce(s.theme_config #> array['looks', s.template, 'parts'], ${themeParts} -> s.template) @> '"cerita"')
   or exists (select 1 from ${landingPage} l join ${landingPageRevision} r on r.store_id = l.store_id and r.id = l.published_revision_id
     where l.store_id = ${media.storeId} and l.status = 'published' and ${showsImage}))`;
 
@@ -688,11 +744,17 @@ export async function addStoreImage(scope: SellerScope, bytes: Uint8Array, rawAl
   });
 }
 
-/** Where an image is used: the promo page's banner (also while the page is off), or a landing page's draft or published revision. Older revisions cannot come back, so they do not count. */
-export type ImageUse = { kind: "promo" } | { kind: "landing"; id: number; title: string };
+/**
+ * Where an image is used: the promo page's banner (also while the page is off), the story of the theme (also while hidden), or a landing page's draft or
+ * published revision. Older revisions cannot come back, so they do not count.
+ */
+export type ImageUse = { kind: "promo" } | { kind: "theme" } | { kind: "landing"; id: number; title: string };
+/** The place as the seller knows it. */
+export const imageUseLabel = (use: ImageUse) => (use.kind === "promo" ? "Halaman promo" : use.kind === "theme" ? "Cerita toko di Tema" : `Landing page “${use.title}”`);
 async function imageUses(tx: SellerScope["exec"], storeId: number, mediaId?: number): Promise<Map<number, ImageUse[]>> {
   const own = and(eq(media.storeId, storeId), isNull(media.productId), mediaId === undefined ? undefined : eq(media.id, mediaId));
   const banner = await tx.select({ id: media.id }).from(media).innerJoin(promoHub, and(eq(promoHub.storeId, media.storeId), eq(promoHub.bannerMediaId, media.id))).where(own);
+  const story = await tx.select({ id: media.id }).from(media).where(and(own, sql`exists (select 1 from ${store} s where ${storyImage})`));
   const pages = await tx
     .select({ id: media.id, pageId: landingPage.id, title: landingPage.title })
     .from(media)
@@ -702,6 +764,7 @@ async function imageUses(tx: SellerScope["exec"], storeId: number, mediaId?: num
   const uses = new Map<number, ImageUse[]>();
   const add = (id: number, use: ImageUse) => uses.set(id, [...(uses.get(id) ?? []), use]);
   for (const b of banner) add(b.id, { kind: "promo" });
+  for (const m of story) add(m.id, { kind: "theme" });
   for (const p of pages) add(p.id, { kind: "landing", id: p.pageId, title: p.title });
   return uses;
 }
@@ -740,7 +803,7 @@ export async function removeStoreImage(scope: SellerScope, mediaId: number): Pro
     const [m] = await tx.select({ id: media.id, storeId: media.storeId, width: media.width }).from(media).where(mine).for("update");
     if (!m) throw notFound("Gambar");
     const [use] = (await imageUses(tx, scope.storeId, mediaId)).get(mediaId) ?? [];
-    if (use) throw new DomainError("media_in_use", `Gambar ini masih dipakai di ${use.kind === "promo" ? "Halaman promo" : `landing page “${use.title}”`}. Ganti dulu gambarnya di sana.`);
+    if (use) throw new DomainError("media_in_use", `Gambar ini masih dipakai: ${imageUseLabel(use)}. Ganti dulu gambarnya di sana.`);
     await tx.delete(media).where(mine);
     return mediaFileKeys(m);
   });
@@ -751,17 +814,17 @@ export async function removeStoreImage(scope: SellerScope, mediaId: number): Pro
 // ---------------------------------------------------------------------------
 /** What a storefront `<img>` needs; the URL and its widths follow from id and width (media-variants.ts). */
 export type Cover = { id: number; alt: string; width: number; height: number };
-const coverOf = (m: Cover): Cover => ({ id: m.id, alt: m.alt, width: m.width, height: m.height });
+export const coverOf = (m: Cover): Cover => ({ id: m.id, alt: m.alt, width: m.width, height: m.height });
 
-/** Store profile for the storefront shell (theme, template, description, WhatsApp, public contact) and its brand tokens (accent, logo; T-136). */
+/** Store profile for the storefront shell: layout, theme with its look and content (D-116), description, WhatsApp, public contact, accent and logo (T-136). */
 export async function getStorefrontStore(scope: StorefrontScope) {
   return inStore(scope, async (scope) => {
     const [row] = await scope.exec
-      .select({ description: store.description, whatsapp: store.whatsapp, theme: store.theme, template: store.template, accent: store.accent, ...pauseColumns, ...contactColumns, ...logoColumns })
+      .select({ description: store.description, whatsapp: store.whatsapp, theme: store.theme, template: store.template, themeConfig: store.themeConfig, accent: store.accent, ...pauseColumns, ...contactColumns, ...logoColumns })
       .from(store)
       .where(eq(store.id, scope.storeId));
-    const { version, width, height, ...profile } = row!;
-    return { ...profile, logo: logoOf({ version, width, height }) };
+    const { version, width, height, themeConfig, ...profile } = row!;
+    return { ...profile, ...themeOf(profile.template, themeConfig), logo: logoOf({ version, width, height }) };
   });
 }
 
@@ -1115,7 +1178,7 @@ export async function updateStoreIdentity(op: OperatorScope, storeId: number, ra
 /** Needs `tenants.read`; the audit rows are included only for an operator who also holds `audit.read` (otherwise `audit` is null). */
 export async function getStoreDetail(op: OperatorScope, storeId: number) {
   await requirePlatformCap(op, "tenants.read");
-  const [s] = await op.exec.select().from(store).where(eq(store.id, storeId));
+  const [s] = await op.exec.select({ ...getTableColumns(store), pausedUntil: pauseColumns.closedUntil }).from(store).where(eq(store.id, storeId));
   if (!s) return null;
   const n = async (table: typeof product | typeof order | typeof membership | typeof collection | typeof page | typeof media) => {
     const [{ c }] = (await op.exec.select({ c: count() }).from(table).where(eq(table.storeId, storeId))) as [{ c: number }];
@@ -1133,6 +1196,6 @@ export async function getStoreDetail(op: OperatorScope, storeId: number) {
     const open = rows.length === 0 ? await openOwnerInvitation(tx, storeId) : null;
     return { members: rows.map((r) => ({ userId: r.userId, email: maskEmail(r.email), name: maskName(r.name), role: r.role })), invitation: open && { ...open, email: maskEmail(open.email) } };
   });
-  const audit = (await hasPlatformCap(op, "audit.read")) ? (await op.exec.select().from(auditLog).where(eq(auditLog.storeId, storeId)).orderBy(desc(auditLog.id)).limit(20)).map(auditView) : null; // the same allowlist as /admin/audit
+  const audit = (await hasPlatformCap(op, "audit.read")) ? (await op.exec.select().from(auditLog).where(auditOfStore(storeId)).orderBy(desc(auditLog.id)).limit(20)).map(auditView) : null; // the same allowlist as /admin/audit
   return { ...s, counts: { products, orders, members, collections, pages, images }, members: team, invitation, audit };
 }

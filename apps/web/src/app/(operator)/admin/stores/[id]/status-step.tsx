@@ -4,6 +4,7 @@ import { SubmitButton } from "@/components/submit-button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { NativeSelect } from "@/components/ui/native-select";
+import { Textarea } from "@/components/ui/textarea";
 import { REASON_CODES } from "@/lib/governance";
 import { setStoreStatusDetailAction } from "../actions";
 
@@ -52,8 +53,14 @@ export function StoreStatusStep({ store, cases }: { store: { id: number; name: s
           <div className="grid gap-1.5 sm:col-span-2">
             <Label htmlFor="reason">Alasan {suspend ? "penangguhan" : "pengaktifan kembali"}</Label>
             <Input id="reason" name="reason" required minLength={5} maxLength={500} aria-describedby="reason-help" />
-            <p id="reason-help" className="text-xs text-muted-foreground">Tercatat di audit atas namamu.</p>
+            <p id="reason-help" className="text-xs text-muted-foreground">{suspend ? "Hanya untuk tim, tercatat di audit atas namamu." : "Tercatat di audit atas namamu."}</p>
           </div>
+          {suspend && (
+            <div className="grid gap-1.5 sm:col-span-2">
+              <Label htmlFor="ownerMessage">Pesan untuk pemilik (dikirim lewat email)</Label>
+              <Textarea id="ownerMessage" name="ownerMessage" required minLength={5} maxLength={500} rows={3} />
+            </div>
+          )}
         </AccountStep>
       }
     />

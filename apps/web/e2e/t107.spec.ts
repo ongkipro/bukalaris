@@ -139,6 +139,7 @@ test("seller-owned store: the order records the money and a refund made by the s
   await form.getByLabel("Alasan").fill("Melebihi tagihan pembeli");
   await form.getByRole("button", { name: "Catat refund" }).click();
   await expect(page.getByRole("alert").first()).toContainText("Total refund melebihi uang yang dibayar pembeli");
+  await expect(form.getByLabel("Alasan")).toHaveValue("Melebihi tagihan pembeli"); // a refusal keeps what was typed
 
   // Finance: collected amounts by method, labelled as paid to the store's own accounts; no balance, no payout form.
   await page.goto("/seller/finance");

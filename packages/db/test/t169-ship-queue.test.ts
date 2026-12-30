@@ -219,7 +219,7 @@ describe("T-169 shipQueue", () => {
     const fulf = await orderFulfilment(s.me, all.rows.map((r) => r.orderId));
     for (const r of all.rows) {
       const f = fulf.get(r.orderId)!;
-      expect({ selectable: r.selectable, ownAccount: r.ownAccount, shipmentStatus: r.shipmentStatus, trackingNumber: r.trackingNumber, reason: r.reason, handOverCourier: r.handOverCourier }).toEqual(f);
+      expect({ selectable: r.selectable, ownAccount: r.ownAccount, shipmentStatus: r.shipmentStatus, trackingNumber: r.trackingNumber, reason: r.reason, handOverCourier: r.handOverCourier, hasNote: r.hasNote }).toEqual(f);
       expect(r.testOrder).toBe(true); // sandbox orders stay visible in the work queue
       expect("labelPrinted" in r).toBe(false); // label print state is not tracked by Bukalaris
     }

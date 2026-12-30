@@ -1,26 +1,30 @@
 import { and, desc, eq, gte, ilike, inArray, lt, lte, ne, notInArray, or, sql } from "drizzle-orm";
 import { z } from "zod";
 import type { Executor, Tx } from "../client.ts";
-import { auditLog, platformOperator, store, storeSubscription, user } from "../schema.ts";
+import { auditLog, mailOutbox, platformOperator, store, storeSubscription, user } from "../schema.ts";
 import { containing } from "../platform/page.ts";
 import { DomainError, operatorScope, type OperatorScope } from "../platform/scoped.ts";
 import { gatewayEnabled } from "../payments/gateway.ts";
 import { sellingBlockers } from "../payments/setup-checklist.ts";
 import { holdsCapability, operatorCapabilities, requirePlatformCap } from "./capabilities.ts";
 import { billingStateSql } from "../billing/access.ts";
+import { billingControls } from "../billing/cycle.ts";
+import { subscriptionFaktur, subscriptionInvoice } from "../billing/schema-billing.ts";
 import { consoleInvoices } from "../billing/console-invoices.ts";
 import { fakturRegister } from "../billing/faktur.ts";
 import { openTransferClaims } from "../billing/transfer-claim.ts";
 import { card } from "./console-card.ts";
 import { consoleNewStores, consoleOrders, subscriptionFigures, type OrderDays } from "./console-figures.ts";
 import { consoleRoute } from "./console-routes.ts";
-import { auditView, type AuditEntry } from "./console-redaction.ts";
+import { withPersonalDataAccess } from "./console-access.ts";
+import { maskEmail } from "./accounts-governance.ts";
+import { auditOfStore, auditView, isOpaqueId, type AuditEntry } from "./console-redaction.ts";
 import { LOGGED_EVENTS, scrubText } from "./ops.ts";
 import { approvalRequest, fourEyesRule, FOUR_EYES_MATRIX, PLATFORM_CAPABILITIES, type PlatformCapability } from "./schema-ops.ts";
 import { ISSUE_STATUSES, issueReport } from "./schema-console.ts";
 import { CASE_STATUSES, supportCase } from "./schema-governance.ts";
 import { RISK_RULES, riskQueue } from "./accounts-governance-stores.ts";
-import { deadLetters, jobLagByKind, type DeadLetterFilter, type DeadLetterPage, type KindLag } from "./jobs/observability.ts";
+import { deadLetters, jobLagByKind, MAIL_KIND, MAIL_KINDS, UNKNOWN_MAILS, type DeadLetterFilter, type DeadLetterPage, type KindLag, type MailKind } from "./jobs/observability.ts";
 import { job } from "./jobs/schema-jobs.ts";
 import { cleanupHealth, schedulerHealth, type CleanupHealth, type SchedulerHealth } from "./jobs/scheduler.ts";
 import { listAffiliateArrears } from "./affiliate-arrears.ts";
@@ -54,6 +58,13 @@ export async function authorizeConsole(exec: Executor, userId: string, template:
   return { op, caps, route };
 }
 
+/** The store a mutation was about, so the audit of that store holds it: the target itself, or the store of the invoice or faktur. */
+async function targetStore(tx: Tx, kind: string, id: string): Promise<number | null> {
+  if (kind === "store") return Number(id);
+  const [r] = kind === "invoice" ? await tx.select({ storeId: subscriptionInvoice.storeId }).from(subscriptionInvoice).where(eq(subscriptionInvoice.id, id))
+    : kind === "subscription_faktur" ? await tx.select({ storeId: subscriptionFaktur.storeId }).from(subscriptionFaktur).where(eq(subscriptionFaktur.id, Number(id))) : [];
+  return r?.storeId ?? null;
+}
 /**
  * The one wrapper of a console mutation (UX-22 slice 4): capability first, a reason code and reason, then the change and its
  * audit row (actor, capability, target, case, reason code, outcome) in the SAME transaction. When the audit row cannot be
@@ -75,12 +86,14 @@ export async function consoleMutation<T>(
     await stillHeld();
     const result = await mutate(tx);
     await stillHeld();
+    const subjectId = typeof input.targetId === "string" ? input.targetId : input.targetId(result);
     await tx.insert(auditLog).values({
       actorUserId: op.userId,
       actorCapability: input.capability,
       action: input.action,
       subjectKind: input.targetKind,
-      subjectId: typeof input.targetId === "string" ? input.targetId : input.targetId(result),
+      subjectId,
+      storeId: await targetStore(tx, input.targetKind, subjectId),
       caseId: input.caseId ?? null,
       purposeCode: input.reasonCode,
       reason: scrubText(input.reason),
@@ -156,12 +169,12 @@ function byStatus<S extends string>(rows: { status: S; count: number; oldest: Da
   return { open: statuses.reduce((n, r) => n + r.count, 0), oldest, statuses };
 }
 
-/** The work waiting behind two rows of the menu, the same figures as on the dashboard; a row this operator may not open is left out. */
-export async function consoleWaiting(op: OperatorScope): Promise<{ approvals?: number; cases?: number }> {
+/** The work waiting behind three rows of the menu, the same figures as on the dashboard; a row this operator may not open is left out. */
+export async function consoleWaiting(op: OperatorScope): Promise<{ approvals?: number; cases?: number; claims?: number }> {
   const caps = await operatorCapabilities(op.exec, op.userId);
   const approvalCaps = approvalCapsOf(caps);
-  const [approvals, cases] = await Promise.all([approvalCaps.length > 0 ? pendingApprovals(op, approvalCaps) : undefined, caps.includes("cases.read") ? openCases(op) : undefined]);
-  return { ...(approvals && { approvals: approvals.pending }), ...(cases && { cases: cases.open }) };
+  const [approvals, cases, claims] = await Promise.all([approvalCaps.length > 0 ? pendingApprovals(op, approvalCaps) : undefined, caps.includes("cases.read") ? openCases(op) : undefined, caps.includes("billing.read") ? openTransferClaims(op) : undefined]);
+  return { ...(approvals && { approvals: approvals.pending }), ...(cases && { cases: cases.open }), ...(claims && { claims: claims.count }) };
 }
 
 /** Cards whose sources exist today. Each is gated by its own capability and fails on its own; the planned ones are listed by the page as "belum tersedia". */
@@ -170,7 +183,7 @@ export async function consoleDashboard(op: OperatorScope, { days = 7 }: { days?:
   const caps = await operatorCapabilities(op.exec, op.userId);
   const asOf = new Date();
   const approvalCaps = approvalCapsOf(caps);
-  const [stores, approvals, ready, issues, jobs, cases, risk, revenue, orders, newStores, subscriptions, invoices, unready, claims, fakturs, arrears, terms] = await Promise.all([
+  const [stores, approvals, ready, issues, jobs, cases, risk, revenue, orders, newStores, subscriptions, invoices, unready, claims, fakturs, arrears, terms, dunning] = await Promise.all([
     // Operator status and billing state (the derived one the store list filters by) are two independent slicings of the same stores (PR-18); each sums to the total.
     card(caps.includes("tenants.read"), async () => {
       const rows = await op.exec
@@ -231,8 +244,14 @@ export async function consoleDashboard(op: OperatorScope, { days = 7 }: { days?:
     card(caps.includes("affiliate.arrears.read"), async () => { const rows = await listAffiliateArrears(op); return { count: rows.length, oldest: rows[0]?.oldestPayableAt ?? null }; }),
     // While the current seller terms are a draft, no store can switch on live shipping (`assertSellerTermsReviewed`).
     card(caps.includes("settings.manage"), async () => ({ draft: (await consoleSellerTerms(op)).isDraft })),
+    // The billing mails stay off until the provider took a real mail; once it did, nothing else says that they are still off.
+    card(caps.includes("billing.read"), async () => {
+      if ((await billingControls(op.exec)).dunningEnabled) return { forgotten: false };
+      const [taken] = await op.exec.select({ id: mailOutbox.id }).from(mailOutbox).where(eq(mailOutbox.deliveryStatus, "accepted")).limit(1);
+      return { forgotten: taken !== undefined };
+    }),
   ]);
-  return { asOf, caps, stores, approvals, ready, issues, jobs, cases, risk, revenue, orders, newStores, subscriptions, invoices, unready, claims, fakturs, arrears, terms };
+  return { asOf, caps, stores, approvals, ready, issues, jobs, cases, risk, revenue, orders, newStores, subscriptions, invoices, unready, claims, fakturs, arrears, terms, dunning };
 }
 
 // ── System health SA-36 ─────────────────────────────────────────────────────────────────────────────────────────────
@@ -244,20 +263,25 @@ export interface ConsoleJobHealth {
   scheduler: SchedulerHealth;
   cleanup: CleanupHealth;
 }
-const scrubbedLetters = async (exec: Executor, jobs: DeadLetterFilter): Promise<DeadLetterPage> => {
-  const letters = await deadLetters(exec, jobs);
-  return { ...letters, groups: letters.groups.map((l) => ({ ...l, lastError: l.lastError ? scrubText(l.lastError) : null })) };
+const scrubbedLetters = async (op: OperatorScope, capability: "ops.read" | "ops.jobs.manage", jobs: DeadLetterFilter): Promise<DeadLetterPage> => {
+  const letters = await deadLetters(op.exec, jobs);
+  const ids = letters.groups.flatMap((g) => (g.kind === "mail.deliver" ? g.jobs.map((j) => j.id) : []));
+  // Whose mail a failed delivery is: the kind and a masked address, a recorded read. The subject and the body are never read.
+  const mails = ids.length === 0 ? [] : await withPersonalDataAccess(op, { capability, targetKind: "job", targetId: "mail.deliver", fieldClass: "email", purposeCode: "mail_delivery", reason: `email gagal: ${ids.length} job`, accessLevel: "masked" }, async (tx) =>
+    (await tx.select({ job: job.id, id: mailOutbox.id, to: mailOutbox.toEmail, kind: sql<MailKind>`(select ${MAIL_KIND} from mail_outbox m where m.id = ${mailOutbox.id})` }).from(job).innerJoin(mailOutbox, sql`${mailOutbox.id} = (${job.payload} ->> 'mailId')::bigint`).where(inArray(job.id, ids))).map((m) => [m.job, { id: m.id, kind: m.kind, to: maskEmail(m.to) }] as const));
+  const mailOf = new Map(mails);
+  return { ...letters, groups: letters.groups.map((l) => ({ ...l, lastError: l.lastError ? scrubText(l.lastError) : null, jobs: l.jobs.map((j) => (mailOf.has(j.id) ? { ...j, mail: mailOf.get(j.id)! } : j)) })) };
 };
 export async function consoleJobHealth(op: OperatorScope, jobs: DeadLetterFilter = {}): Promise<ConsoleJobHealth> {
   await requirePlatformCap(op, "ops.read");
   const now = new Date();
-  const [lag, letters, scheduler, cleanup] = await Promise.all([jobLagByKind(op.exec, now), scrubbedLetters(op.exec, jobs), schedulerHealth(op.exec, { now }), cleanupHealth(op.exec, { now })]);
+  const [lag, letters, scheduler, cleanup] = await Promise.all([jobLagByKind(op.exec, now), scrubbedLetters(op, "ops.read", jobs), schedulerHealth(op.exec, { now }), cleanupHealth(op.exec, { now })]);
   return { asOf: now, lag, letters, scheduler, cleanup };
 }
 /** Only the failed jobs, for staff who run them again (`ops.jobs.manage`) without the figures of `ops.read`. */
 export async function consoleFailedJobs(op: OperatorScope, jobs: DeadLetterFilter = {}): Promise<DeadLetterPage> {
   await requirePlatformCap(op, "ops.jobs.manage");
-  return scrubbedLetters(op.exec, jobs);
+  return scrubbedLetters(op, "ops.jobs.manage", jobs);
 }
 
 // ── Webhook health SA-36 (docs/17 "webhook receipt and signature-failure counts", T-154) ─────────────────────────────
@@ -312,11 +336,7 @@ export async function consoleWebhookHealth(op: OperatorScope): Promise<{ asOf: D
 
 // ── Outgoing mail SA-36 (T-199) ─────────────────────────────────────────────────────────────────────────────────────
 
-/** What a mail is for, from the columns that say so; the subject, the address and the store are never read. */
-const MAIL_KIND = sql`case when one_time_purpose is not null then one_time_purpose when order_id is not null then 'order_' || recipient when event_key is not null then 'affiliate' else 'other' end`;
-export const MAIL_KINDS = ["invitation", "recovery", "support_recovery", "buyer_proof", "order_buyer", "order_seller", "affiliate", "other"] as const;
-export type MailKind = (typeof MAIL_KINDS)[number];
-export type MailHealthRow = { kind: MailKind; accepted: number; pending: number; refused: number; expired: number; lastAcceptedAt: Date | null };
+export type MailHealthRow = { kind: MailKind; accepted: number; pending: number; /** The provider refused or never answered; an operator settles the job. */ unknown: number; refused: number; expired: number; lastAcceptedAt: Date | null };
 /**
  * Mail written in the last 24 hours, by kind and by what became of it, and when the provider last took one. `refused`: bounced or failed.
  * lazy: scans mail_outbox, which has no time index; add one when SA-36 slows down (as for the webhooks above).
@@ -324,10 +344,11 @@ export type MailHealthRow = { kind: MailKind; accepted: number; pending: number;
 export async function consoleMailHealth(op: OperatorScope): Promise<{ asOf: Date; rows: MailHealthRow[] }> {
   await requirePlatformCap(op, "ops.read");
   const recent = sql`created_at > now() - interval '24 hours'`;
-  const found = await op.exec.execute<{ kind: MailKind; accepted: number; pending: number; refused: number; expired: number; last: Date | string | null }>(sql`
+  const found = await op.exec.execute<{ kind: MailKind; accepted: number; pending: number; unknown: number; refused: number; expired: number; last: Date | string | null }>(sql`
     select ${MAIL_KIND} as kind,
       (count(*) filter (where ${recent} and delivery_status = 'accepted'))::int as accepted,
-      (count(*) filter (where ${recent} and delivery_status = 'pending'))::int as pending,
+      (count(*) filter (where ${recent} and delivery_status = 'pending' and id not in ${UNKNOWN_MAILS}))::int as pending,
+      (count(*) filter (where ${recent} and delivery_status = 'pending' and id in ${UNKNOWN_MAILS}))::int as unknown,
       (count(*) filter (where ${recent} and delivery_status in ('bounced', 'failed')))::int as refused,
       (count(*) filter (where ${recent} and delivery_status = 'expired'))::int as expired,
       max(delivered_at) filter (where delivery_status = 'accepted') as last
@@ -335,30 +356,15 @@ export async function consoleMailHealth(op: OperatorScope): Promise<{ asOf: Date
   return { asOf: new Date(), rows: [...found].map(({ last, ...r }) => ({ ...r, lastAcceptedAt: toDate(last) })).sort((a, b) => MAIL_KINDS.indexOf(a.kind) - MAIL_KINDS.indexOf(b.kind)) };
 }
 
-// ── Provider health SA-35 and platform settings SA-34 ─────────────────────────────────────────────────────────────
+// ── Live switches SA-35 and platform settings SA-34 ─────────────────────────────────────────────────────────────
 
-const KNOWN_PROVIDERS = ["mengantar", "autolaris", "meta", "tiktok", "google"] as const;
-/**
- * Present / last sanitized result / unknown (UX-22 SA-35): never a secret and never a credential value. The console does not
- * read credential stores, so "present" is not claimed; the last result comes from sanitized `system_log` events that carry a
- * `provider` field, and a provider without events is "unknown", not healthy.
- */
-export async function consoleProviderHealth(op: OperatorScope) {
+/** The live switches of the server (SA-35): on or off only, never a key. */
+export async function consoleLiveGates(op: OperatorScope) {
   await requirePlatformCap(op, "providers.read");
-  const rows = await op.exec.execute<{ provider: string; last_event: Date | null; last_failure: Date | null }>(sql`
-    select fields->>'provider' as provider, max(time) as last_event, max(time) filter (where level in ('warn','error','fatal')) as last_failure
-    from system_log where fields ? 'provider' and time > now() - interval '30 days' group by 1`);
-  const seen = new Map(rows.map((r) => [r.provider, r]));
-  const hasGateway = gatewayEnabled();
-  const known = hasGateway ? KNOWN_PROVIDERS : KNOWN_PROVIDERS.filter((p) => p !== "autolaris");
-  const names = [...new Set<string>([...known, ...seen.keys()])].filter((n) => (hasGateway || n !== "autolaris") && /^[a-z0-9_-]{1,32}$/.test(n));
-  return {
-    providers: names.map((provider) => ({ provider, lastEventAt: toDate(seen.get(provider)?.last_event), lastFailureAt: toDate(seen.get(provider)?.last_failure) })),
-    liveGates: [
-      { name: "MENGANTAR_WRITE_ENABLED", on: process.env.MENGANTAR_WRITE_ENABLED === "1" },
-      { name: "SIGNALS_LIVE", on: process.env.SIGNALS_LIVE === "1" },
-    ],
-  };
+  return [
+    { name: "MENGANTAR_WRITE_ENABLED", on: process.env.MENGANTAR_WRITE_ENABLED === "1" },
+    { name: "SIGNALS_LIVE", on: process.env.SIGNALS_LIVE === "1" },
+  ];
 }
 
 export async function consoleSettings(op: OperatorScope) {
@@ -435,7 +441,7 @@ export async function consoleAudit(op: OperatorScope, raw: unknown = {}, clock: 
   if (f.capability) conds.push(eq(auditLog.actorCapability, f.capability));
   if (f.subjectKind) conds.push(eq(auditLog.subjectKind, f.subjectKind));
   if (f.subjectId) conds.push(eq(auditLog.subjectId, f.subjectId));
-  if (f.storeId) conds.push(eq(auditLog.storeId, f.storeId));
+  if (f.storeId) conds.push(auditOfStore(f.storeId));
   if (f.caseId) conds.push(eq(auditLog.caseId, f.caseId));
   if (f.outcome) conds.push(eq(auditLog.outcome, f.outcome));
   if (f.view) conds.push(f.view === "denied" ? REFUSED : f.view === "reads" ? sql`not ${REFUSED} and ${READING}` : sql`not ${REFUSED} and not ${READING}`);
@@ -495,9 +501,6 @@ export interface AccessEventView {
   expiresAt: Date | null;
   createdAt: Date;
 }
-/** Opaque identifiers shown verbatim in access evidence: a UUID, or a lowercase hex fingerprint of 16 to 64 characters. */
-export const isOpaqueId = (v: string) => /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(v) || /^[0-9a-f]{16,64}$/.test(v);
-
 export async function consoleAccessEvents(op: OperatorScope, raw: unknown = {}): Promise<AccessEventView[]> {
   await requirePlatformCap(op, "audit.read");
   const f = z.object({ before: optional(z.coerce.number().int().positive()), limit: optional(z.coerce.number().int().min(1).max(200)) }).parse(raw);

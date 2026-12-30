@@ -94,7 +94,8 @@ export const blockSchemas = {
     id: blockId,
     type: z.literal("testimonials"),
     title: short(120).default(""),
-    items: items(z.strictObject({ quote: required(600, "Isi testimoni wajib diisi."), name: short(80).default(""), note: short(80).default("") }), 8),
+    /** T-219: the photo is an image of this store, beside the words of the buyer who sent it. */
+    items: items(z.strictObject({ quote: required(600, "Isi testimoni wajib diisi."), name: short(80).default(""), note: short(80).default(""), mediaId: mediaRef.default(null) }), 8),
   }),
   /** D-115: no longer offered; pages that already have it still open, save and render. */
   faq: z.strictObject({
@@ -161,7 +162,7 @@ export function newBlock(type: BlockType, id = newBlockId()): LandingBlock {
     case "signs": return { ...base, type, title: "Pernah mengalami ini?", items: [{ title: "Masalah pertama", body: "" }] };
     case "steps": return { ...base, type, title: "Cara pakai", items: [{ title: "Langkah pertama", body: "" }] };
     case "guarantee": return { ...base, type, title: "", items: [{ title: "Jaminan pertama", body: "" }] };
-    case "testimonials": return { ...base, type, title: "Kata pembeli", items: [{ quote: "Tulis kata pembeli di sini.", name: "", note: "" }] };
+    case "testimonials": return { ...base, type, title: "Kata pembeli", items: [{ quote: "Tulis kata pembeli di sini.", name: "", note: "", mediaId: null }] };
     case "faq": return { ...base, type, title: "Pertanyaan umum", items: [{ q: "Berapa lama pengiriman?", a: "" }] };
     case "cta": return { ...base, type, label: "Pesan sekarang", note: "" };
     case "order": return { ...base, type, productId: 0, title: "Pesan di sini", note: "" };
@@ -184,7 +185,12 @@ export function moveBlock(doc: LandingDocument, id: string, dir: "up" | "down"):
   return { ...doc, blocks };
 }
 export const removeBlock = (doc: LandingDocument, id: string): LandingDocument => ({ ...doc, blocks: doc.blocks.filter((b) => b.id !== id) });
-export const appendBlock = (doc: LandingDocument, block: LandingBlock): LandingDocument => ({ ...doc, blocks: [...doc.blocks, block] });
+/** A new block goes above the order section, where the page leads to; without one it goes to the end. */
+export function appendBlock(doc: LandingDocument, block: LandingBlock): LandingDocument {
+  const order = doc.blocks.findIndex((b) => b.type === "order");
+  const at = order < 0 ? doc.blocks.length : order;
+  return { ...doc, blocks: [...doc.blocks.slice(0, at), block, ...doc.blocks.slice(at)] };
+}
 export const replaceBlock = (doc: LandingDocument, block: LandingBlock): LandingDocument => ({ ...doc, blocks: doc.blocks.map((b) => (b.id === block.id ? block : b)) });
 
 // ── Page metadata ──────────────────────────────────────────────────────────────────────────
@@ -349,6 +355,9 @@ export async function updateLandingPageMeta(scope: SellerScope, pageId: number, 
   }
 }
 
+/** Every image a document names: one of a block, or the photo of a testimonial. */
+const imagesOf = (doc: LandingDocument) => [...new Set(doc.blocks.flatMap((b) => ["mediaId" in b ? b.mediaId : null, ...(b.type === "testimonials" ? b.items.map((i) => i.mediaId) : [])]).filter((id): id is number => Boolean(id)))];
+
 /**
  * Every media id and the order product must belong to this store (checked inside the store
  * context, so RLS and the predicate agree). `requireActive` is the publish rule: a live page
@@ -356,7 +365,7 @@ export async function updateLandingPageMeta(scope: SellerScope, pageId: number, 
  */
 // `for key share`: an image named here cannot be deleted before this save commits (`removeStoreImage` waits, then sees the use).
 async function assertReferences(tx: Tx, storeId: number, doc: LandingDocument, requireActive: boolean) {
-  const mediaIds = [...new Set(doc.blocks.flatMap((b) => ("mediaId" in b && b.mediaId ? [b.mediaId] : [])))];
+  const mediaIds = imagesOf(doc);
   if (mediaIds.length > 0) {
     const owned = await tx.select({ id: media.id }).from(media).where(and(eq(media.storeId, storeId), inArray(media.id, mediaIds))).orderBy(asc(media.id)).for("key share");
     if (owned.length !== mediaIds.length) throw new DomainError("foreign_media", "Gambar tidak ditemukan di toko ini.");
@@ -492,7 +501,7 @@ export type ResolvedLanding = {
 };
 
 async function resolveDocument(tx: Tx, storeId: number, page: { id: number; title: string; slug: string }, revisionId: number, doc: LandingDocument, publicOnly: boolean): Promise<ResolvedLanding> {
-  const mediaIds = [...new Set(doc.blocks.flatMap((b) => ("mediaId" in b && b.mediaId ? [b.mediaId] : [])))];
+  const mediaIds = imagesOf(doc);
   const images = new Map<number, StoreMedia>();
   if (mediaIds.length > 0) {
     const rows = await tx

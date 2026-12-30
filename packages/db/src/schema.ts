@@ -10,6 +10,7 @@ import {
   foreignKey,
   index,
   integer,
+  jsonb,
   pgSequence,
   pgTable,
   primaryKey,
@@ -20,6 +21,7 @@ import {
 } from "drizzle-orm/pg-core";
 import { storeShippingAccount } from "./shipping/schema-accounts.ts";
 import { landingPage } from "./storefront/schema-landing.ts";
+import type { ThemeConfig } from "./storefront/theme.ts";
 
 // Numeric identities are Postgres identity columns (never MAX+1, never reused).
 // lazy: mode "number" is exact up to 2^53; switch to mode "bigint"/string transport before any id or IDR amount nears that.
@@ -125,7 +127,7 @@ export const ACCENTS = ["ink", "teal", "emerald", "amber", "rose", "indigo"] as 
 export type Accent = (typeof ACCENTS)[number];
 
 /** Storefront visual themes (`store.template`); `store.theme` stays the layout (`responsive` | `mobile`). */
-export const TEMPLATES = ["etalase", "butik"] as const;
+export const TEMPLATES = ["etalase", "minimalis", "galeri"] as const;
 export type Template = (typeof TEMPLATES)[number];
 
 export const store = pgTable(
@@ -142,8 +144,10 @@ export const store = pgTable(
     description: text("description").notNull().default(""),
     whatsapp: text("whatsapp"),
     theme: text("theme", { enum: ["responsive", "mobile"] }).notNull().default("responsive"),
-    /** Storefront theme (`etalase` dense product-first, `butik` larger portrait editorial). */
+    /** Storefront theme (D-116): `etalase` many products, `minimalis` a calm shop window, `galeri` a wall of photos. */
     template: text("template", { enum: TEMPLATES }).notNull().default("etalase"),
+    /** D-116: the look of each theme and the store's own content in it. Read only through `themeOf` (storefront/theme.ts), which fills in what is missing. */
+    themeConfig: jsonb("theme_config").$type<ThemeConfig>().notNull().default({}),
     /** T-136 (D-69): the storefront's accent; checkout stays neutral (UI-10). */
     accent: text("accent", { enum: ACCENTS }).notNull().default("ink"),
     /**
@@ -179,6 +183,7 @@ export const store = pgTable(
     check("store_slug_not_reserved_chk", sql`${t.slug} not in (${sql.raw(RESERVED_HOST_LABEL_LIST.map((l) => `'${l}'`).join(", "))})`),
     check("store_theme_chk", sql`${t.theme} in ('responsive', 'mobile')`),
     check("store_template_chk", sql`${t.template} in (${sql.raw(TEMPLATES.map((tpl) => `'${tpl}'`).join(", "))})`),
+    check("store_theme_config_chk", sql`jsonb_typeof(${t.themeConfig}) = 'object'`),
     check("store_accent_chk", sql`${t.accent} in (${sql.raw(ACCENTS.map((a) => `'${a}'`).join(", "))})`),
     check(
       "store_logo_chk",

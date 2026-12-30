@@ -9,7 +9,7 @@ import { auditLog, courierServicePolicy } from "../schema.ts";
 import { codFits, goodsValueFits, weightFits } from "./courier-rules.ts";
 import { COURIER_LABELS, routeUnsupported } from "./mengantar/adapter.ts";
 import { CREATE_ORDER_COURIER } from "./mengantar/booking.ts";
-import type { CourierRate } from "./mengantar/schemas.ts";
+import { deliveryTime, type CourierRate } from "./mengantar/schemas.ts";
 import { PROVINCE_CODES, provinceCode, type ProvinceCode } from "./provinces.ts";
 import { storeShippingAccount, type ProviderEnvironment } from "./schema-accounts.ts";
 import { shippingArea, storeCourierRule, storeShippingSetting } from "./schema-shipping.ts";
@@ -88,7 +88,7 @@ export function sellerMethods(rates: Readonly<Record<string, CourierRate>>, ctx:
                 : !codFits(courier, ctx.parcel.codDue(fee!))
                   ? "cod_limit"
                   : null;
-    methods.push({ courier, label: courierLabel(courier), etd: rate.estimate_delivery ?? rate.estimatedDate, fee: fee!, cod: codRefusal === null, codRefusal });
+    methods.push({ courier, label: courierLabel(courier), etd: deliveryTime(rate), fee: fee!, cod: codRefusal === null, codRefusal });
   }
   methods.sort((a, b) => a.fee - b.fee || a.courier.localeCompare(b.courier));
   return { methods, dropped };
@@ -257,11 +257,17 @@ export const saveShippingRules = (scope: SellerScope, raw: { couriers: unknown; 
 
 /** Records the province name each searched area carries (provider answers only), per environment: sandbox never overwrites production (review minor 5). */
 export async function rememberAreas(exec: Executor, areas: readonly SellerArea[], environment: ProviderEnvironment): Promise<void> {
-  for (const a of areas) {
-    if (!/^[a-f0-9]{24}$/.test(a.id)) continue;
-    const provinceName = a.province?.slice(0, 80) ?? null;
-    await exec.insert(shippingArea).values({ areaId: a.id, environment, provinceName }).onConflictDoUpdate({ target: [shippingArea.areaId, shippingArea.environment], set: { provinceName, updatedAt: new Date() } });
-  }
+  // One row per id (one statement cannot change a row twice), in the order of the ids: two searches at the same time then never wait for each other in a circle.
+  const names = new Map(areas.filter((a) => /^[a-f0-9]{24}$/.test(a.id)).map((a) => [a.id, a.province?.slice(0, 80) ?? null]));
+  if (names.size === 0) return;
+  await exec
+    .insert(shippingArea)
+    .values([...names].sort(([a], [b]) => (a < b ? -1 : 1)).map(([areaId, provinceName]) => ({ areaId, environment, provinceName })))
+    .onConflictDoUpdate({
+      target: [shippingArea.areaId, shippingArea.environment],
+      set: { provinceName: sql`excluded.province_name`, updatedAt: new Date() },
+      setWhere: sql`${shippingArea.provinceName} is distinct from excluded.province_name`,
+    });
 }
 /** The destination's province code in this environment; null when the area was never seen in a provider answer there or its province name is unknown. */
 export async function areaProvince(exec: Executor, areaId: string, environment: ProviderEnvironment): Promise<ProvinceCode | null> {

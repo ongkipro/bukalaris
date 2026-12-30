@@ -22,7 +22,7 @@ export * from "./payments/anomalies.ts";
 export { buyerOrderPayment, confirmPaymentByHand, currentFeeSchedule, paymentPlatformSettings, publishPaymentFeeRates, recordAutoLarisSandboxPass, requestAutoLarisProduction, requestPaymentCheck, resolveBuyerOrder, retryOrderPayment, sellerPaymentAttempts, sellerPaymentPreferences, sellerRequestPaymentCheck, setAutoLarisProduction, setPaymentChannelLock, setPaymentPreferences, type BuyerOrderRef, type PaymentPreferences, type SellerAttemptView, type StorePaymentMethods } from "./payments/seller.ts";
 // T-104: the seller screen and readiness only; `openProviderKey` and the check transport seam stay server-internal.
 export { checkProviderNow, paymentReadiness, PROVIDER_NAME, PROVIDERS, removeProviderKey, saveProviderKey, sellerProviderAccounts, setPaymentAccountDetails, shippingReadiness, storeReadiness, type PaymentAccountDetails, type Provider, type ProviderAccountView, type Readiness, type ReadinessGap } from "./payments/provider-accounts.ts";
-export { operatorSetupChecklist, sellerSetupChecklist, sellingBlockers, setupChecklist, type SellingBlocker, shipsOnPlatformAccount, type SetupChecklist, type SetupChecklistInput, type SetupLock, type SetupStep, type SetupStepId } from "./payments/setup-checklist.ts";
+export { operatorSetupChecklist, sellerSetupChecklist, sellingBlockers, setupChecklist, type OwnerBlocker, type SellingBlocker, shipsOnPlatformAccount, type SetupChecklist, type SetupChecklistInput, type SetupLock, type SetupStep, type SetupStepId } from "./payments/setup-checklist.ts";
 // T-113: bank transfer to the seller's own bank account; the private proof store (read only after the link or the finance role was checked).
 export * from "./payments/bank-transfer.ts";
 export { isProofKey, proofResponse, readProofFile, unlinkProofFile, writeProofFile } from "./payments/proof-store.ts";
@@ -59,7 +59,9 @@ export * from "./ops/capabilities-approvals.ts";
 export * from "./ops/capabilities-grants.ts";
 export * from "./ops/capabilities-bootstrap.ts";
 export * from "./storefront/content.ts";
-export { PAUSE_MAX_DAYS, PAUSE_MESSAGE_MAX, pauseStore, reopenStore, reopensOn } from "./storefront/pause.ts"; // R-05
+export * from "./storefront/theme.ts"; // D-116
+export * from "./storefront/home.ts"; // D-116
+export { PAUSE_MAX_DAYS, PAUSE_MESSAGE_MAX, pausedUntil, pauseStore, reopenStore, reopensOn } from "./storefront/pause.ts"; // R-05
 export { freeSlug, isPageStarter, PAGE_STARTERS, type PageStarter } from "./storefront/page-starters.ts";
 export * from "./storefront/menus.ts"; // T-170 (SC-09)
 export * from "./storefront/reviews.ts"; // T-170
@@ -97,7 +99,7 @@ export * from "./seller/commerce/ship-queue.ts";
 export * from "./storefront/landing.ts";
 export * from "./seller/commerce/privacy.ts";
 export * from "./seller/commerce/abandoned.ts";
-export { buyerChats, buyerStatusLink, waUrl } from "./seller/commerce/buyer-contact.ts";
+export { buyerChats, buyerStatusLink, parcelTrouble, waUrl } from "./seller/commerce/buyer-contact.ts";
 export * from "./ops/console.ts";
 export { consoleNewStores, consoleOrders, storeOrders, subscriptionFigures, wibWindow, type ConsoleNewStores, type ConsoleOrders, type OrderDays, type SubscriptionFigures } from "./ops/console-figures.ts";
 export * from "./ops/console-store.ts";

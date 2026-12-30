@@ -13,8 +13,8 @@ const atRevision = async (page: Page, n: number) => {
 };
 
 async function setTheme(page: Page, theme: "responsive" | "mobile") {
-  await page.goto("/seller/theme");
-  await page.getByRole("radio", { name: theme === "mobile" ? /Mobile/ : /Responsif/ }).check();
+  await page.goto("/seller/theme/atur");
+  await page.getByRole("group", { name: "Tata letak toko" }).getByText(theme === "mobile" ? /Mobile/ : /Responsif/).click();
   await page.getByRole("button", { name: "Simpan", exact: true }).click();
   await saved(page);
 }
@@ -80,10 +80,11 @@ test("seller builds and publishes a landing page; buyer orders from it in either
   await steps.getByLabel("Langkah").first().fill("Cuci dengan air dingin");
   await steps.getByRole("button", { name: /Simpan blok/ }).click();
   await atRevision(page, 6);
-  // Move the steps above the order section (button alternative to drag-and-drop).
-  await page.getByTestId("block-steps").getByRole("button", { name: /Naikkan blok/ }).click();
-  await atRevision(page, 7);
+  // A new block lands above the order section; move it below (button alternative to drag-and-drop).
   await expect(page.getByTestId("block-steps").getByRole("heading", { level: 3 })).toContainText("2.");
+  await page.getByTestId("block-steps").getByRole("button", { name: /Turunkan blok/ }).click();
+  await atRevision(page, 7);
+  await expect(page.getByTestId("block-steps").getByRole("heading", { level: 3 })).toContainText("3.");
   // The saved draft stands beside the blocks from 64rem; below that it is one tap away.
   const phone = page.getByTestId("lp-phone");
   if (info.project.name === "desktop") {

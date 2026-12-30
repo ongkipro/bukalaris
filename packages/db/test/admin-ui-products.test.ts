@@ -6,6 +6,7 @@ import { adjustStock, listOrders, listStockAdjustments, saveStockCount } from ".
 import { savePromoHub, saveVoucher, sellerPromotions, setPromotionStatus } from "../src/promotions/manage.ts";
 import { auditLog, catalogAudit, membership, order, variant } from "../src/schema.ts";
 import { createCollection, getCollection, listPublishedProductPage, getStoreSettings, listCollections, listProductCollections, restoreToCollection, saveStoreTheme, updateCollection } from "../src/storefront/content.ts";
+import { NO_CONTENT, THEMES } from "../src/storefront/theme.ts";
 import { setCartLine } from "../src/storefront/storefront.ts";
 import { buyer, db, makeStore, makeUser, platform, seller } from "./helpers.ts";
 import { image } from "./images.ts";
@@ -150,7 +151,9 @@ describe("P-09: the order of a collection", () => {
 describe("P-16: the look of the store in one save", () => {
   it("writes theme, layout, accent and logo with one audit row; staff may not, and a refused logo changes nothing", async () => {
     const s = await makeStore("toko-a");
-    const look = { template: "butik", theme: "mobile", accent: "teal" };
+    const shown = { template: "minimalis", theme: "mobile", accent: "teal" };
+    const { offers, look: own } = THEMES.minimalis;
+    const look = { ...shown, look: Object.fromEntries([...Object.keys(offers), "parts"].map((k) => [k, own[k as keyof typeof own]])), content: NO_CONTENT };
     const actions = async () => (await platform.select({ action: auditLog.action }).from(auditLog).where(eq(auditLog.storeId, s.storeId))).map((r) => r.action).filter((x) => x.startsWith("store."));
     const before = await actions();
     const staffId = await makeUser("staff");
@@ -161,14 +164,14 @@ describe("P-16: the look of the store in one save", () => {
     expect(await actions()).toEqual(before);
 
     expect((await saveStoreTheme(s.owner, look, await image(300, 100))).stale).toEqual([]);
-    expect(await getStoreSettings(s.owner)).toMatchObject({ ...look, logo: { version: 1 } });
-    expect((await actions()).slice(before.length)).toEqual(["store.theme:butik/mobile/teal/logo"]);
+    expect(await getStoreSettings(s.owner)).toMatchObject({ ...shown, logo: { version: 1 } });
+    expect((await actions()).slice(before.length)).toEqual(["store.theme:minimalis/mobile/teal/logo"]);
     await saveStoreTheme(s.owner, { ...look, accent: "ink" }, null);
     expect(await getStoreSettings(s.owner)).toMatchObject({ accent: "ink", logo: { version: 1 } }); // the logo stays when none is sent
     expect((await saveStoreTheme(s.owner, look, "remove")).stale).toHaveLength(2);
     expect((await getStoreSettings(s.owner)).logo).toBeNull();
     expect((await saveStoreTheme(s.owner, look, await image(300, 100))).stale).toEqual([]);
     expect((await getStoreSettings(s.owner)).logo).toMatchObject({ version: 2 });
-    expect(await code(saveStoreTheme(s.owner, { template: "butik", theme: "mobile" }, null))).toBe("ZodError");
+    expect(await code(saveStoreTheme(s.owner, shown, null))).toBe("ZodError");
   });
 });

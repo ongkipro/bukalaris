@@ -10,6 +10,7 @@ import { registerSchedule } from "./scheduler.ts";
 
 export const MAIL_DELIVER = "mail.deliver";
 export const MAIL_PURGE = "mail.purge";
+const REFUSED = /^mail provider refused: (http_\d{3}:(\d+|unrecognised)|network)$/;
 const payload = z.strictObject({ mailId: z.number().int().positive() });
 const resultSchema = z.strictObject({ status: z.enum(["accepted", "bounced", "failed"]), messageId: z.string().min(1).max(254).regex(/^[A-Za-z0-9._:@/+-]+$/) });
 
@@ -56,7 +57,9 @@ export async function deliverMailJob({ db }: JobContext, j: Job & { storeId: nul
     }, { signal: AbortSignal.timeout(config.timeoutMs) });
     // Validate inside the scrubbed boundary: even malformed provider output must not leak message content into jobs.
     result = resultSchema.parse(result);
-  } catch {
+  } catch (err) {
+    // The transport's own refusal is a code without an address, so it may name the reason; any other text could quote the mail.
+    if (err instanceof Error && REFUSED.test(err.message)) throw new Error(err.message);
     throw new Error("mail transport outcome unknown; reconcile before redispatch");
   }
   await recordMailDeliveryResult(db, mailId, config.provider, result);

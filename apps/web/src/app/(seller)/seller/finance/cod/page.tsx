@@ -7,7 +7,7 @@ import { PageHeader } from "@/components/page-header";
 import { Pager } from "@/components/pager";
 import { RowMenu } from "@/components/row-menu";
 import { SubmitButton } from "@/components/submit-button";
-import { TickAll, TickedCount } from "@/components/ticked";
+import { TickAll, TickedCount, TickedSum } from "@/components/ticked";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -77,6 +77,7 @@ export default async function CodPayoutPage({ searchParams }: PageProps<"/seller
           {ticking ? (
             <KeepForm action={markCodPaidOutAction} className="grid min-w-0 gap-4" aria-label="Tandai COD sudah cair">
               {list}
+              <TickedSum name="order" note="Tagihan ke pembeli, sebelum potongan kurir" />
               <div className="grid gap-4 border-t pt-4 sm:grid-cols-[auto_minmax(0,1fr)_auto] sm:items-end">
                 <div className="grid gap-1.5">
                   <Label htmlFor="receivedOn">Tanggal cair</Label>
@@ -117,7 +118,7 @@ function Orders({ rows, view, ticking, mayWrite }: { rows: CodPayoutRow[]; view:
             <TableRow key={r.orderId} data-testid="cod-payout-row">
               {ticking && (
                 <TableCell place="tick" className="pr-0">
-                  <label className="-m-2 inline-flex p-2 align-middle max-sm:-m-3 max-sm:p-3"><Checkbox name="order" value={r.orderId} aria-label={`Pilih pesanan #${r.orderId}`} /></label>
+                  <label className="-m-2 inline-flex p-2 align-middle max-sm:-m-3 max-sm:p-3"><Checkbox name="order" value={r.orderId} data-idr={r.billIdr} aria-label={`Pilih pesanan #${r.orderId}`} /></label>
                 </TableCell>
               )}
               <TableCell place="name">

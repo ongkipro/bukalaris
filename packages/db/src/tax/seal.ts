@@ -23,7 +23,7 @@ export function sealTaxValue(value: string, binding: TaxIdentityBinding, key = t
   const encrypted = Buffer.concat([cipher.update(value, "utf8"), cipher.final()]);
   return { keyId: key.keyId, envelope: [iv, encrypted, cipher.getAuthTag()].map((v) => v.toString("base64")).join(".") };
 }
-/** Internal cryptographic primitive: no API/DTO returns its plaintext. */
+/** Internal primitive. Its plaintext leaves only in the faktur CSV (`billing/faktur.ts`). */
 export function unsealTaxValue(envelope: string, keyId: string, binding: TaxIdentityBinding): string {
   const key = taxKeyring().find((k) => k.keyId === keyId);
   if (!key) throw new Error("tax_key_unavailable");

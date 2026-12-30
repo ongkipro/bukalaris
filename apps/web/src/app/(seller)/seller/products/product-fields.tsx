@@ -25,8 +25,8 @@ export function VariantFields({
   return (
     <div className="grid min-w-0 gap-4 sm:grid-cols-2">
         <div className="grid content-start gap-2 sm:col-span-2">
-          <Label htmlFor={id("title")}>Nama varian</Label>
-          <Input id={id("title")} name={id("title")} required maxLength={120} defaultValue={d?.title ?? "Default"} />
+          <Label htmlFor={id("title")}>{d || isDigital ? "Nama varian" : "Nama varian (opsional)"}</Label>
+          <Input id={id("title")} name={id("title")} required={!!d || isDigital} maxLength={120} defaultValue={d?.title} placeholder={d || isDigital ? undefined : "Otomatis dari warna dan ukuran"} />
         </div>
         <div className="grid content-start gap-2">
           <Label htmlFor={id("price")}>Harga (Rp)</Label>

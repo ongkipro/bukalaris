@@ -335,7 +335,7 @@ test("settings and provider health render read-only without any secret", async (
   await expect(page.getByTestId("settings-company-missing")).toContainText("PKP sejak, Alamat");
   await evidence(page, info, "t62-07-settings-company");
   await page.goto("/admin/settings/providers");
-  await expect(page.getByTestId("provider-mengantar")).toContainText("Belum dipakai");
+  await expect(page.getByRole("heading", { name: "Saklar penyedia", level: 1 })).toBeVisible();
   const content = await page.getByRole("main").innerHTML();
   expect(content).not.toMatch(/api[_-]?key|secret|token|password/i);
   await evidence(page, info, "t62-08-providers");

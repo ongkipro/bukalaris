@@ -23,8 +23,8 @@ export function GalleryRail({ galleryId, thumbs }: { galleryId: string; thumbs: 
     if (list && thumb) list.scrollTo({ top: thumb.offsetTop - list.clientHeight / 2, left: thumb.offsetLeft - list.clientWidth / 2 });
   }, [at]);
   return (
-    <div className="relative hidden pointer-fine:block @3xl:col-start-1 @3xl:row-start-1 @3xl:block">
-      <ul ref={rail} aria-label="Pilih foto" className="relative flex gap-2 overflow-auto px-4 py-2 [scrollbar-width:none] @3xl:absolute @3xl:-inset-1 @3xl:flex-col @3xl:p-1">
+    <div className="relative hidden pointer-fine:block @3xl:block @5xl:col-start-1 @5xl:row-start-1">
+      <ul ref={rail} aria-label="Pilih foto" className="relative flex gap-2 overflow-auto px-(--sf-gutter) py-2 [scrollbar-width:none] @3xl:-mx-1 @3xl:px-1 @3xl:pt-3 @3xl:pb-1 @5xl:absolute @5xl:inset-[-0.25rem] @5xl:mx-0 @5xl:flex-col @5xl:p-1">
         {thumbs.map((thumb, i) => (
           <li key={i} className="w-16 shrink-0">
             <a

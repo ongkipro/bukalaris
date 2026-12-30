@@ -8,10 +8,11 @@ import { MarkdownField } from "./markdown-field";
 
 type Defaults = { title?: string; slug?: string; body?: string };
 
-export const SlugField = ({ value, note }: { value?: string | undefined; note?: string | undefined }) => (
+/** `isNew`: the address may stay empty, and the title gives it one. A live page always keeps its own. */
+export const SlugField = ({ value, note, isNew = false }: { value?: string | undefined; note?: string | undefined; isNew?: boolean }) => (
   <div className="grid content-start gap-2">
     <Label htmlFor="slug">Alamat link</Label>
-    <Input id="slug" name="slug" required maxLength={80} pattern="[a-z0-9]+(-[a-z0-9]+)*" title="Huruf kecil, angka, dan tanda hubung" placeholder="tentang-kami" defaultValue={value} aria-describedby={note ? "slug-help" : undefined} />
+    <Input id="slug" name="slug" maxLength={80} autoCapitalize="none" {...(isNew ? { placeholder: "Otomatis dari judul" } : { required: true, pattern: "[a-z0-9]+(-[a-z0-9]+)*", title: "Huruf kecil, angka, dan tanda hubung", placeholder: "tentang-kami" })} defaultValue={value} aria-describedby={note ? "slug-help" : undefined} />
     {note && <p id="slug-help" className="text-xs font-medium">{note}</p>}
   </div>
 );
@@ -26,7 +27,7 @@ export function PageFields({ d = {}, isNew, withStatus = false, bodyNote, disabl
             <Label htmlFor="title">Judul halaman</Label>
             <Input id="title" name="title" required maxLength={200} defaultValue={d.title} />
           </div>
-          {isNew && <SlugField value={d.slug} />}
+          {isNew && <SlugField value={d.slug} isNew />}
         </div>
         <MarkdownField name="body" defaultValue={d.body} note={bodyNote} />
         {withStatus && (

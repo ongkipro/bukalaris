@@ -266,7 +266,9 @@ export async function sellerProviderAccounts(scope: SellerScope) {
     const details: PaymentAccountDetails | null = pay ? { originAreaId: pay.originAreaId ?? null, destinationAreaId: pay.destinationAreaId ?? null, shipperEmail: pay.shipperEmail ?? null, senderAddress: pay.senderAddress ?? null, paymentOnlyConfirmedAt: pay.paymentOnlyConfirmedAt ?? null } : null;
     const shipping = shippingGaps(ship, !!pickup, dedicated), qrisVa = gatewayEnabled() ? paymentGaps(pay, await autolarisProductionOn(exec)) : { ready: false, missing: [] as ReadinessGap[] };
     const bankTransfer = (await (await import("./bank-transfer.ts")).bankTransferState(exec, scope.storeId)).ready; // T-113 (decision 36)
-    return { mengantar: view("mengantar", ship), autolaris: view("autolaris", pay), details, readiness: { shipping, qrisVa, bankTransfer, canOpen: qrisVa.ready || bankTransfer || shipping.ready, physicalProducts: shipping.ready } };
+    // COD counts only where a buyer is offered it: the store's switch and that of a courier that is on.
+    const cod = shipping.ready && (await (await import("../shipping/rules.ts")).courierSwitches(exec, [scope.storeId])).get(scope.storeId) === "cod";
+    return { mengantar: view("mengantar", ship), autolaris: view("autolaris", pay), details, readiness: { shipping, qrisVa, bankTransfer, canOpen: qrisVa.ready || bankTransfer || cod, physicalProducts: shipping.ready } };
   });
 }
 

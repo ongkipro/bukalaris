@@ -13,6 +13,8 @@ import { getOrderForLink, signOrderLink } from "../src/ops/jobs/notify.ts";
 import { buyerOrderPayment, resolveBuyerOrder } from "../src/payments/seller.ts";
 import { getRefundForLink } from "../src/ledger/refunds.ts";
 import { resolveOrderDigitalGrants } from "../src/seller/commerce/digital.ts";
+import { orderFulfilment, packingSlips } from "../src/shipping/batch.ts";
+import { shipQueue } from "../src/seller/commerce/ship-queue.ts";
 import { getShipmentForLink } from "../src/shipping/fulfillment.ts";
 import { buyerReviews } from "../src/storefront/reviews.ts";
 import { auditLog, mailOutbox, membership, order, orderNote, orderRedaction } from "../src/schema.ts";
@@ -43,6 +45,19 @@ const close = (s: Store, id: number) => transitionOrder(s.owner, id, "reject", {
 const waitingFor = async (pid: number) => Number((await admin.execute(sql`select count(*)::int as n from pg_stat_activity where datname = current_database() and ${pid}::integer = any(pg_blocking_pids(pid))`))[0]!.n);
 
 describe("notes on an order and a customer", () => {
+  it("the shipping queue and the packing slips say that an order has a note, never what it says; a customer's note does not count (INV-4)", async () => {
+    const s = await makeStore("nt-kemas");
+    const [noted, plain, person] = [await placed(s), await placed(s, { buyerPhone: OTHER }), await placed(s, { buyerPhone: "089900002222" })];
+    for (const id of [noted, plain, person]) await transitionOrder(s.owner, id, "confirm");
+    await addOrderNote(s.owner, noted, { body: WORD });
+    await addCustomerNote(s.owner, (await customerIdOfOrder(s.owner, person))!, { body: WORD });
+    const queue = (await shipQueue(s.owner)).rows;
+    expect(queue.map((r) => [r.orderId, r.hasNote])).toEqual([[noted, true], [plain, false], [person, false]]);
+    const run = await packingSlips(s.owner, [noted, plain, person]);
+    expect(run.slips.map((x) => [x.orderId, x.hasNote])).toEqual([[noted, true], [plain, false], [person, false]]);
+    expect(JSON.stringify([queue, run, [...(await orderFulfilment(s.owner, [noted]))]])).not.toContain(WORD);
+  });
+
   it("owner and staff write and read, newest first, with the author; a customer note shows on every order of that customer and on no other", async () => {
     const s = await makeStore("nt-a");
     const staff = await staffOf(s);

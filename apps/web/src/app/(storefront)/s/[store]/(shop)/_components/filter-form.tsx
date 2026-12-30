@@ -18,22 +18,22 @@ export function FilterForm({ action, filter, keep, href }: { action: string; fil
   ].filter((a) => !!a);
   const price = "h-11 w-32 tabular-nums";
   return (
-    <div className="flex flex-wrap items-center gap-x-5 text-sm" data-testid="product-filter">
+    <div className="-my-2 flex flex-wrap items-center gap-x-5 text-sm" data-testid="product-filter">
       {/* Keyed by the filter: after a word is removed the fields start from what is left. */}
       <details key={active.map((a) => a.label).join()} className="open:w-full">
         <summary className="inline-flex min-h-11 cursor-pointer list-none items-center rounded-sm font-medium underline underline-offset-4 [&::-webkit-details-marker]:hidden">Filter</summary>
         <form action={action} className="flex flex-wrap items-end gap-x-4 gap-y-3 pt-1 pb-3">
           {Object.entries(keep).map(([k, v]) => <input key={k} type="hidden" name={k} value={v} />)}
           <div className="grid gap-1.5">
-            <label htmlFor="sf-filter-min">Harga terendah</label>
+            <label htmlFor="sf-filter-min" className="inline-flex min-h-6 items-center">Harga terendah</label>
             <Input id="sf-filter-min" name="min" inputMode="numeric" maxLength={15} autoComplete="off" defaultValue={min} className={price} />
           </div>
           <div className="grid gap-1.5">
-            <label htmlFor="sf-filter-max">Harga tertinggi</label>
+            <label htmlFor="sf-filter-max" className="inline-flex min-h-6 items-center">Harga tertinggi</label>
             <Input id="sf-filter-max" name="maks" inputMode="numeric" maxLength={15} autoComplete="off" defaultValue={max} className={price} />
           </div>
           <label className="inline-flex min-h-11 cursor-pointer items-center gap-2">
-            <input type="checkbox" name="tersedia" value="1" defaultChecked={available} className="size-4 accent-primary" />
+            <input type="checkbox" name="tersedia" value="1" defaultChecked={available} className="h-6 w-4 accent-primary" />
             Hanya yang tersedia
           </label>
           <button type="submit" className={buttonVariants({ variant: "outline", className: "h-11 px-5" })}>Terapkan</button>

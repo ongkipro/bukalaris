@@ -243,7 +243,7 @@ export async function acceptInvitation(exec: Executor, token: string, acceptor: 
     if (status === "accepted") throw new DomainError("invite_used", "Undangan ini sudah dipakai.");
     if (status === "revoked") throw new DomainError("invite_revoked", "Undangan ini sudah dibatalkan.");
     if (status === "expired") throw new DomainError("invite_expired", "Undangan ini sudah kedaluwarsa.");
-    const [s] = await tx.select({ status: store.status }).from(store).where(eq(store.id, inv.storeId));
+    const [s] = await tx.select({ status: store.status, name: store.name }).from(store).where(eq(store.id, inv.storeId));
     if (s?.status !== "active") throw new DomainError("store_unavailable", "Toko sedang tidak aktif.");
 
     let userId: string;
@@ -262,6 +262,8 @@ export async function acceptInvitation(exec: Executor, token: string, acceptor: 
     }
     const [member] = await tx.select({ userId: membership.userId }).from(membership).where(and(eq(membership.storeId, inv.storeId), eq(membership.userId, userId)));
     if (member) throw new DomainError("already_member", "Kamu sudah menjadi anggota toko ini.");
+    // Before the insert: the owners the store already has are told, not the new one. Loaded on use, because notify.ts imports this module.
+    if (inv.role === "owner") await (await import("../ops/jobs/notify.ts")).mailOwnerChange(tx, inv.storeId, s.name, `${inv.email} bergabung sebagai pemilik toko ${s.name} lewat undangan`);
     await tx.insert(membership).values({ storeId: inv.storeId, userId, role: inv.role });
     await tx.update(storeInvitation).set({ acceptedAt: new Date(), acceptedUserId: userId }).where(eq(storeInvitation.id, inv.id));
     await tx.insert(auditLog).values({ actorUserId: userId, storeId: inv.storeId, action: `invite.accept:${inv.id}:${inv.role}` });

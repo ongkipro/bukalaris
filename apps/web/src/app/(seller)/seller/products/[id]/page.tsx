@@ -5,7 +5,7 @@ import { KeepForm } from "@/components/keep-form";
 import { Notice } from "@/components/notice";
 import { PageHeader } from "@/components/page-header";
 import { PlainActions } from "@/components/plain-actions";
-import { PanelBody, PanelFooter, panelFormClass } from "@/components/panel-form";
+import { PanelBody, PanelFooter, keepPanelClass, panelFormClass } from "@/components/panel-form";
 import { RowMenu } from "@/components/row-menu";
 import { SaveBar } from "@/components/save-bar";
 import { SidePanel } from "@/components/side-panel";
@@ -56,6 +56,8 @@ import { undoAction } from "../../undo";
 
 const SAVED_TEXT: Record<string, string> = {
   "varian-banyak": "Varian ditambahkan. Kombinasi yang sudah ada dilewati.",
+  "varian-ganti": "Varian ditambahkan. Varian Default disembunyikan.",
+  "varian-promo": "Varian ditambahkan. Varian Default masih tampil karena sedang ikut flash sale; sembunyikan lewat menunya setelah promo selesai.",
   duplicate: "Salinan dibuat sebagai draf. Cek judul, stok, dan SKU sebelum diaktifkan.",
   active: "Produk sekarang tampil di toko.",
   draft: "Produk disembunyikan dari toko.",
@@ -407,15 +409,14 @@ export default async function ProductPage({ params, searchParams }: PageProps<"/
       )}
       {write && panel === "varian-baru" && (
         <SidePanel name="varian-baru" title="Tambah varian">
-          <form action={addVariantAction.bind(null, p.id)} className={panelFormClass}>
-            <CsrfField />
+          <KeepForm action={addVariantAction.bind(null, p.id)} className={keepPanelClass}>
             <PanelBody>
               <VariantFields prefix="new_" productKind={p.kind} minPrice={minPrice} cost={!!costs} />
             </PanelBody>
             <PanelFooter>
               <SubmitButton pendingText="Menambahkan…">Tambah varian</SubmitButton>
             </PanelFooter>
-          </form>
+          </KeepForm>
         </SidePanel>
       )}
 
@@ -424,8 +425,7 @@ export default async function ProductPage({ params, searchParams }: PageProps<"/
           name={`varian-${editingVariant.id}`}
           title={`Ubah varian ${editingVariant.title}`}
         >
-          <form key={editingVariant.id} action={updateVariantAction.bind(null, p.id, editingVariant.id)} className={panelFormClass}>
-            <CsrfField />
+          <KeepForm key={editingVariant.id} action={updateVariantAction.bind(null, p.id, editingVariant.id)} className={keepPanelClass}>
             <PanelBody>
               <p className="text-xs text-muted-foreground">
                 ID varian <span className="font-mono tabular-nums text-foreground">{editingVariant.catalogId}</span>
@@ -435,7 +435,7 @@ export default async function ProductPage({ params, searchParams }: PageProps<"/
             <PanelFooter>
               <SubmitButton>Simpan varian</SubmitButton>
             </PanelFooter>
-          </form>
+          </KeepForm>
           {offersHiding && <PlainActions items={[hideItem(editingVariant)].map((i) => !("disabled" in i && i.disabled) && i)} />}
         </SidePanel>
       )}

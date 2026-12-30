@@ -149,6 +149,7 @@ Each stage ends with its own tests, a look at 390 and 1440 px, and one review.
 | Need | Waits for |
 |---|---|
 | Work shared among customer service staff, printed state of labels, roles per job, sound for a new order | A store with a team |
+| A switch per member for order mail (today only owners get it, and the members page says so) | A store with staff that asks for it |
 | Redelivery requests and answers to courier tickets from the console | The owner's approval to write to a store's courier account (D-80) |
 | Automatic WhatsApp messages | A paid official channel and a consent rule |
 | Message texts edited by the seller | Fixed texts that prove too stiff |

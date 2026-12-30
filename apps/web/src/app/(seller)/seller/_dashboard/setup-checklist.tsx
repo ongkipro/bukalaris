@@ -9,7 +9,7 @@ import { buttonVariants } from "@/components/ui/button";
 // key, a hint or a secret, so this card only links to the screens that own the forms.
 
 const TITLE: Record<SetupStepId, string> = {
-  terms: "Setujui Ketentuan Penjual",
+  terms: "Setujui syarat penjual",
   mengantar_account: "Hubungkan akun Mengantar khusus toko ini",
   pickup: "Isi alamat jemput",
   couriers: "Nyalakan kurir dan COD",
@@ -20,7 +20,7 @@ const TITLE: Record<SetupStepId, string> = {
 const WEBHOOK_NOTE = "Tanpa pembaruan otomatis, status paket telat diperbarui.";
 /** What a seller needs to know about a step that is still open. */
 const NOTE: Partial<Record<SetupStepId, string>> = {
-  couriers: "COD dinyalakan per kurir.",
+  couriers: "Nyalakan Terima COD dan COD di kurirnya.",
   webhook: WEBHOOK_NOTE,
   autolaris: "Boleh nanti kalau sudah pakai COD atau transfer bank.",
   bank_account: "Boleh nanti kalau pakai COD.",

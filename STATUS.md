@@ -1,14 +1,16 @@
 # Bukalaris — status
 
-Updated: 2026-12-29. `main` is at `git log -1 origin/main` and holds T-159 to T-210 (#87 to #94), migrations up to `0067`. Repository PUBLIC on GitHub. **The site is not online yet.**
+Updated: 2026-12-30. `main` is at `git log -1 origin/main` and holds T-159 to T-217 (#87 to #95), migrations up to `0068`. Repository PUBLIC on GitHub. **The site is not online yet.**
 
-**In review, not merged (branch `task/launch-bank-transfer`):** T-211 to T-217: encrypted offsite backup, flash price and video on landing pages, quantity price (migration `0068`), the gaps of a page-by-page audit, and a checkout with less text and no affiliate code (D-113), and a phone view with a bottom bar and a sticky order button (D-114), and landing pages without a FAQ (D-115). Checks are in `BUILD-LOG.md` 2026-12-29. The owner confirmed D-112 (quantity price) on 2026-12-29.
+**Merged with #95 (`223e6e83`, 2026-12-30), not deployed:** T-211 to T-217: encrypted offsite backup, flash price and video on landing pages, quantity price (migration `0068`), the gaps of a page-by-page audit, and a checkout with less text and no affiliate code (D-113), and a phone view with a bottom bar and a sticky order button (D-114), and landing pages without a FAQ (D-115). Checks are in `BUILD-LOG.md` 2026-12-29. The owner confirmed D-112 (quantity price) on 2026-12-29.
+
+**Ready on `task/after-95`, not merged, not deployed:** T-218 to T-221: three storefront themes with their own settings (D-116, migration `0069`), testimonials with photos, shipping quotes with fewer provider calls, and an audit of orders, settings, invoices, roles and the Owner console with its repairs. Checks are in `BUILD-LOG.md` 2026-12-30.
 
 **Production, prepared on 2026-12-24:** the server with Coolify, PostgreSQL 17 without a public port (five roles, 50 migrations, no data), hourly backups on the server with a proven restore, the application's settings, and the sender domain for mail (D-106). Procedure and order: `docs/DEPLOY-COOLIFY.md`.
 
 **Review of T-204 to T-209:** two independent passes on 2026-12-26; findings and what was not covered are under T-209 in `docs/TASKS.md`. The owner confirmed D-110.
 
-**Checks:** all eight CI checks passed on `main` at `cf918fc0` (#94) on 2026-12-28.
+**Checks:** all eight CI checks passed on #95 before its merge, and the CI run on `main` at `223e6e83` passed (2026-12-30).
 
 **Payment at launch:** bank transfer, confirmed by the owner on 2026-12-28; the gateway stays off (D-79).
 

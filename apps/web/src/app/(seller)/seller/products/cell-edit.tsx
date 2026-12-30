@@ -9,8 +9,8 @@ import { useEffect, useRef, useState, useTransition } from "react";
 import { saveCellAction } from "./cell-actions";
 
 /**
- * A price or a stock changed where it is read (P-03): click, type, Enter; Escape puts the old number back. The number the seller saw goes along, so one that
- * moved meanwhile is shown and not overwritten. Without JavaScript the number is plain text and the product's own form changes it.
+ * A price or a stock changed where it is read (P-03): click, type, and Enter or leaving the field saves it, because a phone keypad may have no Enter; Escape
+ * puts the old number back. The number the seller saw goes along, so one that moved meanwhile is shown and not overwritten. Without JavaScript the number is plain text and the product's own form changes it.
  */
 export function CellEdit({ field, name, productId, variantId, value, className }: { field: "price" | "stock"; /** Names the row: "Kaos Polos". */ name: string; productId: number; variantId: number; value: number; className?: string }) {
   const csrf = useCsrfToken();
@@ -18,6 +18,7 @@ export function CellEdit({ field, name, productId, variantId, value, className }
   const [draft, setDraft] = useState<string | null>(null);
   const [message, setMessage] = useState("");
   const [busy, start] = useTransition();
+  const note = useRef<HTMLSpanElement>(null);
   const word = field === "price" ? "Harga" : "Stok";
   const shown = field === "price" ? rupiah(value) : angka(value);
   // The number's button exists again only after the render that takes the field away.
@@ -31,7 +32,8 @@ export function CellEdit({ field, name, productId, variantId, value, className }
     refocus.current = true;
     setDraft(null);
   };
-  const save = () => {
+  /** `left`: the seller is somewhere else already, so the focus stays there and a refusal comes into view. */
+  const save = (left = false) => {
     if (busy || draft === null) return;
     const form = new FormData();
     if (csrf) form.set("_csrf", csrf);
@@ -40,10 +42,15 @@ export function CellEdit({ field, name, productId, variantId, value, className }
     form.set(`${field}_${variantId}`, draft);
     start(async () => {
       const result = await saveCellAction(productId, form).catch(() => ({ error: "Belum tersimpan. Coba lagi." }) as Awaited<ReturnType<typeof saveCellAction>>);
-      if (result.error) return setMessage(result.error);
+      if (result.error) {
+        setMessage(result.error);
+        if (left) requestAnimationFrame(() => note.current?.scrollIntoView({ block: "center" }));
+        return;
+      }
       const now = result.moved?.[0]?.[field];
       setMessage(now === undefined ? "" : `Sudah berubah jadi ${field === "price" ? rupiah(now) : angka(now)}.`);
-      close();
+      if (left) setDraft(null);
+      else close();
     });
   };
   return (
@@ -65,7 +72,12 @@ export function CellEdit({ field, name, productId, variantId, value, className }
             onFocus={(e) => e.currentTarget.select()}
             value={draft}
             onChange={(e) => setDraft(e.target.value)}
-            onBlur={() => { if (!busy && draft === String(value)) setDraft(null); }}
+            data-saves-itself
+            onBlur={() => {
+              if (busy || refocus.current) return; // Escape: a browser may report the field it removes as left
+              if (draft === String(value)) setDraft(null);
+              else save(true);
+            }}
             onKeyDown={(e) => {
               if (e.key === "Enter") { e.preventDefault(); save(); }
               if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); setMessage(""); close(); }
@@ -82,7 +94,7 @@ export function CellEdit({ field, name, productId, variantId, value, className }
           {busy && <LoaderCircleIcon aria-hidden className="absolute top-1/2 left-2 size-3.5 -translate-y-1/2 text-muted-foreground motion-safe:animate-spin" />}
         </span>
       )}
-      <span role="status" className="max-w-40 text-right text-xs whitespace-normal text-destructive empty:hidden">{message}</span>
+      <span ref={note} role="status" className="max-w-40 text-right text-xs whitespace-normal text-destructive empty:hidden">{message}</span>
     </span>
   );
 }

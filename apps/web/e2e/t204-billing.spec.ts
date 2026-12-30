@@ -115,8 +115,8 @@ test("T-204: a transfer the seller reports is answered, reported again, recorded
   await expect(claim).toContainText("Pengirim Contoh");
   await expect(op.getByRole("button", { name: "Kirim pengingat" })).toHaveCount(0); // not while the seller says it was paid
   await evidence(op, info, "t204-invoice-claim");
-  await claim.getByLabel("Alasan tidak ditemukan (dibaca penjual)").fill("Tidak ada di mutasi tanggal itu");
-  await claim.getByRole("button", { name: "Tidak ditemukan" }).click();
+  await claim.getByLabel("Kenapa belum bisa dicatat (dibaca penjual)").fill("Tidak ada di mutasi tanggal itu");
+  await claim.getByRole("button", { name: "Belum bisa dicatat" }).click();
   await expect(op.getByRole("status").first()).toContainText("Jawaban disimpan");
 
   // A reminder by hand, once a day.
@@ -127,7 +127,7 @@ test("T-204: a transfer the seller reports is answered, reported again, recorded
 
   // The seller reads why, and sends it again without JavaScript.
   await page.goto("/seller/billing");
-  await expect(box).toContainText("Tidak ada di mutasi tanggal itu");
+  await expect(page.getByTestId("billing-pay")).toContainText("Transfermu belum bisa dicatat. Catatan tim: Tidak ada di mutasi tanggal itu");
   await evidence(page, info, "t204-seller-not-found");
   const plain = await browser.newContext({ baseURL: info.project.use.baseURL, javaScriptEnabled: false, storageState: await page.context().storageState() });
   const bare = await plain.newPage();
@@ -145,6 +145,11 @@ test("T-204: a transfer the seller reports is answered, reported again, recorded
   await ask.getByLabel("Nomor referensi transfer dari bank").fill(`mutasi ${f.slug}`);
   await ask.getByLabel("Alasan").fill("Ada di mutasi bank");
   await ask.getByRole("button", { name: "Ajukan pelunasan" }).click();
+  await expect(op.getByTestId("approval-step")).toContainText("Menunggu orang kedua"); // stored; leaving earlier can cut the request off
+  await op.goto(bill);
+  await expect(op.getByTestId("claim-asked")).toContainText("Menunggu orang kedua");
+  await expect(claim.getByRole("button", { name: "Belum bisa dicatat" })).toHaveCount(0);
+  await expect(op.getByTestId("admin-claims-earlier")).toContainText("Tidak ada di mutasi tanggal itu");
   const second = await as(browser, info, f.approver, "/admin");
   await approve(second, await requestIn(op));
   await op.goto(bill);
@@ -173,6 +178,6 @@ test("T-204: a transfer the seller reports is answered, reported again, recorded
   // The store's page tells the whole story, mails included.
   await op.goto(`/admin/stores/${f.storeId}`);
   const history = op.locator("section").filter({ has: op.getByRole("list", { name: "Riwayat langganan", exact: true }) }).last();
-  for (const text of ["Penjual mengabari sudah transfer", "Transfer tidak ditemukan", "Email: pengingat tagihan", "Transfer yang salah dicatat dikoreksi"]) await expect(history).toContainText(text);
+  for (const text of ["Penjual mengabari sudah transfer", "Transfer belum bisa dicatat", "Email: pengingat tagihan", "Transfer yang salah dicatat dikoreksi"]) await expect(history).toContainText(text);
   await evidence(op, info, "t204-history");
 });

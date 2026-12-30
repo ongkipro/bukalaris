@@ -5,11 +5,17 @@ import { sellerScope } from "@/lib/context";
 import { rupiah, tanggalIso, tanggalSaja } from "@/lib/format";
 import { gatewayEnabled, getInvoice, getStoreSettings, invoiceBreakdown, sellerFaktur, supportContact, transferAccount } from "@bukalaris/db";
 import { cn } from "cn";
+import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import type { ReactNode } from "react";
 import { PrintButton } from "../../../../orders/print/print-button";
 
-export const metadata = { title: "Tagihan langganan — Bukalaris" };
+/** Also the name of the saved PDF. */
+export async function generateMetadata({ params }: PageProps<"/seller/billing/invoices/[id]/cetak">): Promise<Metadata> {
+  const scope = await sellerScope();
+  const invoice = await getInvoice(scope.exec, scope.storeId, (await params).id);
+  return { title: invoice ? `Tagihan ${invoice.number} - ${scope.storeName}` : "Tagihan langganan" };
+}
 
 /**
  * The invoice of one subscription period on one A4 sheet, to print or save as PDF: the amounts stored on the invoice, never worked out again. It is not a

@@ -4,11 +4,13 @@ import type { Db } from "../client.ts";
 import { requirePlatformCap } from "../ops/capabilities.ts";
 import { withPersonalDataAccess } from "../ops/console-access.ts";
 import { consoleMutation } from "../ops/console.ts";
+import { enqueue } from "../ops/jobs/jobs.ts";
 import { notifyOwners } from "../ops/jobs/notify.ts";
 import { hit } from "../platform/rate-limit.ts";
 import { DomainError, requireCap, type OperatorScope, type SellerScope } from "../platform/scoped.ts";
 import { withStore } from "../platform/tenant.ts";
 import { auditLog, store } from "../schema.ts";
+import { refuseOpenTransfer } from "./console.ts";
 import { transferNotFoundMail } from "./dunning.ts";
 import { DAY_MS, jakartaDate } from "./period.ts";
 import { subscriptionInvoice, subscriptionTransferClaim } from "./schema-billing.ts";
@@ -19,6 +21,8 @@ import { lockSubscription, recordEvent } from "./state.ts";
 // waits for its second person; a period that ends closes the invoice all the same and leaves the claim in sight until the team answers it.
 
 export const CLAIM_MAX_AGE_DAYS = 90; // the same bound stands in subscription_claim_transfer()
+/** Tells the team by mail that a claim came in (`billing/jobs.ts`). The seller's connection cannot read staff, so it only leaves the job. */
+export const TRANSFER_CLAIM_NOTIFY = "billing.transfer_claim.notify";
 export const RL_TRANSFER_CLAIM = { limit: 10, windowSec: 3600 } as const;
 
 export type TransferClaim = { id: number; invoiceId: string; transferDate: string; senderName: string | null; status: "open" | "recorded" | "not_found" | "handled"; createdAt: Date; updatedAt: Date; endedAt: Date | null; endReason: string | null };
@@ -44,6 +48,10 @@ export async function claimSubscriptionTransfer(scope: SellerScope, raw: unknown
   await withStore(scope.exec, scope.storeId, async (tx) => {
     const [row] = (await tx.execute(sql`select public.subscription_claim_transfer(${i.invoiceId}::uuid, ${i.transferDate}::date, ${i.senderName}, ${scope.userId}) as result`)) as unknown as { result: "sent" | "changed" | "not_pending" }[];
     if (row!.result === "not_pending") throw new DomainError("not_found", "Tagihan ini sudah tidak menunggu pembayaran. Muat ulang halaman.");
+    if (row!.result === "sent") {
+      const [claim] = await tx.select({ id: t.id }).from(t).where(and(eq(t.storeId, scope.storeId), eq(t.invoiceId, i.invoiceId), eq(t.status, "open")));
+      await enqueue(tx, { kind: TRANSFER_CLAIM_NOTIFY, storeId: scope.storeId, key: `claim:${claim!.id}`, payload: { claimId: claim!.id } });
+    }
     await tx.insert(auditLog).values({ storeId: scope.storeId, actorUserId: scope.userId, actorCapability: "billing.pay", action: row!.result === "sent" ? "billing.transfer_claim.send" : "billing.transfer_claim.change", subjectKind: "invoice", subjectId: i.invoiceId, accessLevel: "write", outcome: "allowed" });
   });
 }
@@ -76,7 +84,8 @@ export async function openTransferClaims(op: OperatorScope): Promise<{ count: nu
 
 const endInput = z.strictObject({ invoiceId: z.uuid(), claimId: z.number().int().positive(), reason: z.string().trim().min(5, "Alasan minimal 5 karakter.").max(500, "Alasan terlalu panjang.") });
 /**
- * End an open claim by hand; the seller reads the reason. On an unpaid invoice that is `not_found`, and the seller may send again; on one that can no longer be paid
+ * End an open claim by hand; the seller reads the reason. On an unpaid invoice that is `not_found` (not on the statement, or
+ * not the amount of the invoice: the reason says which), and the seller may send again. Refused while the transfer is asked to be recorded. On one that can no longer be paid
  * (its period passed, or it was paid online) it is `handled`. A transfer that was found is recorded through mark-paid, which ends the claim itself.
  */
 export async function endTransferClaim(op: OperatorScope, raw: unknown): Promise<"not_found" | "handled"> {
@@ -89,6 +98,7 @@ export async function endTransferClaim(op: OperatorScope, raw: unknown): Promise
       await lockSubscription(stx, storeId);
       const [invoice] = await stx.select().from(subscriptionInvoice).where(eq(subscriptionInvoice.id, i.invoiceId)).for("update");
       const status = invoice!.status === "pending" ? ("not_found" as const) : ("handled" as const);
+      if (status === "not_found") await refuseOpenTransfer(stx, [i.invoiceId], "Transfer ini sudah diajukan sebagai lunas. Batalkan atau tolak pengajuannya dulu.");
       const [done] = await stx.update(t).set({ status, endedBy: op.userId, endedAt: new Date(), endReason: i.reason }).where(and(eq(t.id, i.claimId), eq(t.invoiceId, i.invoiceId), eq(t.status, "open"))).returning({ id: t.id });
       if (!done) throw new DomainError("not_found", "Kabar transfer ini sudah dijawab. Muat ulang halaman.");
       await recordEvent(stx, { storeId, kind: status === "not_found" ? "transfer_not_found" : "transfer_handled", actor: op.userId, invoiceId: i.invoiceId });

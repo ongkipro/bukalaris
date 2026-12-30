@@ -14,7 +14,7 @@ import { resolveTaxPolicy, TaxRefusal } from "../tax/compute.ts";
 import { PRICE_STEP_IDR } from "./breakdown.ts";
 import { failUnknownAttempt, type SubscriptionAttempt } from "./attempts.ts";
 import { billingControls } from "./cycle.ts";
-import { transferRecordedMail } from "./dunning.ts";
+import { invoiceVoidedMail, transferRecordedMail } from "./dunning.ts";
 import { CLAIM_OPEN, ensureSubscriptionInvoice, getInvoice, lapsedInvoice, newReference, nextInvoice, openInvoices, type Invoice, type NextInvoice } from "./invoices.ts";
 import { coveredThrough, jakartaDate, jakartaMidnight, periodBounds, periodIndexAt, vipRuns, type DerivedState } from "./period.ts";
 import { effectivePlan, planPrice, type Plan } from "./plan.ts";
@@ -23,7 +23,7 @@ import { billingControl, storeSubscription, subscriptionEvent, subscriptionInvoi
 import { PLAN_CODE, GRACE_DAYS_MAX, SUBSCRIPTION_TERMS, TRIAL_DAYS_MAX } from "./settings.ts";
 import { applyCoverage, lockSubscription, recordEvent } from "./state.ts";
 import { effectiveVatPolicies } from "./vat.ts";
-import { billingStateSql, coveredUntilSql, latestVip } from "./access.ts";
+import { billingStateSql, coveredUntilSql, endsFirstSql, latestVip, lockedAtSql } from "./access.ts";
 import { pageAt } from "../platform/page.ts";
 import { containing, searchText } from "../seller/commerce/search.ts";
 
@@ -45,7 +45,7 @@ export async function billingOverview(op: OperatorScope) {
 export const BILLING_STORES_PAGE_SIZE = 25;
 export const BILLING_STORE_SORTS = ["ends", "name", "id"] as const;
 export type BillingStoreSort = (typeof BILLING_STORE_SORTS)[number];
-/** One page of the subscriptions (tab Toko; `coveredUntil` null: VIP without an end), with the count of every state under the same search. `ends`: what runs out next first, what ran out already last. */
+/** One page of the subscriptions (tab Toko; `coveredUntil` null: VIP without an end), with the count of every state under the same search. `ends`: `endsFirstSql`. */
 export async function billingStores(op: OperatorScope, { q = "", state, sort = "ends", page = 1, size = BILLING_STORES_PAGE_SIZE }: { q?: string; state?: DerivedState["state"] | undefined; sort?: BillingStoreSort; page?: number; size?: number } = {}) {
   await requirePlatformCap(op, "billing.read");
   const text = searchText(q);
@@ -55,16 +55,16 @@ export async function billingStores(op: OperatorScope, { q = "", state, sort = "
   const counts = { all: groups.reduce((n, g) => n + g.n, 0), active: of("active"), trial: of("trial"), past_due: of("past_due"), suspended: of("suspended"), vip: of("vip") };
   const total = counts[state ?? "all"];
   const at = pageAt(total, page, size);
-  const by = sort === "name" ? [asc(sql`lower(${store.name})`)] : sort === "ends" ? [sql`${coveredUntilSql} < now()`, sql`${coveredUntilSql} asc nulls last`] : [];
+  const by = sort === "name" ? [asc(sql`lower(${store.name})`)] : sort === "ends" ? endsFirstSql : [];
   const rows = await op.exec
-    .select({ storeId: store.id, name: store.name, slug: store.slug, suspendedAt: store.suspendedAt, state: billingStateSql, coveredUntil: sql<Date | string | null>`${coveredUntilSql}` })
+    .select({ storeId: store.id, name: store.name, slug: store.slug, suspendedAt: store.suspendedAt, state: billingStateSql, coveredUntil: sql<Date | string | null>`${coveredUntilSql}`, lockedAt: sql<Date | string | null>`${lockedAtSql}` })
     .from(storeSubscription)
     .innerJoin(store, eq(store.id, storeSubscription.storeId))
     .where(and(found, state && sql`${billingStateSql} = ${state}`))
     .orderBy(...by, asc(store.id))
     .limit(size)
     .offset(at.offset);
-  return { stores: rows.map((r) => ({ ...r, coveredUntil: r.coveredUntil && new Date(r.coveredUntil) })), counts, total, page: at.page, pages: at.pages };
+  return { stores: rows.map((r) => ({ ...r, coveredUntil: r.coveredUntil && new Date(r.coveredUntil), lockedAt: r.lockedAt && new Date(r.lockedAt) })), counts, total, page: at.page, pages: at.pages };
 }
 
 export type InvoiceDetail = { invoice: Invoice; store: { name: string; slug: string }; attempts: SubscriptionAttempt[]; /** `actorName`: the staff member by name; null for the seller and the jobs. */ events: (typeof subscriptionEvent.$inferSelect & { actorName: string | null })[] };
@@ -231,10 +231,10 @@ async function refuseLiveAttempt(stx: Executor, invoiceIds: string[]) {
 }
 
 /** T-197: a comp gives one month, the unpaid invoice it replaces may be a year that is already transferred: refuses while that transfer waits for its second person or its run. */
-async function refuseOpenTransfer(stx: Executor, invoiceIds: string[]) {
+export async function refuseOpenTransfer(stx: Executor, invoiceIds: string[], message = "Transfer untuk tagihan ini sedang dicatat dan menunggu persetujuan. Tunggu sampai selesai.") {
   if (invoiceIds.length === 0) return;
   const [open] = await stx.select({ id: approvalRequest.id }).from(approvalRequest).where(and(eq(approvalRequest.actionKey, "billing.mark_paid"), inArray(approvalRequest.targetId, invoiceIds), inArray(approvalRequest.status, ["pending", "approved"]), sql`${approvalRequest.expiresAt} > now()`)).limit(1);
-  if (open) throw new DomainError("approval_open", "Transfer untuk tagihan ini sedang dicatat dan menunggu persetujuan. Tunggu sampai selesai.");
+  if (open) throw new DomainError("approval_open", message);
 }
 
 /** T-204: the team answers a seller who says the money was sent before that invoice is taken away. */
@@ -361,7 +361,7 @@ export async function markInvoicePaidByTransfer(op: OperatorScope, raw: unknown)
       await applyCoverage(stx, { storeId: i.storeId, invoice, source: "bookkeeping", ref: i.evidence, actor: op.userId, now });
       await stx.update(subscriptionTransferClaim).set({ status: "recorded", endedBy: op.userId, endedAt: now }).where(and(eq(subscriptionTransferClaim.invoiceId, invoice.id), eq(subscriptionTransferClaim.status, "open")));
       const [paid] = await stx.select({ name: store.name, until: storeSubscription.currentPeriodEnd }).from(store).innerJoin(storeSubscription, eq(storeSubscription.storeId, store.id)).where(eq(store.id, i.storeId));
-      const mail = transferRecordedMail({ storeName: paid!.name, invoice, activeUntil: paid!.until! });
+      const mail = transferRecordedMail({ storeName: paid!.name, invoice, transferDate: i.transferDate, activeUntil: paid!.until! });
       await notifyOwners(stx, i.storeId, mail.subject, mail.text); // an answer to the seller's own payment, not a reminder: the dunning switch does not stop it
       return (await getInvoice(stx, i.storeId, invoice.id))!;
     });
@@ -370,7 +370,7 @@ export async function markInvoicePaidByTransfer(op: OperatorScope, raw: unknown)
 
 /**
  * Void a PENDING invoice (a wrong amount can then be re-issued for the same period, DATA-10). Refused while its payment instruction is still live
- * (an accepted, unexpired attempt): taking money for a void invoice is the failure this prevents.
+ * (an accepted, unexpired attempt): taking money for a void invoice is the failure this prevents. The owners get a mail with the reason, which also stands on the invoice.
  */
 export async function voidInvoiceAsOperator(op: OperatorScope, raw: unknown) {
   const i = z.strictObject({ invoiceId: z.uuid(), storeId: z.number().int().positive(), reason: note }).parse(raw);
@@ -379,6 +379,7 @@ export async function voidInvoiceAsOperator(op: OperatorScope, raw: unknown) {
     withStore(tx, i.storeId, async (stx) => {
       await lockSubscription(stx, i.storeId);
       await refuseLiveAttempt(stx, [i.invoiceId]);
+      await refuseOpenTransfer(stx, [i.invoiceId]);
       await refuseOpenClaim(stx, [i.invoiceId]);
       const [row] = await stx
         .update(subscriptionInvoice)
@@ -387,6 +388,9 @@ export async function voidInvoiceAsOperator(op: OperatorScope, raw: unknown) {
         .returning();
       if (!row) throw new DomainError("not_found", "Tagihan yang menunggu pembayaran tidak ditemukan.");
       await recordEvent(stx, { storeId: i.storeId, kind: "invoice_voided", actor: op.userId, invoiceId: row.id, fromStatus: "pending", toStatus: "void", detail: { reason: i.reason } });
+      const [shop] = await stx.select({ name: store.name }).from(store).where(eq(store.id, i.storeId));
+      const mail = invoiceVoidedMail({ storeName: shop!.name, invoice: row, reason: i.reason });
+      await notifyOwners(stx, i.storeId, mail.subject, mail.text);
       return row;
     }),
   );

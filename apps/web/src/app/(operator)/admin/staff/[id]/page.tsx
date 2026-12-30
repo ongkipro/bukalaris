@@ -99,24 +99,6 @@ export default async function StaffDetailPage({ params, searchParams }: PageProp
               ))}
             </ConsoleSection>
           )}
-          <ConsoleSection id="izin" title={`Izin (${d.grants.length})`} empty={d.grants.length === 0 && "Belum punya izin."}>
-            <form action={revokeAction.bind(null, d.userId)} className="grid gap-5 text-sm" aria-label="Izin staf">
-              <CsrfField />
-              {byArea(d.grants).map(({ area, items }) => (
-                <fieldset key={area} className="grid gap-1">
-                  <legend className="text-xs font-medium text-muted-foreground">{area}</legend>
-                  <ul className="divide-y">{items.map((gr) => <GrantRow key={gr.capability} {...gr} tick={change} />)}</ul>
-                </fieldset>
-              ))}
-              {change && (
-                <div className="flex flex-wrap items-end gap-3">
-                  <div className="grid min-w-0 flex-1 basis-56 gap-1.5"><Label htmlFor="cabut-alasan">Alasan mencabut</Label><Input id="cabut-alasan" name="reason" required minLength={5} maxLength={500} /></div>
-                  <ConfirmSubmit variant="outline" title="Cabut izin yang dicentang?" message="Semua sesi staf ini berakhir." confirmLabel="Cabut">Cabut<TickedCount name="capabilities" /></ConfirmSubmit>
-                </div>
-              )}
-            </form>
-          </ConsoleSection>
-
           {change && (
             <ConsoleSection id="status" title="Akun staf">
               <div className="divide-y">
@@ -149,6 +131,24 @@ export default async function StaffDetailPage({ params, searchParams }: PageProp
               </div>
             </ConsoleSection>
           )}
+
+          <ConsoleSection id="izin" title={`Izin (${d.grants.length})`} empty={d.grants.length === 0 && "Belum punya izin."}>
+            <form action={revokeAction.bind(null, d.userId)} className="grid gap-5 text-sm" aria-label="Izin staf">
+              <CsrfField />
+              {byArea(d.grants).map(({ area, items }) => (
+                <fieldset key={area} className="grid gap-1">
+                  <legend className="text-xs font-medium text-muted-foreground">{area}</legend>
+                  <ul className="divide-y">{items.map((gr) => <GrantRow key={gr.capability} {...gr} tick={change} />)}</ul>
+                </fieldset>
+              ))}
+              {change && (
+                <div className="sticky bottom-0 flex flex-wrap items-end gap-3 border-t bg-card py-3">
+                  <div className="grid min-w-0 flex-1 basis-56 gap-1.5"><Label htmlFor="cabut-alasan">Alasan mencabut</Label><Input id="cabut-alasan" name="reason" required minLength={5} maxLength={500} /></div>
+                  <ConfirmSubmit variant="outline" title="Cabut izin yang dicentang?" message="Semua sesi staf ini berakhir.">Cabut<TickedCount name="capabilities" /></ConfirmSubmit>
+                </div>
+              )}
+            </form>
+          </ConsoleSection>
         </div>
 
         <ConsoleSection id="riwayat" title="Riwayat izin" empty={d.events.length === 0 && "Belum ada."}>

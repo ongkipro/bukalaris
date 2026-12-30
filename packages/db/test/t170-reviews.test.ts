@@ -2,7 +2,7 @@ import { eq, sql } from "drizzle-orm";
 import { describe, expect, it } from "vitest";
 import type { SellerScope, StorefrontScope } from "../src/platform/scoped.ts";
 import { withStore } from "../src/platform/tenant.ts";
-import { auditLog, order, productReview, store } from "../src/schema.ts";
+import { auditLog, order, product, productReview, store } from "../src/schema.ts";
 import { addVariant, createProduct } from "../src/seller/commerce/catalog.ts";
 import { placeOrder } from "../src/seller/commerce/checkout.ts";
 import { applyProviderTransition, transitionOrder } from "../src/seller/commerce/orders.ts";
@@ -21,6 +21,7 @@ import {
   shortBuyerName,
   submitReview,
 } from "../src/storefront/reviews.ts";
+import { latestReviews } from "../src/storefront/home.ts";
 import { setCartLine } from "../src/storefront/storefront.ts";
 import { deliver } from "./deliver.ts";
 import { admin, buyer, db, makeStore, platform, withoutCounter } from "./helpers.ts";
@@ -401,5 +402,23 @@ describe("T-170 two stores", () => {
     const denied = { cause: { code: "42501" } };
     for (const set of [{ orderId: 1 }, { productId: 1 }, { variantId: 1 }, { createdAt: new Date() }]) await expect(withStore(db, s.storeId, (tx) => tx.update(productReview).set(set)), Object.keys(set)[0]).rejects.toMatchObject(denied);
     await expect(withStore(db, s.storeId, (tx) => tx.delete(productReview))).rejects.toMatchObject(denied);
+  });
+});
+
+describe("D-116 the reviews on a home page", () => {
+  it("are the newest shown ones with words of products on sale, a low rating included, of this store only", async () => {
+    const [s, other] = [await makeStore("toko-a"), await makeStore("toko-b")];
+    await setReviewsAutoShow(s.owner, true);
+    await setReviewsAutoShow(other.owner, true);
+    const topi = await createProduct(s.owner, { title: "Topi", status: "active", variant: { title: "M", price: 50_000, stock: 5, weightGrams: 200 } });
+    const topiVariant = (await platform.query.variant.findFirst({ where: (v, { eq }) => eq(v.productId, topi) }))!.id;
+    for (const [rating, body, variantId] of [[5, "Bahannya adem.", s.variantId], [2, "Ukurannya kekecilan.", topiVariant], [4, "", s.variantId]] as const) await submitReview(db, await completed(s, [variantId]), { variantId, rating, body });
+    await submitReview(db, await completed(other), good(other));
+    expect((await latestReviews(s.sf)).map((r) => [r.rating, r.body, r.buyerName, r.productTitle])).toEqual([[2, "Ukurannya kekecilan.", "Budi S.", "Topi"], [5, "Bahannya adem.", "Budi S.", "Kaos toko-a"]]);
+    expect(await latestReviews(s.sf, 1)).toHaveLength(1);
+    await platform.update(product).set({ status: "draft" }).where(eq(product.id, topi));
+    expect((await latestReviews(s.sf)).map((r) => r.productTitle)).toEqual(["Kaos toko-a"]);
+    await platform.update(productReview).set({ status: "hidden" }).where(eq(productReview.storeId, s.storeId));
+    expect(await latestReviews(s.sf)).toEqual([]);
   });
 });

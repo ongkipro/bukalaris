@@ -165,6 +165,33 @@ export const FOUR_EYES_MATRIX = [
 ] as const satisfies readonly { actionKey: string; capability: PlatformCapability; phase: (typeof FOUR_EYES_PHASES)[number]; active: boolean }[];
 export type FourEyesAction = (typeof FOUR_EYES_MATRIX)[number]["actionKey"];
 
+/** The four-eyes actions of `FOUR_EYES_MATRIX` that are active in Phase 1. */
+export const APPROVAL_ACTION_LABEL: Record<string, string> = {
+  "payout.approve_transfer": "Persetujuan transfer pencairan penjual",
+  "payout.reject_processing": "Penolakan pencairan sedang diproses",
+  "refund.approve_transfer": "Persetujuan transfer refund pembeli",
+  "refund.fail": "Pernyataan refund gagal",
+  "affiliate_payout.approve_transfer": "Persetujuan transfer komisi afiliator",
+  "cod.reconcile_release": "Pelepasan batch rekonsiliasi COD",
+  "cod.manual_complete": "Penyelesaian manual pesanan pengiriman",
+  "ledger.adjust": "Penyesuaian manual buku besar",
+  "shipping.margin": "Perubahan margin atau diskon ongkir",
+  "affiliate.rate_bounds": "Perubahan batas komisi afiliasi",
+  "billing.comp": "Pemberian masa gratis",
+  "billing.correct_transfer": "Koreksi transfer langganan yang salah dicatat",
+  "billing.mark_paid": "Pelunasan lewat transfer yang menambah masa aktif",
+  "billing.plan_price": "Perubahan harga paket langganan",
+  "billing.transfer_account": "Perubahan rekening tujuan langganan",
+  "billing.vip": "Pemberian VIP (toko gratis)",
+  "providers.rotate": "Penggantian kunci penyedia",
+  "providers.production_on": "Pembukaan panggilan produksi penyedia",
+  "grant.sensitive": "Pemberian izin sensitif staf",
+  "breakglass.approve": "Pemberian akses darurat (break-glass)",
+  "mfa.reset": "Reset verifikasi dua langkah pemilik toko atau afiliator",
+  "staff.mfa_reset": "Reset verifikasi dua langkah staf",
+  "account.close": "Penutupan akun",
+};
+
 /** Every ◆ capability plus `accounts.reveal` and `audit.export`: granted only through an approved `grant.sensitive` request (IAM-15). */
 export const SENSITIVE_CAPABILITIES: readonly PlatformCapability[] = [
   ...new Set<PlatformCapability>([...FOUR_EYES_MATRIX.map((r) => r.capability), "accounts.reveal", "audit.export"]),

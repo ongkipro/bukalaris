@@ -15,8 +15,8 @@ import { Label } from "@/components/ui/label";
 import { consoleGate } from "@/lib/console-gate";
 import { auditLabel, CASE_STATUS_LABEL, CASE_STATUS_TONE, reasonText } from "@/lib/console-labels";
 import { allowed } from "@/lib/context";
-import { billingStateTone, daysUntil, storeBillingLabel } from "@/lib/billing";
-import { angka, rupiah, tanggal, tanggalSaja } from "@/lib/format";
+import { billingStateTone, daysUntil, lockedLabel, storeBillingLabel } from "@/lib/billing";
+import { angka, rupiah, tanggal, tanggalIso, tanggalSaja } from "@/lib/format";
 import { savedText } from "@/lib/governance";
 import { roleLabel, storeStatusLabel, storeStatusTone, themeName, type StoreStatus } from "@/lib/status";
 import { storefrontUrl } from "@/lib/storefront";
@@ -99,6 +99,7 @@ export default async function StoreDetailPage({ params, searchParams }: PageProp
         badge={
           <span className="inline-flex flex-wrap items-center gap-1.5">
             <StatusBadge label={storeStatusLabel[s.status]} tone={storeStatusTone[s.status]} />
+            {s.pausedUntil && <StatusBadge label={`Tutup sampai ${tanggalIso(s.pausedUntil)}`} tone="warning" />}
             {billing && <StatusBadge label={storeBillingLabel[billing.state]} tone={billingStateTone[billing.state]} />}
           </span>
         }
@@ -125,7 +126,7 @@ export default async function StoreDetailPage({ params, searchParams }: PageProp
           { label: "Pesanan 30 hari", value: angka(sold.orders), note: "tanpa batal dan pesanan uji", testId: "store-orders-30" },
           { label: "Nilai pesanan", value: rupiah(sold.valueIdr), note: `${month}, termasuk yang batal, uang penjual` },
           { label: "Batal dan retur", value: `${angka(sold.cancelled)} · ${angka(sold.returned)}`, note: month },
-          ...(billing ? [{ label: "Sisa masa coba", value: billing.state === "trial" && billing.coveredUntil ? `${angka(daysUntil(billing.coveredUntil))} hari` : "–", note: billing.state === "trial" && billing.coveredUntil ? `sampai ${tanggalSaja(billing.coveredUntil)}` : billing.coveredUntil ? `${storeBillingLabel[billing.state]}, ${billing.coveredUntil > new Date() ? "sampai" : "berakhir"} ${tanggalSaja(billing.coveredUntil)}` : `${storeBillingLabel[billing.state]}, tanpa batas` }] : []),
+          ...(billing ? [{ label: "Sisa masa coba", value: billing.state === "trial" && billing.coveredUntil ? `${angka(daysUntil(billing.coveredUntil))} hari` : "–", note: billing.state === "trial" && billing.coveredUntil ? `sampai ${tanggalSaja(billing.coveredUntil)}` : billing.graceEndsAt ? `${storeBillingLabel[billing.state]}, ${lockedLabel(billing.state).toLowerCase()} ${tanggalSaja(billing.graceEndsAt)}` : billing.coveredUntil ? `${storeBillingLabel[billing.state]}, ${billing.coveredUntil > new Date() ? "sampai" : "berakhir"} ${tanggalSaja(billing.coveredUntil)}` : `${storeBillingLabel[billing.state]}, tanpa batas` }] : []),
         ]}
       />
 
@@ -195,7 +196,7 @@ export default async function StoreDetailPage({ params, searchParams }: PageProp
 
           <TeamNotes storeId={s.id} notes={panel.notes} canWrite={g.caps.includes("tenants.manage")} />
 
-          <ConsoleSection id="kasus" title="Kasus untuk toko ini" action={canCase && <OpenCasePanel label="Buka kasus untuk toko ini" subjectKind="store" subjectId={String(s.id)} back={`/admin/stores/${s.id}`} kind="risk" />}>
+          <ConsoleSection id="kasus" title="Kasus untuk toko ini" action={canCase && <OpenCasePanel label="Buka kasus untuk toko ini" subjectKind="store" subjectId={String(s.id)} back={`/admin/stores/${s.id}`} />}>
             {cases && cases.length > 0 ? (
               <ul className="divide-y text-sm">
                 {cases.map((c) => (

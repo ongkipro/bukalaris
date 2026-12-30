@@ -63,6 +63,7 @@ export async function billingAccess(scope: { exec: Executor; storeId: number }, 
 export const vipNowSql = sql`exists (select 1 from store_vip v where v.store_id = ${storeSubscription.storeId} and v.ended_at is null and (v.ends_at is null or v.ends_at > now()))`;
 const resumed = sql`(select v.resume_until from store_vip v where v.store_id = ${storeSubscription.storeId} and v.ended_at is null and v.ends_at <= now())`;
 const covered = sql`greatest(${storeSubscription.trialEndsAt}, ${storeSubscription.currentPeriodEnd}, ${resumed})`;
+const graceEnd = sql`${covered} + interval '1 day' * (select p.grace_days from ${subscriptionPlan} p where p.plan_code = ${PLAN_CODE} and p.effective_from <= ${covered} order by p.effective_from desc limit 1)`;
 /**
  * `deriveBillingState` as SQL over `store_subscription`, so the store list of the Owner console can filter and count by the state the seller
  * lives under now instead of the stored status, which lags the cron. `test/w2-owner-console.test.ts` compares it with `billingAccess`.
@@ -71,7 +72,11 @@ export const billingStateSql = sql<DerivedState["state"]>`case
   when ${vipNowSql} then 'vip'
   when greatest(${storeSubscription.currentPeriodEnd}, ${resumed}) > now() then 'active'
   when ${storeSubscription.trialEndsAt} > now() then 'trial'
-  when ${covered} + interval '1 day' * (select p.grace_days from ${subscriptionPlan} p where p.plan_code = ${PLAN_CODE} and p.effective_from <= ${covered} order by p.effective_from desc limit 1) > now() then 'past_due'
+  when ${graceEnd} > now() then 'past_due'
   else 'suspended' end`;
 /** When the store stops being covered; null for a VIP without an end. */
 export const coveredUntilSql = sql`case when ${vipNowSql} then (select v.ends_at from store_vip v where v.store_id = ${storeSubscription.storeId} and v.ended_at is null) else ${covered} end`;
+/** When a store that is past due becomes read-only, or since when it is; null in every other state. Not the stored `grace_ends_at`, which waits for the hourly job. */
+export const lockedAtSql = sql`case when ${vipNowSql} or ${covered} > now() then null else ${graceEnd} end`;
+/** What needs a call first: past due by the time it locks, then what is covered by its end, then what is locked already. */
+export const endsFirstSql = [sql`case when ${lockedAtSql} > now() then 0 when ${lockedAtSql} is null then 1 else 2 end`, sql`coalesce(${lockedAtSql}, ${coveredUntilSql}) asc nulls last`];

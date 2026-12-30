@@ -1,4 +1,6 @@
+import { and, eq, or } from "drizzle-orm";
 import { z } from "zod";
+import { auditLog } from "../schema.ts";
 import { scrubText } from "./ops.ts";
 
 // Per-action redaction allowlists of the Owner console viewers (T-62, D-21 "allowlist-based audit redaction", SEC-5).
@@ -107,6 +109,10 @@ export interface AuditEntry {
   /** Scrubbed free-text reason; null unless the action family allows it. */
   reason: string | null;
 }
+/** Opaque identifiers shown verbatim: a UUID, or a lowercase hex fingerprint of 16 to 64 characters. The scrubber would read digit runs inside them as numbers. */
+export const isOpaqueId = (v: string) => /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(v) || /^[0-9a-f]{16,64}$/.test(v);
+/** Every audit row about one store. Older console rows name the store only as their subject. */
+export const auditOfStore = (storeId: number) => or(eq(auditLog.storeId, storeId), and(eq(auditLog.subjectKind, "store"), eq(auditLog.subjectId, String(storeId))))!;
 export function auditView(row: AuditRowView): AuditEntry {
   const family = auditFamily(row.action);
   const rule = AUDIT_VIEW[family];
@@ -118,7 +124,7 @@ export function auditView(row: AuditRowView): AuditEntry {
   }
   return {
     id: row.id, createdAt: row.createdAt, actorUserId: row.actorUserId, action: family, storeId: row.storeId, actorCapability: row.actorCapability,
-    subjectKind: row.subjectKind, subjectId: row.subjectId ? scrubText(row.subjectId, 80) : null, caseId: row.caseId ? scrubText(row.caseId, 64) : null,
+    subjectKind: row.subjectKind, subjectId: row.subjectId ? (isOpaqueId(row.subjectId) ? row.subjectId : scrubText(row.subjectId, 80)) : null, caseId: row.caseId ? scrubText(row.caseId, 64) : null,
     outcome: row.outcome, accessLevel: row.accessLevel, fields, reason: rule?.reason && row.reason ? scrubText(row.reason, 500) : null,
   };
 }

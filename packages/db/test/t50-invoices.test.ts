@@ -167,6 +167,22 @@ describe("invoice creation rules: not due, covered, lapsed, the clamped anchor",
     expect(rows.map((r) => [r.periodIndex, r.status])).toEqual([[0, "void"], [1, "pending"]]);
   });
 
+  it("an invoice is due on the first day of its period, or on the day it is made when that day has passed (T-218)", async () => {
+    const [early, late] = [await billingStore("toko-a"), await billingStore("toko-b")];
+    await setSubscription(late.storeId, { trialEndsAt: new Date(Date.now() - 5 * 86_400_000) });
+    const now = new Date();
+    const made = async (storeId: number) => {
+      const r = await ensureSubscriptionInvoice(platform, { storeId, source: "cron", actor: "system:billing", now });
+      if (r.kind !== "invoice") throw new Error(r.kind);
+      return r.invoice;
+    };
+    const first = await made(early.storeId);
+    expect(first.dueAt).toEqual(jakartaMidnight(first.periodStart));
+    const second = await made(late.storeId);
+    expect(second.periodStart).toBe((await subscriptionOf(late.storeId)).billingAnchorDate); // the start day does not move (D-20)
+    expect(second.dueAt).toEqual(now);
+  });
+
   it("a store whose anchor is the 31st: the invoices of periods 0..4 carry the clamped month ends and the stored dates are what the database formula demands", async () => {
     const s = await billingStore("toko-a");
     await setSubscription(s.storeId, { trialEndsAt: new Date("2026-10-31T03:00:00Z") }); // anchor 31 Oct 2026 (Jakarta)
