@@ -12,6 +12,11 @@ export const jakartaDate = (at: Date): string => new Date(at.getTime() + JAKARTA
 /** The instant a Jakarta calendar date starts (00:00 WIB). */
 export const jakartaMidnight = (date: string): Date => new Date(Date.parse(`${date}T00:00:00Z`) - JAKARTA_OFFSET_MS);
 
+/** A calendar month `YYYY-MM` as an address carries it; anything that is no month is null. */
+export const monthOf = (v: unknown): string | null => (typeof v === "string" && /^20\d{2}-(0[1-9]|1[0-2])$/.test(v) ? v : null);
+/** The last day of a period from its stored end, which is the first day after it. */
+export const lastDay = (end: string): string => new Date(Date.parse(`${end}T00:00:00Z`) - DAY_MS).toISOString().slice(0, 10);
+
 const parts = (date: string): [number, number, number] => {
   const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(date);
   if (!m) throw new RangeError(`invalid date ${date}`);

@@ -47,10 +47,7 @@ export default async function InvoiceExportPage({ searchParams }: PageProps<"/se
               <Input id="to" name="to" type="date" required defaultValue={ymd(to, d.to)} min={INVOICE_EXPORT_EARLIEST} max={d.to} />
             </div>
           </div>
-          <p className="text-xs text-muted-foreground" id="export-help">
-            Di CSV, tanggal akhir periode tidak termasuk.
-          </p>
-          <Button type="submit" className="justify-self-start" aria-describedby="export-help">
+          <Button type="submit" className="justify-self-start">
             <DownloadIcon data-icon="inline-start" aria-hidden />Unduh CSV
           </Button>
         </form>

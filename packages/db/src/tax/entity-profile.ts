@@ -1,13 +1,14 @@
-import { desc } from "drizzle-orm";
+import { desc, sql } from "drizzle-orm";
 import { z } from "zod";
 import { requirePlatformCap } from "../ops/capabilities.ts";
 import { consoleMutation } from "../ops/console.ts";
+import type { Executor } from "../client.ts";
 import { DomainError, type OperatorScope } from "../platform/scoped.ts";
 import { taxEntityProfile } from "./schema-tax.ts";
 import { sealTaxValue, taxWriteError, unsealTaxValue } from "./seal.ts";
 
-// T-202: the operator company as the seller side of the faktur pajak. Kept as versions with status `draft`: nothing in the product depends on a confirmed one, the team reads it
-// while typing in Coretax. An empty field is unknown and shown as such, never filled in by us.
+// T-202: the operator company as the seller side of the faktur pajak. Kept as versions with status `draft`: the team reads the newest while typing in Coretax, and its name and
+// address stand on the printed invoice (`invoiceIssuer`). An empty field is unknown and shown as such, never filled in by us.
 
 export type CompanyTaxProfile = { legalName: string | null; /** False: none given. The last four digits; null when the key that sealed it is gone. */ npwp: false | { last4: string | null }; pkpSince: string | null; registeredAddress: string | null };
 const binding = (version: number) => ({ subjectKind: "platform" as const, subjectId: 1, version, idKind: "npwp", field: "identifier" as const });
@@ -19,6 +20,12 @@ export async function companyTaxProfile(op: OperatorScope): Promise<CompanyTaxPr
   await requirePlatformCap(op, "billing.read");
   const [row] = await op.exec.select().from(taxEntityProfile).orderBy(desc(taxEntityProfile.version)).limit(1);
   return { legalName: row?.legalName ?? null, npwp: row?.npwpSealed ? { last4: last4(row) } : false, pkpSince: row?.pkpSince ?? null, registeredAddress: row?.registeredAddress ?? null };
+}
+
+/** The name and address of the company for the seller's printed invoice; null where none was given. The app role reads nothing else of the profile. */
+export async function invoiceIssuer(exec: Executor): Promise<{ legalName: string | null; registeredAddress: string | null }> {
+  const [row] = (await exec.execute(sql`select legal_name, registered_address from public.invoice_issuer()`)) as unknown as { legal_name: string | null; registered_address: string | null }[];
+  return { legalName: row?.legal_name || null, registeredAddress: row?.registered_address || null };
 }
 
 const optional = (max: number) => z.string().trim().max(max).transform((s) => s || null);

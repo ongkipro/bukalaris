@@ -491,6 +491,13 @@
       "when": 1798569984763,
       "tag": "0069_t218_store_themes",
       "breakpoints": true
+    },
+    {
+      "idx": 70,
+      "version": "7",
+      "when": 1798630349830,
+      "tag": "0071_t222_invoice_issuer",
+      "breakpoints": true
     }
   ]
 }
