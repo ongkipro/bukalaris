@@ -14,7 +14,8 @@ const codesOn = async (page: import("@playwright/test").Page) => (await page.get
 test("a seller enrols with a QR code, regenerates backup codes and switches MFA off with password plus a second factor", async ({ page, browser, baseURL }, info) => {
   await login(page, SELLER);
   await page.goto("/account/security");
-  await expect(page.getByText("Belum aktif")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Mulai aktivasi" })).toBeVisible();
+  await expect(page.getByText("Verifikasi dua langkah aktif", { exact: true })).toHaveCount(0);
 
   // Enrolment shows the otpauth URI as a QR code next to the manual key.
   await page.getByLabel("Kata sandi", { exact: true }).fill(DEV_PASSWORD);
@@ -104,7 +105,8 @@ test("a seller enrols with a QR code, regenerates backup codes and switches MFA 
   await off.getByRole("button", { name: "Nonaktifkan" }).click();
   await page.waitForURL((u) => u.searchParams.get("mfa") === "off");
   await expect(page.getByRole("status").filter({ hasText: "dinonaktifkan" })).toBeVisible();
-  await expect(page.getByText("Belum aktif")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Mulai aktivasi" })).toBeVisible();
+  await expect(page.getByText("Verifikasi dua langkah aktif", { exact: true })).toHaveCount(0);
   await evidence(page, info, "t17-04-disabled");
 
   // Still signed in (Better Auth swaps the session), audited, and the account e-mail is told.
@@ -144,7 +146,9 @@ test("T-128: a seller step-up never completes a pending enrolment", async ({ pag
   await form.getByLabel("Kunci API").fill("T128-never-stored-0123456789abcdef");
   await form.getByLabel(/Kode verifikasi/).fill(totp(secret));
   await form.getByRole("button", { name: "Simpan dan cek" }).click();
-  await expect(page.locator("p[role=alert]"), "the step-up names the inactive second factor").toContainText("verifikasi dua langkah belum aktif");
+  // The answer renders the page anew: without a second factor the form is gone and the page asks for one.
+  await expect(page.getByTestId("mfa-needed"), "the step-up is refused and names the inactive second factor").toContainText("setelah verifikasi dua langkah aktif");
+  await expect(page.getByText("Kunci API belum dihubungkan."), "no key is stored").toBeVisible();
   const [row] = await sql<{ on: boolean }[]>`select two_factor_enabled as on from "user" where email = ${email}`;
   expect(row!.on, "the enrolment is still pending").toBe(false);
 });

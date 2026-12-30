@@ -3401,3 +3401,28 @@ the one failure was the sign-in limit above. Screens were read at 320 px and des
 - Lint, type checks and production build pass. The demo pages were read at 320, 390 and 1280 px: no FAQ, nothing wider than the screen.
 - 2026-12-30: the button under the subheadline is gone from the page, the editor and the demo. Again 26 of 26 and 4 of 4 in the database files, and 14 of 14 at 320 px and at desktop (landing, offers, availability, affiliate links).
 - 2026-12-30, tidier layout and full-width pictures: agy reviewed the page on its own copy and three reviewers checked the draft; what they reproduced is repaired (text against the opening picture, a caption against the next band, "Pesan" leaving no room above the heading, an order error shown far above the form, a flash note said twice after its end, focus on the video, enlarged text and long words scrolling sideways). 20 of 20 at 320 px and at desktop (landing, offers, availability, affiliate links, storefront offers). Read at 320, 390 and 1280 px, and at 320 px with text at 150% and 200%.
+
+## 2026-12-30 — T-218 to T-221: three themes, testimonials with photos, shipping quotes, and an audit with its repairs (branch `task/after-95`, not merged, not deployed)
+
+**Changed.** Scope and limits are under each task in `docs/TASKS.md`; decision D-116; migration `0069`.
+- T-218: Etalase, Minimalis and Galeri, chosen under "Tema" in the side menu, each with its own settings beside a live preview.
+- T-219: photos per testimonial.
+- T-220: fewer calls to the courier service per quote, no raw provider text for the buyer, and one odd courier no longer hides the others.
+- T-221: five audit lanes (orders, shop settings and roles, subscription invoices, Owner console, code map and documents) and their repairs. Their commits carry the number T-218.
+- Found on the production build: the theme preview asked for a new drawing after every answer, without end. Repaired.
+- agy reviewed the three themes on its own copy; its diff was read before the merge. Three columns on a tablet, headings in order of size, 44 px targets on a phone, quieter Minimalis and Galeri.
+
+**Independent review** (static, a separate agent), three findings:
+- Links to the console in two staff mails used the seller host, which answers 404 in production. Repaired.
+- An invoice with an open request to record it as paid could be cancelled. Repaired; a race in the same instant remains and is named under T-221.
+- Both repairs were broken on purpose: three named tests failed; restored, 47 of 47.
+
+**Checks.**
+- Database, whole suite: 3131 of 3134. One real failure: the word "mengantar" in the order status reads as the provider's name; the sentence was changed. The other two were in `t218-console.test.ts`, whose source was being broken on purpose while the suite ran. The three files then passed, 52 of 52. The whole suite was not repeated.
+- `0069` ran on a populated copy.
+- Browser, whole suite on the final build: desktop 302 passed, 4 failed, 4 skipped; 320 px 298 passed, 4 failed, 8 skipped; host mode, gateway and 480 px 106 of 106. The same four tests failed at both widths, and all four expected the earlier screens: the place of an error message in the Meta panel, the badge "Belum aktif", the link of the webhook answer, and the key form that gives way to the request to switch on two-step verification. The tests were updated, not the application; the three files then passed, 8 of 8 at each width.
+- WebKit and Chromium opened the four demo stores, before the agy changes.
+- Lint, type checks, production build, system map, code map, contrast, operations and migration checks pass.
+- Screens of the themes at 320, 390, 820 and 1366 px: nothing wider than the screen, by agy's measurement; the before and after sheets were read. Not looked at: theme settings other than the default, a sold-out product, an empty collection, a paused store, and pages without JavaScript.
+- `pnpm verify:docker` was not run locally; the `image` job of CI covers the image.
+- Shipping quotes were tested against fake answers, not against the live courier service.

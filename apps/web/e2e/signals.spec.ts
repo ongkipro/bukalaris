@@ -90,7 +90,8 @@ async function configure(page: Page, info: { project: { name: string } }) {
   await page.getByRole("link", { name: "Atur Meta" }).click();
   await meta.getByLabel("Pixel ID").fill("abc");
   await meta.getByRole("button", { name: "Simpan Meta" }).click();
-  await expect(page.getByRole("main").getByRole("alert")).toContainText("5–20 digit");
+  await expect(meta.getByRole("alert")).toContainText("5–20 digit"); // in the panel, with what was typed still there
+  await expect(meta.getByLabel("Pixel ID")).toHaveValue("abc");
   await page.context().clearCookies();
 }
 
