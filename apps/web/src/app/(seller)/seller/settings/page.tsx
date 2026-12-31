@@ -11,10 +11,12 @@ import { buttonVariants } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { CsrfField } from "@/lib/auth-csrf-form";
+import { billingStateLabel, billingStateTone } from "@/lib/billing";
 import { sellerScope } from "@/lib/context";
 import { storefrontUrl } from "@/lib/storefront";
 import { tanggalIso } from "@/lib/format";
-import { can, getStoreSettings, jakartaDate, PAUSE_MAX_DAYS, PAUSE_MESSAGE_MAX, reopensOn, sellerTermsStatus, type SellerScope } from "@bukalaris/db";
+import type { Tone } from "@/lib/status";
+import { can, getPickupArea, getStoreSettings, jakartaDate, listMembers, PAUSE_MAX_DAYS, PAUSE_MESSAGE_MAX, reopensOn, sellerBankTransfer, sellerDomains, sellerProviderAccounts, sellerShippingRules, sellerTermsStatus, shippingReadiness, shipsOnPlatformAccount, type SellerScope } from "@bukalaris/db";
 import { ChevronRightIcon } from "lucide-react";
 import Link from "next/link";
 import { pauseStoreAction, reopenStoreAction, updateSettingsAction } from "./actions";
@@ -49,21 +51,83 @@ export default async function SettingsPage({ searchParams }: PageProps<"/seller/
 }
 
 async function profile(scope: SellerScope, owner: boolean) {
-  const [{ closedUntil, closedMessage, ...s }, terms] = await Promise.all([getStoreSettings(scope), sellerTermsStatus(scope)]);
+  const [{ closedUntil, closedMessage, ...s }, terms, shippingData, providerData, domainData, members] = await Promise.all([
+    getStoreSettings(scope),
+    sellerTermsStatus(scope),
+    can(scope, "shipping.read") ? Promise.all([sellerShippingRules(scope), getPickupArea(scope), shipsOnPlatformAccount(scope)]) : Promise.resolve(null),
+    can(scope, "integrations.manage") ? Promise.all([sellerProviderAccounts(scope), sellerBankTransfer(scope)]) : Promise.resolve(null),
+    can(scope, "domains.manage") ? sellerDomains(scope) : Promise.resolve(null),
+    listMembers(scope),
+  ]);
+  const shippingReady = shippingData?.[0].ownAccount ? await shippingReadiness(scope) : null;
   const address = await storefrontUrl(s.slug);
   const day = (ahead: number) => jakartaDate(new Date(Date.now() + ahead * 86_400_000));
+  const statusOf = new Map<string, { label: string; tone: Tone }>();
+  if (shippingData) {
+    const [rules, pickup, onPlatform] = shippingData;
+    const activeCouriers = rules.couriers.filter((c) => c.enabled).length;
+    statusOf.set(
+      "/seller/shipping",
+      rules.ownAccount
+        ? !shippingReady?.ready
+          ? { label: "Belum siap", tone: "warning" }
+          : activeCouriers > 0
+            ? { label: "Siap kirim", tone: "success" }
+            : { label: "Belum ada kurir", tone: "warning" }
+        : !onPlatform
+          ? { label: "Belum siap", tone: "warning" }
+          : pickup?.addressText
+            ? { label: "Diatur", tone: "success" }
+            : { label: "Belum lengkap", tone: "warning" },
+    );
+  }
+  if (providerData) {
+    const [providers] = providerData;
+    statusOf.set("/seller/payments", providers.readiness.canOpen ? { label: "Siap", tone: "success" } : { label: "Belum siap", tone: "warning" });
+  }
+  if (domainData) {
+    const activeCount = domainData.domains.filter((d) => d.state === "active").length;
+    statusOf.set(
+      "/seller/settings/domains",
+      domainData.domains.some((d) => d.state === "lost")
+        ? { label: "Terputus", tone: "destructive" }
+        : activeCount > 0
+          ? { label: `${activeCount} aktif`, tone: "success" }
+          : domainData.domains.some((d) => d.state === "waiting")
+            ? { label: "Menunggu DNS", tone: "warning" }
+            : { label: "Alamat Bukalaris", tone: "secondary" },
+    );
+  }
+  statusOf.set("/seller/members", { label: `${members.length} anggota`, tone: "secondary" });
+  statusOf.set("/seller/billing", { label: billingStateLabel[scope.billing.state], tone: billingStateTone[scope.billing.state] });
   return (
     <>
+      <ConsoleSection id="others" title="Pengaturan lain">
+        <ul className="grid gap-x-8 sm:grid-cols-2">
+          {OTHERS.filter((o) => !o.cap || can(scope, o.cap)).map((o) => {
+            const badge = statusOf.get(o.href);
+            return (
+              <li key={o.href}>
+                <Link href={o.href} className="-mx-3 flex min-h-11 items-center gap-3 rounded-lg px-3 py-2 transition-colors hover:bg-canvas sm:min-h-10">
+                  <span className="min-w-0 flex-1 truncate text-sm font-medium">{o.label}</span>
+                  {badge && <StatusBadge label={badge.label} tone={badge.tone} className="shrink-0" />}
+                  <ChevronRightIcon aria-hidden className="size-4 shrink-0 text-muted-foreground" />
+                </Link>
+              </li>
+            );
+          })}
+        </ul>
+      </ConsoleSection>
       <KeepForm key={JSON.stringify(s)} action={updateSettingsAction} aria-label="Pengaturan toko" className="flex min-w-0 flex-col gap-6">
         <input type="hidden" name="shown" value={JSON.stringify({ name: s.name, description: s.description, whatsapp: s.whatsapp ?? "", publicAddress: s.publicAddress ?? "", publicCity: s.publicCity ?? "", publicEmail: s.publicEmail ?? "", instagram: s.instagram ?? "", tiktok: s.tiktok ?? "" })} />
         <ConsoleSection id="profile" title="Profil toko">
           <fieldset disabled={!owner} aria-label="Profil toko" className="min-w-0 divide-y max-sm:[&>div>div:last-child]:w-full">
             <SettingRow
               title="Alamat toko"
-              note={<>Mau ganti? Minta tim Bukalaris sebelum ada pesanan pertama, termasuk pesanan cobamu. Setelah itu alamat ini tetap, tapi kamu bisa pakai {can(scope, "domains.manage") ? <Link href="/seller/settings/domains" className="underline underline-offset-4">domain sendiri</Link> : "domain sendiri"}.</>}
+              note={<>Tim Bukalaris bisa menggantinya sebelum pesanan pertama, termasuk pesanan cobamu. Setelah itu alamat ini tetap, tapi kamu bisa pakai {can(scope, "domains.manage") ? <Link href="/seller/settings/domains" className="underline underline-offset-4">domain sendiri</Link> : "domain sendiri"}.</>}
             >
               <a href={address} aria-label={address} className="min-w-0 truncate text-sm underline underline-offset-4">{address.replace(/^https?:\/\//, "")}</a>
-              <CopyButton value={address} label="alamat toko" />
+              <CopyButton value={address} label="alamat toko" daily />
             </SettingRow>
             <SettingRow title="Nama toko" htmlFor="name">
               <Input id="name" name="name" required maxLength={200} defaultValue={s.name} className={FIELD} />
@@ -71,7 +135,7 @@ async function profile(scope: SellerScope, owner: boolean) {
             <SettingRow title="Deskripsi singkat" htmlFor="description">
               <Textarea id="description" name="description" rows={3} maxLength={2000} defaultValue={s.description} className={FIELD} />
             </SettingRow>
-            <SettingRow title="Nomor WhatsApp (opsional)" note={<span id="whatsapp-help">Pembeli memakainya untuk bertanya di toko dan di halaman pesanannya. Tanpa nomor ini, isi Email di Kontak publik.</span>} htmlFor="whatsapp">
+            <SettingRow title="Nomor WhatsApp (opsional)" note={<span id="whatsapp-help">Dipakai pembeli untuk bertanya. Kosongkan hanya jika Email di Kontak publik diisi.</span>} htmlFor="whatsapp">
               <Input id="whatsapp" name="whatsapp" type="tel" inputMode="tel" placeholder="0812xxxxxxxx" defaultValue={s.whatsapp ?? ""} aria-describedby="whatsapp-help" className={FIELD} />
             </SettingRow>
           </fieldset>
@@ -99,7 +163,7 @@ async function profile(scope: SellerScope, owner: boolean) {
       </KeepForm>
       <ConsoleSection
         id="tutup"
-        title={<span className="flex flex-wrap items-center gap-2">Tutup sementara{closedUntil && <StatusBadge label={`Tutup sampai ${tanggalIso(closedUntil)}`} tone="warning" />}</span>}
+        title={<span className="flex flex-wrap items-center gap-2">Tutup sementara<StatusBadge label={closedUntil ? `Tutup sampai ${tanggalIso(closedUntil)}` : "Toko buka"} tone={closedUntil ? "warning" : "success"} /></span>}
         description={closedUntil
           ? `Toko buka lagi sendiri ${tanggalIso(reopensOn(closedUntil))}. Pesanan yang sudah masuk tetap perlu diproses.`
           : "Untuk libur. Toko tetap terlihat, tapi pembeli tidak bisa pesan sampai tanggalnya lewat. Pesanan yang sudah masuk tetap jalan."}
@@ -119,7 +183,11 @@ async function profile(scope: SellerScope, owner: boolean) {
           </KeepForm>
         )}
       </ConsoleSection>
-      <ConsoleSection id="terms" title="Syarat penjual" data-testid="settings-terms-notice">
+      <ConsoleSection
+        id="terms"
+        title={<span className="flex flex-wrap items-center gap-2">Syarat penjual<StatusBadge label={terms.acceptedCurrent ? "Disetujui" : "Belum disetujui"} tone={terms.acceptedCurrent ? "success" : "warning"} /></span>}
+        data-testid="settings-terms-notice"
+      >
         <SettingRow
           title={`Versi ${terms.current.version}${terms.current.isDraft ? ", draf" : ""}`}
           note={terms.acceptedCurrent
@@ -130,19 +198,6 @@ async function profile(scope: SellerScope, owner: boolean) {
         >
           {owner && <Link href="/seller/payments#syarat-penjual" className={buttonVariants({ variant: "outline" })}>Baca syarat penjual</Link>}
         </SettingRow>
-      </ConsoleSection>
-      {/* From 64rem the sidebar shows the same pages. */}
-      <ConsoleSection id="others" title="Pengaturan lain" className="lg:hidden">
-        <ul className="grid gap-x-8 sm:grid-cols-2">
-          {OTHERS.filter((o) => !o.cap || can(scope, o.cap)).map((o) => (
-            <li key={o.href}>
-              <Link href={o.href} className="-mx-3 flex items-center gap-3 rounded-lg px-3 py-2.5 transition-colors hover:bg-canvas">
-                <span className="min-w-0 flex-1 text-sm font-medium">{o.label}</span>
-                <ChevronRightIcon aria-hidden className="size-4 shrink-0 text-muted-foreground" />
-              </Link>
-            </li>
-          ))}
-        </ul>
       </ConsoleSection>
     </>
   );

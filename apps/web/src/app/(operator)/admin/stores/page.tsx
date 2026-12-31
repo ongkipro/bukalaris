@@ -138,7 +138,7 @@ export default async function AdminStoresPage({ searchParams }: PageProps<"/admi
                     action: reactivateStoreAction.bind(null, s.id, here),
                     confirm: {
                       title: `Aktifkan kembali toko "${s.name}"?`,
-                      message: `Seller Admin dan storefront /${s.slug} terbuka lagi.`,
+                      message: `Seller Admin dan toko online /${s.slug} terbuka lagi.`,
                       ask: { name: "reason", label: "Alasan pengaktifan kembali", placeholder: "Minimal 5 karakter, tercatat di audit" },
                     },
                   });
@@ -184,7 +184,7 @@ export default async function AdminStoresPage({ searchParams }: PageProps<"/admi
                       label={`Aksi lain untuk ${s.name}`}
                       items={[
                         { label: "Buka detail toko", icon: <EyeIcon />, href: detail(s.id) },
-                        { label: "Lihat storefront", icon: <ExternalLinkIcon />, href: homes.get(s.id)!, external: true },
+                        { label: "Lihat toko online", icon: <ExternalLinkIcon />, href: homes.get(s.id)!, external: true },
                         change,
                       ]}
                     />

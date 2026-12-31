@@ -19,7 +19,7 @@ export async function Customers({ scope, shown, now }: PartProps) {
             items={[
               { label: "Pembeli", value: angka(data.buyers), note: fair && <Delta now={data.buyers} before={past.buyers} /> },
               { label: "Pembeli baru", value: angka(data.newBuyers), note: <>{share(data.newBuyers, data.buyers)} pembeli {fair && <Delta now={data.newBuyers} before={past.newBuyers} />}</> },
-              { label: "Pernah beli sebelumnya", value: angka(data.returningBuyers), note: `${share(data.returningBuyers, data.buyers)} pembeli` },
+              { label: "Pernah beli sebelumnya", value: angka(data.returningBuyers), note: <>{share(data.returningBuyers, data.buyers)} pembeli {fair && <Delta now={data.returningBuyers} before={past.returningBuyers} />}</> },
               { label: "Pesanan per pembeli", value: data.ordersPerBuyer === null ? "—" : data.ordersPerBuyer.toLocaleString("id-ID", { maximumFractionDigits: 2 }) },
             ]}
           />

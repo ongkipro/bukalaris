@@ -24,7 +24,7 @@ export default async function AffiliateApplyPage({ searchParams }: PageProps<"/a
           <p className="text-sm">
             Kalau email itu bisa dipakai, tautan verifikasinya sudah dikirim (berlaku 24 jam).
           </p>
-          <Link href={withNext("/affiliate/login", next)} className="inline-flex min-h-6 w-fit items-center font-medium underline underline-offset-4">
+          <Link href={withNext("/affiliate/login", next)} className="inline-flex min-h-11 w-fit items-center font-medium underline underline-offset-4 sm:min-h-6">
             Ke halaman masuk
           </Link>
         </div>

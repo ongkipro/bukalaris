@@ -4,6 +4,7 @@ import type { Executor } from "../../client.ts";
 import { mailOutbox } from "../../schema.ts";
 import { REDACTED } from "../../seller/commerce/privacy.ts";
 import { configuredMailTransport, requireMailConfiguration, type MailDeliveryResult } from "../../platform/mail-transport.ts";
+import { mailHtml } from "./mail-html.ts";
 import { markDispatched, registerPlatformHandler, type JobContext, type Job } from "./jobs.ts";
 import { registerReconciler } from "./manage.ts";
 import { registerSchedule } from "./scheduler.ts";
@@ -53,7 +54,7 @@ export async function deliverMailJob({ db }: JobContext, j: Job & { storeId: nul
   try {
     result = await transport.send({
       idempotencyKey: `mail:${mail.id}`, from: config.from, to: mail.toEmail,
-      subject: mail.subject, text: mail.textBody, ...(mail.htmlBody === null ? {} : { html: mail.htmlBody }),
+      subject: mail.subject, text: mail.textBody, html: mail.htmlBody ?? mailHtml(mail.subject, mail.textBody),
     }, { signal: AbortSignal.timeout(config.timeoutMs) });
     // Validate inside the scrubbed boundary: even malformed provider output must not leak message content into jobs.
     result = resultSchema.parse(result);

@@ -149,6 +149,8 @@ describe("content: an address from the title (SELLUI-10)", () => {
     expect([await pg("Cara Pesan"), await pg("Cara Pesan"), await pg("👕")]).toEqual(["cara-pesan", "cara-pesan-2", "halaman"]);
     expect(await pg("Cart")).toBe("cart-2");
     await expect(createCollection(a.owner, { title: "", slug: "" })).rejects.toThrow(ZodError);
+    await expect(createCollection(a.owner, { title: "Kaos", slug: "kaos baru" })).rejects.toThrow("Alamat link hanya huruf kecil"); // the words of the field, not "slug"
+    await expect(updateProduct(a.owner, a.productId, { title: "Kaos", slug: "123" })).rejects.toThrow("Alamat link tidak boleh angka saja");
   });
 });
 

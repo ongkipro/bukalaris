@@ -1,5 +1,6 @@
 import { ConfirmSubmit } from "@/components/confirm-submit";
 import { Facts } from "@/components/console-section";
+import { StatusBadge } from "@/components/status-badge";
 import { CsrfField } from "@/lib/auth-csrf-form";
 import type { LiveApproval } from "@bukalaris/db";
 import Link from "next/link";
@@ -24,21 +25,30 @@ export function ApprovalStep({ request, ask, again = false, facts = [], run, run
 }) {
   if (!request) return ask;
   const { id, step, status } = request;
-  const number = (
-    <Link href={step !== "others" ? `/admin/approvals?tab=${step === "ready" ? "ready" : "mine"}` : status === "pending" ? "/admin/approvals" : "/admin/approvals?tab=decided"} className="inline-flex min-h-6 items-center tabular-nums underline underline-offset-4">#{id}</Link>
-  );
+  const statusLabel = step === "ready" ? "Siap dijalankan" : step === "waiting" ? "Menunggu orang kedua" : status === "pending" ? "Diajukan orang lain" : "Sudah disetujui";
+  const statusTone = step === "ready" ? "success" : step === "waiting" ? "warning" : "secondary";
+  const href = step !== "others" ? `/admin/approvals?tab=${step === "ready" ? "ready" : "mine"}` : status === "pending" ? "/admin/approvals" : "/admin/approvals?tab=decided";
+  const linkLabel = step === "waiting" ? `Buka Persetujuan (#${id})` : step === "others" && status === "pending" ? `Tinjau di Persetujuan (#${id})` : `Lihat persetujuan #${id}`;
+  const hint = step === "ready"
+    ? "Sudah disetujui orang kedua. Periksa rinciannya lalu jalankan."
+    : step === "waiting"
+      ? "Staf kedua perlu menyetujuinya di Persetujuan sebelum bisa dijalankan."
+      : status === "pending"
+        ? "Diajukan staf lain. Kamu bisa memutuskannya di halaman Persetujuan."
+        : "Dijalankan oleh yang mengajukan.";
   return (
-    <div className="grid gap-3 text-sm" data-testid="approval-step" data-step={step}>
-      <p className="font-medium">
-        {step === "ready" ? <>Siap dijalankan ({number})</> : step === "waiting" ? <>Menunggu orang kedua ({number})</> : status === "pending" ? <>Diajukan orang lain ({number})</> : <>Sudah disetujui ({number})</>}
-      </p>
+    <div className="grid gap-3 rounded-lg bg-canvas p-4 text-sm" data-testid="approval-step" data-step={step}>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <StatusBadge label={statusLabel} tone={statusTone} />
+        <Link href={href} className="inline-flex min-h-6 items-center text-xs font-medium text-primary tabular-nums underline-offset-4 hover:underline max-sm:min-h-11">{linkLabel}</Link>
+      </div>
+      <p className="text-muted-foreground">{hint}</p>
       {facts.length > 0 && <Facts items={facts} />}
-      {step === "others" && status === "approved" && <p className="text-muted-foreground">Dijalankan oleh yang mengajukan.</p>}
       {step === "ready" && (
         <form action={run.bind(null, id)} className="grid justify-items-start gap-3" aria-label={runLabel}>
           <CsrfField />
           {children}
-          <ConfirmSubmit variant={runVariant} {...confirm}>{runLabel}</ConfirmSubmit>
+          <ConfirmSubmit variant={runVariant} className="max-sm:h-11" {...confirm}>{runLabel}</ConfirmSubmit>
         </form>
       )}
       {again && ask}

@@ -20,7 +20,7 @@ export function generateMetadata(): Metadata {
 }
 
 const INCLUDED = [
-  `Toko online di ${SITE.storeDomainPattern} dengan dua pilihan tema bawaan`,
+  `Toko online di ${SITE.storeDomainPattern} dengan tiga pilihan tema bawaan: Etalase, Minimalis, dan Galeri`,
   "Katalog produk fisik dan digital, varian, stok, koleksi, serta halaman informasi",
   "Checkout satu toko tanpa pembeli wajib daftar akun terlebih dahulu",
   "Transfer bank langsung ke rekening kamu dan COD lewat akun Mengantar milik sendiri",

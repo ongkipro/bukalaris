@@ -94,7 +94,7 @@ test("T82 duplicate live-session and cart cookies refuse original mutations with
     await expect(native).toHaveURL(/saved=1$/);
 
     // The same native-form boundary for cart cookies: no token tampering, only cookie ambiguity.
-    await native.goto("/s/toko-a/products/kaos-katun-basic");
+    await native.goto("/s/toko-a/produk/kaos-katun-basic");
     await activateNoJs(native.getByRole("button", { name: "Tambah ke keranjang" }));
     const quantity = native.getByRole("spinbutton", { name: /Jumlah/ });
     await expect(quantity).toHaveValue("1");
@@ -127,7 +127,7 @@ test("T82 anonymous cart native forms reject forged tokens and accept the curren
   const context = await browser.newContext({ baseURL, javaScriptEnabled: false, viewport: page.viewportSize() ?? undefined });
   try {
     const native = await context.newPage();
-    await native.goto("/s/toko-a/products/kaos-katun-basic");
+    await native.goto("/s/toko-a/produk/kaos-katun-basic");
     await expect(native.locator('main form input[name="_csrf"]')).toHaveCount(1);
     await activateNoJs(native.getByRole("button", { name: "Tambah ke keranjang" }));
     await expect(native.getByRole("heading", { name: "Keranjang", exact: true })).toBeVisible();
@@ -322,8 +322,8 @@ test("T82 cross-store, closed and invalid cart cookies never let a rendered toke
     else {
       // Follow the store's own first product link: seeded toko-b products have no slug (canonical path uses the catalog id).
       await p.goto(`/s/${slug}`);
-      await activateNoJs(p.locator(`main a[href*="/s/${slug}/products/"]`).first());
-      await expect(p).toHaveURL(new RegExp(`/s/${slug}/products/`));
+      await activateNoJs(p.locator(`main a[href*="/s/${slug}/produk/"]`).first());
+      await expect(p).toHaveURL(new RegExp(`/s/${slug}/produk/`));
     }
     await p.getByRole("spinbutton", { name: "Jumlah" }).fill("7");
     await activateNoJs(p.getByRole("button", { name: "Tambah ke keranjang" }));
@@ -333,7 +333,7 @@ test("T82 cross-store, closed and invalid cart cookies never let a rendered toke
     return cookies;
   };
   try {
-    const ownProduct = "/s/toko-a/products/kaos-katun-basic";
+    const ownProduct = "/s/toko-a/produk/kaos-katun-basic";
     // A real open toko-b cart and the toko-a cookie name.
     const [foreign] = await add("toko-b", null);
     const [own] = await add("toko-a", ownProduct);
@@ -385,14 +385,14 @@ test("T82 a checkout form rendered for one cart cannot order a foreign or closed
     const ctx = await browser.newContext({ baseURL });
     const p = await ctx.newPage();
     if (path) await p.goto(path);
-    else { await p.goto(`/s/${slug}`); await p.locator(`main a[href*="/s/${slug}/products/"]`).first().click(); }
+    else { await p.goto(`/s/${slug}`); await p.locator(`main a[href*="/s/${slug}/produk/"]`).first().click(); }
     await p.getByRole("button", { name: "Tambah ke keranjang" }).click();
     await expect(p.getByRole("heading", { name: "Keranjang", exact: true })).toBeVisible();
     return { ctx, page: p, cookie: (await ctx.cookies()).find((c) => cartName.test(c.name))! };
   };
-  const own = await openCart("/s/toko-a/products/kaos-katun-basic", "toko-a");
+  const own = await openCart("/s/toko-a/produk/kaos-katun-basic", "toko-a");
   const foreign = await openCart(null, "toko-b");
-  const closedCart = await openCart("/s/toko-a/products/kaos-katun-basic", "toko-a");
+  const closedCart = await openCart("/s/toko-a/produk/kaos-katun-basic", "toko-a");
   try {
     expect(Boolean(own.cookie && foreign.cookie && closedCart.cookie), "fixture carts exist").toBe(true);
     // Close one toko-a cart through a real checkout.
@@ -477,7 +477,7 @@ test("T82 refused checkout capture and submit leave no contact or order effect; 
   if (!url || !/_e2e\b/.test(url)) throw new Error("E2E_DATABASE_URL must point at a *_e2e database");
   const sql = postgres(url, { max: 1, onnotice: () => {} });
   try {
-    await page.goto("/s/toko-a/products/kaos-katun-basic");
+    await page.goto("/s/toko-a/produk/kaos-katun-basic");
     await page.getByRole("button", { name: "Tambah ke keranjang" }).click();
     await expect(page.getByRole("heading", { name: "Keranjang", exact: true })).toBeVisible();
     // Stays in memory: only used to scope the disposable-database assertions.
@@ -573,19 +573,19 @@ for (const width of [320, 390, 1280]) {
       page.on("request", request => {
         const pathname = new URL(request.url()).pathname;
         const headers = request.headers();
-        const routeClass = pathname === "/s/toko-a/cart" ? "cart" : pathname.includes("/products/") ? "product" : pathname === "/checkout" ? "checkout" : pathname.startsWith("/s/") ? "store-other" : "other";
+        const routeClass = pathname === "/s/toko-a/keranjang" ? "cart" : pathname.includes("/produk/") ? "product" : pathname === "/checkout" ? "checkout" : pathname.startsWith("/s/") ? "store-other" : "other";
         events.set(request, { resourceType: request.resourceType(), navigation: request.isNavigationRequest(), method: request.method(), routeClass, rsc: headers.rsc === "1", prefetch: headers["next-router-prefetch"] === "1" || headers.purpose === "prefetch", requestedAtMs: elapsed() });
         if (request.method() === "GET" && (request.resourceType() === "fetch" || request.isNavigationRequest())) reads.push({ page: index === 0 ? "A" : "B", request });
-        if (request.isNavigationRequest() && pathname === "/s/toko-a/cart") documentCart.add(page);
-        if (request.method() === "POST" && pathname === "/s/toko-a/products/kaos-katun-basic") count.productPosts++;
-        if (request.method() === "POST" && pathname === "/s/toko-a/cart") count.cartPosts++;
+        if (request.isNavigationRequest() && pathname === "/s/toko-a/keranjang") documentCart.add(page);
+        if (request.method() === "POST" && pathname === "/s/toko-a/produk/kaos-katun-basic") count.productPosts++;
+        if (request.method() === "POST" && pathname === "/s/toko-a/keranjang") count.cartPosts++;
       });
     }
     try {
       for (const [index, current] of [a, b].entries()) {
         const label = index === 0 ? "A" : "B";
         await test.step(`${label} product readiness`, async () => {
-          await current.goto("/s/toko-a/products/kaos-katun-basic");
+          await current.goto("/s/toko-a/produk/kaos-katun-basic");
           await expect(current.locator('input[name="_csrf"]')).toHaveCount(1);
         }, { timeout: 8_000 });
         const actionPath = new URL(current.url()).pathname;
@@ -608,7 +608,7 @@ for (const width of [320, 390, 1280]) {
       await first.addCookies(replacement);
       await a.getByRole("spinbutton", { name: /Jumlah/ }).fill("9");
       const [refusal] = await test.step("refusal receipt", () => Promise.all([
-        a.waitForResponse(response => response.request().method() === "POST" && new URL(response.url()).pathname === "/s/toko-a/cart"),
+        a.waitForResponse(response => response.request().method() === "POST" && new URL(response.url()).pathname === "/s/toko-a/keranjang"),
         a.getByRole("button", { name: "Ubah", exact: true }).click(),
       ]), { timeout: 8_000 });
       observed.push({ phase: "refusal", request: refusal.request(), status: refusal.status() });

@@ -1,19 +1,14 @@
 import { tanggal } from "@/lib/format";
 import { platformDb, listOutbox } from "@bukalaris/db";
-import { headers } from "next/headers";
 import { notFound } from "next/navigation";
+import { outboxOpen } from "./_open";
 
 export const metadata = { title: "Dev outbox — Bukalaris" };
 export const dynamic = "force-dynamic";
 
-/** Local mail viewer. In production only with DEV_OUTBOX=1 AND a loopback request host (the links carry tokens; wave 2 review). */
+/** Local mail viewer; who may open it: `_open.ts`. */
 export default async function DevOutboxPage() {
-  if (process.env.NODE_ENV === "production") {
-    let host = "";
-    try { host = new URL(`http://${(await headers()).get("host") ?? ""}`).hostname; } catch { /* unparsable host: refused below */ }
-    const loopback = host === "localhost" || host.endsWith(".localhost") || host === "127.0.0.1" || host === "[::1]";
-    if (process.env.DEV_OUTBOX !== "1" || !loopback) notFound();
-  }
+  if (!(await outboxOpen())) notFound();
   const mails = await listOutbox(platformDb());
   return (
     <main className="mx-auto w-full max-w-3xl flex-1 px-4 py-6">
@@ -30,7 +25,10 @@ export default async function DevOutboxPage() {
             {m.bodiesPurgedAt && !m.textBody ? (
               <p className="mt-2 text-xs text-muted-foreground">Isi email sudah dihapus otomatis setelah pengiriman atau batas waktu tautan berakhir.</p>
             ) : (
+              <>
+              <p className="mt-2 text-sm"><a href={`/dev/outbox/${m.id}`} target="_blank" rel="noreferrer" className="font-medium underline underline-offset-4">Lihat tampilannya</a></p>
               <pre className="mt-2 whitespace-pre-wrap wrap-anywhere rounded-md bg-muted/40 p-3 font-mono text-xs">{m.textBody}</pre>
+              </>
             )}
           </li>
         ))}

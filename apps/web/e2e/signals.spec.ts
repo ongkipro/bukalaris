@@ -115,7 +115,7 @@ test("seller configures Meta + TikTok; storefront → checkout → confirmation 
   });
   const collected = page.waitForResponse((r) => r.url().endsWith("/api/signals") && r.status() === 204);
   await page.getByRole("link", { name: /Kaos Katun Basic/ }).click();
-  await expect(page).toHaveURL(/\/products\/kaos-katun-basic$/);
+  await expect(page).toHaveURL(/\/produk\/kaos-katun-basic$/);
   await collected;
   await page.getByRole("spinbutton", { name: "Jumlah" }).fill("2");
   const added = page.waitForResponse((r) => r.url().endsWith("/api/signals") && r.status() === 204);

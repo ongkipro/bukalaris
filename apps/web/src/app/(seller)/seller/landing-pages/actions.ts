@@ -26,7 +26,8 @@ import {
   type SellerScope,
 } from "@bukalaris/db";
 import { notFound } from "next/navigation";
-import { run, text } from "../_run";
+import type { KeepFormState } from "@/components/keep-form";
+import { keep, run, text } from "../_run";
 
 // Landing Page Builder actions (SC-14/15, T-42). Every edit is "load the current draft, apply
 // one change, save it as a new revision"; `saveDraft` rejects the save when the form's
@@ -41,16 +42,20 @@ async function draftOf(scope: SellerScope, pageId: number): Promise<LandingDocum
   return p.draft.document;
 }
 
-async function edit(pageId: number, f: FormData, change: (doc: LandingDocument, scope: SellerScope) => LandingDocument | Promise<LandingDocument>, section = "blok") {
+type Change = (doc: LandingDocument, scope: SellerScope) => LandingDocument | Promise<LandingDocument>;
+const blocksSaved = (pageId: number) => () => savedAt(editor(pageId), "blok");
+
+async function change(pageId: number, f: FormData, op: Change) {
   const scope = await sellerScope();
-  await run(editor(pageId), () => savedAt(editor(pageId), section), async () => saveDraft(scope, pageId, text(f, "expectedRevisionId"), await change(await draftOf(scope, pageId), scope)));
+  return saveDraft(scope, pageId, text(f, "expectedRevisionId"), await op(await draftOf(scope, pageId), scope));
 }
+const edit = (pageId: number, f: FormData, op: Change) => run(editor(pageId), blocksSaved(pageId), () => change(pageId, f, op));
 
 /** Empty, or filled from one product (C25). Such a page brings its own title and address. */
-export async function createLandingPageAction(f: FormData) {
+export async function createLandingPageAction(_: KeepFormState, f: FormData): Promise<KeepFormState> {
   await requirePortalCsrf(f, "/seller/landing-pages/new");
   const scope = await sellerScope();
-  await run("/seller/landing-pages/new", (id) => `${editor(id as number)}?saved=1`, () =>
+  return keep((id) => `${editor(id)}?saved=1`, () =>
     text(f, "productId") ? createLandingPageFromProduct(scope, text(f, "productId")) : createLandingPage(scope, { title: text(f, "title"), slug: text(f, "slug") }),
   );
 }
@@ -63,10 +68,10 @@ export async function duplicateLandingPageAction(pageId: number, f: FormData) {
 }
 
 /** Title/slug live on the page row; accent and font scale are part of the versioned document. */
-export async function updateSettingsAction(pageId: number, f: FormData) {
+export async function updateSettingsAction(pageId: number, _: KeepFormState, f: FormData): Promise<KeepFormState> {
   await requirePortalCsrf(f, editor(pageId));
   const scope = await sellerScope();
-  await run(editor(pageId), () => savedAt(editor(pageId), "pengaturan"), async () => {
+  return keep(() => savedAt(editor(pageId), "pengaturan"), async () => {
     await updateLandingPageMeta(scope, pageId, { title: text(f, "title"), slug: text(f, "slug") });
     const doc = await draftOf(scope, pageId);
     const design = { accent: text(f, "accent"), fontScale: text(f, "fontScale") } as LandingDocument["design"];
@@ -126,14 +131,15 @@ function blockFromForm(type: BlockType, id: string, f: FormData): unknown {
   }
 }
 
-export async function saveBlockAction(pageId: number, f: FormData) {
+/** A refused block (a wrong video link, a title that is missing) is answered in its panel, which keeps what was typed. */
+export async function saveBlockAction(pageId: number, _: KeepFormState, f: FormData): Promise<KeepFormState> {
   await requirePortalCsrf(f, editor(pageId));
-  await edit(pageId, f, (doc) => {
+  return keep(blocksSaved(pageId), () => change(pageId, f, (doc) => {
     const id = text(f, "blockId");
     const current = doc.blocks.find((b) => b.id === id);
     if (!current) throw new DomainError("not_found", "Blok ini sudah dihapus.");
     return replaceBlock(doc, blockFromForm(current.type, id, f) as LandingBlock);
-  });
+  }));
 }
 
 export async function publishAction(pageId: number, f: FormData) {

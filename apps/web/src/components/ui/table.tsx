@@ -81,7 +81,7 @@ function TableRow({ className, href, current, ...props }: React.ComponentProps<"
       aria-current={current || undefined}
       className={cn(
         RULE,
-        "transition-colors hover:bg-canvas has-aria-expanded:bg-canvas [tbody_&]:has-[input[data-row-pick]:checked]:bg-accent/60 aria-[current=true]:bg-accent",
+        "transition-colors hover:bg-canvas has-aria-expanded:bg-canvas [tbody_&]:has-[input[data-row-pick]:checked]:bg-accent/60 has-[a:focus-visible]:bg-accent has-[input[data-row-pick]:focus-visible]:bg-accent aria-[current=true]:bg-accent",
         href && "cursor-pointer",
         className
       )}

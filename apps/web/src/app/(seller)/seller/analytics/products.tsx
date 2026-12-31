@@ -53,7 +53,7 @@ export async function Products({ scope, shown, now, sort, only, page }: PartProp
 
   return (
     <>
-      <ConsoleSection id="produk" title="Penjualan per produk" data-testid="analytics-products" action={list.total > 1 && <div className="lg:hidden"><SortMenu value={sort} options={SORTS.map((s) => ({ ...s, href: href(s.value) }))} /></div>}>
+      <ConsoleSection id="produk" title="Penjualan per produk" data-testid="analytics-products" action={list.total > 1 && <div className="md:hidden"><SortMenu value={sort} options={SORTS.map((s) => ({ ...s, href: href(s.value) }))} /></div>}>
         <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
           <FilterTabs label="Filter produk" current={only} items={[
             { value: "", label: "Semua", href: href(sort, 1, ""), count: list.counts.all },

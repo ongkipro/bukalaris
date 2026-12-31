@@ -241,12 +241,11 @@ describe("dunning: the schedule and the message intents over the durable mail ou
     expect(fake.sent.every((m) => m.to.endsWith(".test.local") || m.to.includes("@"))).toBe(true);
   });
 
-  it("message intents state the amount, the period (end exclusive) and never promise delivery or deletion", () => {
+  it("message intents state the amount, the period (its last day included) and never promise delivery or deletion", () => {
     const base = { storeName: "Toko A", trialEndsAt: new Date("2026-10-29T03:00:00Z"), pastDueAt: new Date("2026-10-29T03:00:00Z"), graceEndsAt: new Date("2026-11-01T03:00:00Z"), invoice: { number: "SUB-000000000AAA", totalIdr: 140_425, periodStart: "2026-10-29", periodEnd: "2026-11-29" } };
     const ready = dunningMessage("invoice_ready", base);
-    expect(ready.text).toContain("Rp140.425");
-    expect(ready.text).toContain("2026-10-29");
-    expect(ready.text).toContain("2026-11-29");
+    expect(ready.text).toMatch(/Jumlah: Rp\s140\.425/);
+    expect(ready.text).toContain("29 Oktober 2026 sampai 28 November 2026");
     expect(ready.subject).toContain("SUB-000000000AAA");
     for (const kind of ["trial_ending", "invoice_ready", "past_due", "grace_ending", "suspended"] as const) {
       const m = dunningMessage(kind, base);

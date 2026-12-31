@@ -11,7 +11,7 @@ export const ViewSwitch = ({ current, items }: { current: ListView; items: reado
     {items.map(({ view, href }) => {
       const { label, icon: Icon } = VIEW[view];
       return (
-        <Link key={view} href={href} aria-current={view === current ? "true" : undefined} className={cn("inline-flex min-h-7 items-center gap-1.5 rounded-md px-2.5 font-medium text-muted-foreground transition-colors hover:text-foreground max-sm:min-h-9", view === current && "bg-card text-foreground shadow-xs")}>
+        <Link key={view} href={href} aria-current={view === current ? "true" : undefined} className={cn("inline-flex min-h-7 items-center gap-1.5 rounded-md px-2.5 font-medium text-muted-foreground transition-colors hover:text-foreground max-sm:min-h-11", view === current && "bg-card text-foreground shadow-xs")}>
           <Icon aria-hidden className="size-4" />
           <span className="max-[22rem]:sr-only">{label}</span>
         </Link>

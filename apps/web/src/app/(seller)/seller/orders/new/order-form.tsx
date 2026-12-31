@@ -11,7 +11,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { CsrfField } from "@/lib/auth-csrf-form";
 import { rupiah } from "@/lib/format";
 import { cn } from "cn";
-import { startTransition, useActionState, useRef, useState } from "react";
+import { startTransition, useActionState, useEffect, useRef, useState } from "react";
 import { createChatOrderAction, type ChatOrderState } from "./actions";
 import type { CheckoutTotal } from "@bukalaris/db";
 import { choiceKey, cleanPhone, pastedBuyer } from "./items";
@@ -81,6 +81,14 @@ export function ChatOrderForm({ idempotencyKey, items, area, couriers, shippingQ
   const [state, action, pending] = useActionState<ChatOrderState, FormData>(createChatOrderAction, {});
   /** A quantity above was still on its way into this order when it was sent. */
   const [late, setLate] = useState(false);
+  const formRef = useRef<HTMLFormElement>(null);
+  useEffect(() => {
+    if (!late && !state.error) return;
+    const alert = formRef.current?.querySelector<HTMLElement>('[role="alert"]');
+    if (!alert) return;
+    const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    alert.scrollIntoView({ block: "center", behavior: reduce ? "auto" : "smooth" });
+  }, [late, state]);
   const typed = state.typed ?? recipient ?? {};
   const [picked, pick] = useState<{ courier?: string; method?: string }>({});
   const chosen = couriers.find((c) => c.courier === (picked.courier ?? typed.courier)) ?? couriers.find((c) => c.cod) ?? couriers[0];
@@ -106,6 +114,7 @@ export function ChatOrderForm({ idempotencyKey, items, area, couriers, shippingQ
   ].filter(Boolean).join("\n").replace(/\u00a0/g, " ");
   return (
     <form
+      ref={formRef}
       action={action}
       // React empties a form after its action; a refused order must keep what was typed.
       onSubmit={(e) => {

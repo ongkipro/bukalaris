@@ -12,7 +12,7 @@ test("one tab session counts one visit, a reload none, and refused traffic count
     const phoneOrDesktop = "desktop"; // the projects differ in width, not in browser string
     await expect.poll(totals).toEqual([{ source: "social", device: phoneOrDesktop, visits: 1, checkouts: 0 }]);
     await page.reload();
-    await page.goto(`/s/${slug}/cart`);
+    await page.goto(`/s/${slug}/keranjang`);
     await page.waitForLoadState("networkidle");
     expect(await totals()).toEqual([{ source: "social", device: phoneOrDesktop, visits: 1, checkouts: 0 }]);
 

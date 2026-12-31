@@ -17,7 +17,7 @@ async function evidenceAllWidths(page: Page, info: TestInfo, step: string) {
 }
 
 async function buyCod(page: Page, buyerName: string, qty = 1) {
-  await page.goto("/s/toko-a/products/kaos-katun-basic");
+  await page.goto("/s/toko-a/produk/kaos-katun-basic");
   await page.getByRole("spinbutton", { name: "Jumlah" }).fill(String(qty));
   await page.getByRole("button", { name: "Tambah ke keranjang" }).click();
   await page.getByRole("link", { name: "Checkout" }).click();

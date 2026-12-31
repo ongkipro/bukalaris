@@ -34,7 +34,7 @@ const SHOP_GROUPS = [
     title: "Toko online & tema",
     points: [
       `Alamat toko siap pakai di ${SITE.storeDomainPattern}.`,
-      "Dua tema bawaan, dengan tata letak responsif untuk desktop dan HP atau satu kolom fokus HP (lebar 480 px).",
+      "Tiga tema bawaan (Etalase, Minimalis, dan Galeri) yang responsif untuk desktop dan HP.",
       "Pratinjau tema dan halaman informasi sebelum terbit, serta menu navigasi yang bisa kamu atur.",
     ],
   },

@@ -8,6 +8,7 @@ import { pickerImage } from "@/lib/media-thumb";
 import { productStatusLabel, publishStatusLabel } from "@/lib/status";
 import { storefrontUrl } from "@/lib/storefront";
 import { canonicalSlug, listPages, listStoreMedia } from "@bukalaris/db";
+import { currentStorePath } from "@bukalaris/db/host";
 import { ExternalLinkIcon } from "lucide-react";
 import Link from "next/link";
 import { PromotionEditor } from "../editor";
@@ -22,11 +23,11 @@ export default async function PromoHubPage() {
   const { data, writable, readOnly, choices } = await promotionPage();
   const hub = data.hub;
   const [images, pages] = writable ? await Promise.all([listStoreMedia(scope), listPages(scope)]) : [[], []];
-  const href = hub?.bannerCtaHref ?? "";
+  const href = currentStorePath(hub?.bannerCtaHref ?? "");
   const targets = [
-    { label: "Koleksi", options: data.collections.map((c) => ({ value: `/collections/${c.slug}`, label: c.status === "published" ? c.title : `${c.title} (${publishStatusLabel[c.status].toLowerCase()})` })) },
-    { label: "Halaman", options: pages.map((p) => ({ value: `/pages/${p.slug}`, label: p.status === "published" ? p.title : `${p.title} (${publishStatusLabel[p.status].toLowerCase()})` })) },
-    { label: "Produk", options: data.products.map((p) => ({ value: `/products/${canonicalSlug(p)}`, label: p.status === "active" ? p.title : `${p.title} (${productStatusLabel[p.status].toLowerCase()})` })) },
+    { label: "Koleksi", options: data.collections.map((c) => ({ value: `/kategori/${c.slug}`, label: c.status === "published" ? c.title : `${c.title} (${publishStatusLabel[c.status].toLowerCase()})` })) },
+    { label: "Halaman", options: pages.map((p) => ({ value: `/${p.slug}`, label: p.status === "published" ? p.title : `${p.title} (${publishStatusLabel[p.status].toLowerCase()})` })) },
+    { label: "Produk", options: data.products.map((p) => ({ value: `/produk/${canonicalSlug(p)}`, label: p.status === "active" ? p.title : `${p.title} (${productStatusLabel[p.status].toLowerCase()})` })) },
   ];
   // A target whose address has changed since stays chosen: it still leads there by the old address.
   if (href && !targets.some((g) => g.options.some((o) => o.value === href))) targets.unshift({ label: "Sekarang", options: [{ value: href, label: href }] });
@@ -47,7 +48,7 @@ export default async function PromoHubPage() {
           {...choices}
           images={images.map(pickerImage)}
           targets={targets}
-          vouchers={<p className="flex flex-wrap items-center gap-x-3"><span className="font-semibold">Voucher</span><Link href="/seller/promotions" className="inline-flex min-h-6 items-center underline underline-offset-4">{shown ? `${angka(shown)} voucher tampil` : "Belum ada yang tampil"}</Link></p>}
+          vouchers={<p className="flex flex-wrap items-center gap-x-3"><span className="font-semibold">Voucher</span><Link href="/seller/promotions" className="inline-flex min-h-6 items-center underline underline-offset-4 max-sm:min-h-11">{shown ? `${angka(shown)} voucher tampil` : "Belum ada yang tampil"}</Link></p>}
           initial={{ enabled: String(hub?.enabled ?? false), title: hub?.title ?? "Promo toko", subtitle: hub?.subtitle ?? "", bannerMediaId: String(hub?.bannerMediaId ?? ""), bannerCtaLabel: hub?.bannerCtaLabel ?? "", bannerCtaHref: href, freeShipEnabled: String(hub?.freeShipEnabled ?? false), freeShipThresholdIdr: String(hub?.freeShipThresholdIdr ?? 0), percentRounding: hub?.percentRounding ?? "floor" }}
           featured={data.featured.map((f) => f.collectionId)}
         />

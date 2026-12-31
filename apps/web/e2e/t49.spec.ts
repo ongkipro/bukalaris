@@ -16,7 +16,7 @@ const CALLBACK = "/api/payments/autolaris/callback";
 const sign = (reff: string) => `${reff}.${createHmac("sha256", process.env.AUTOLARIS_CALLBACK_SECRET!).update(`pay-callback:v1:${reff}`).digest("hex").slice(0, 32)}`;
 
 async function buyOnline(page: Page, channel: string) {
-  await page.goto("/s/toko-a/products/kaos-katun-basic");
+  await page.goto("/s/toko-a/produk/kaos-katun-basic");
   await page.getByRole("spinbutton", { name: "Jumlah" }).fill("1");
   await page.getByRole("button", { name: "Tambah ke keranjang" }).click();
   await page.getByRole("link", { name: "Checkout" }).click();
@@ -39,7 +39,7 @@ const attemptOf = async (orderId: number) => (await sql`select * from payment_at
 const digits = async (page: Page, testId: string) => Number((await page.getByTestId(testId).textContent())!.replace(/\D/g, ""));
 
 test("buyer pays online: provider-listed channel, structured instruction, WIB expiry, unchanged QR; a signed callback only triggers a pull and never settles", async ({ page, browser }, info) => {
-  await page.goto("/s/toko-a/products/kaos-katun-basic");
+  await page.goto("/s/toko-a/produk/kaos-katun-basic");
   const orderId = await buyOnline(page, "QRIS");
   await untilInstruction(page);
 
@@ -118,7 +118,7 @@ test("buyer pays online: provider-listed channel, structured instruction, WIB ex
 });
 
 test("checkout offers the provider's channels with their fee, and a virtual account order shows the flat fee and the account number", async ({ page }, info) => {
-  await page.goto("/s/toko-a/products/kaos-katun-basic");
+  await page.goto("/s/toko-a/produk/kaos-katun-basic");
   await page.getByRole("spinbutton", { name: "Jumlah" }).fill("1");
   await page.getByRole("button", { name: "Tambah ke keranjang" }).click();
   await page.getByRole("link", { name: "Checkout" }).click();

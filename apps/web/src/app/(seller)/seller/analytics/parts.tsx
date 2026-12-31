@@ -16,7 +16,7 @@ export const PhoneLine = ({ parts }: { /** A count of nothing is left out. */ pa
 );
 
 /** A figure that opens its rows; without rows, or without a list that holds exactly them, it is plain text. */
-export const Opens = ({ href, children }: { href?: string | false | undefined; children: ReactNode }) => (href ? <Link href={href} className="inline-flex min-h-6 items-center text-primary underline-offset-4 hover:underline">{children}</Link> : children);
+export const Opens = ({ href, children }: { href?: string | false | undefined; children: ReactNode }) => (href ? <Link href={href} className="inline-flex min-h-6 items-center text-primary underline-offset-4 hover:underline max-sm:min-h-11">{children}</Link> : children);
 
 /** The bar of the figure the table is sorted by: it compares the rows. Phones have no room for it. */
 export const Bar = ({ value, max }: { value: number; max: number }) => (

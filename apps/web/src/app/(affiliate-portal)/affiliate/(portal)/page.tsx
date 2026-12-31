@@ -23,6 +23,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { NativeSelect } from "@/components/ui/native-select";
 import { SupportContact } from "@/components/support-contact";
+import { buttonVariants } from "@/components/ui/button";
 import { Table, TableBody, TableCell, TableFooter, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Textarea } from "@/components/ui/textarea";
 import { SELLER_PAYS_DISCLOSURE,
@@ -63,8 +64,8 @@ const StoreAddresses = async ({ of: s, name }: { of: { slug: string; whatsapp: s
   const home = await storefrontHome(s.slug);
   return (
     <span className="flex flex-wrap gap-x-4 text-xs font-normal">
-      <a href={home} target="_blank" rel="noopener noreferrer" aria-label={`Buka toko ${name}`} className={inlineLinkClass}>Buka toko</a>
-      {s.whatsapp && <a href={`https://wa.me/${s.whatsapp}`} target="_blank" rel="noopener noreferrer" aria-label={`WhatsApp ${name}`} className={inlineLinkClass}>WhatsApp</a>}
+      <a href={home} target="_blank" rel="noopener noreferrer" aria-label={`Buka toko ${name}`} className={cn(inlineLinkClass, "max-sm:min-h-11")}>Buka toko</a>
+      {s.whatsapp && <a href={`https://wa.me/${s.whatsapp}`} target="_blank" rel="noopener noreferrer" aria-label={`WhatsApp ${name}`} className={cn(inlineLinkClass, "max-sm:min-h-11")}>WhatsApp</a>}
     </span>
   );
 };
@@ -251,6 +252,13 @@ export default async function AffiliateOverviewPage({ searchParams }: PageProps<
       {open.length > 0 && transfers}
       {tiles.length > 0 && <div data-testid="affiliate-todo"><ActionTiles items={tiles} /></div>}
 
+      {figures.length === 0 && affiliate.status === "active" && memberships.some((m) => m.status === "active") && (
+        <ConsoleSection id="aff-first-day-heading" title="Mulai bagikan tautan" data-testid="affiliate-first-day">
+          <p className="text-sm text-muted-foreground">Belum ada komisi tercatat. Buat tautan promosi lalu bagikan ke bio atau WhatsApp.</p>
+          <Link href="/affiliate/links?panel=baru" className={buttonVariants({ className: "w-full sm:w-fit" })}>Buat tautan promosi</Link>
+        </ConsoleSection>
+      )}
+
       {figures.length > 0 && (
         <StageRibbon
           id="aff-states-heading"
@@ -263,7 +271,7 @@ export default async function AffiliateOverviewPage({ searchParams }: PageProps<
       )}
 
       {figures.length > 0 && (
-        <ConsoleSection id="aff-trend-heading" title={`Komisi ${TREND_DAYS} hari terakhir`} action={<><Link href="/affiliate/commissions" className={inlineLinkClass}>Semua komisi</Link><ShowNumbers /></>} data-testid="affiliate-trend-section">
+        <ConsoleSection id="aff-trend-heading" title={`Komisi ${TREND_DAYS} hari terakhir`} action={<><Link href="/affiliate/commissions" className={cn(inlineLinkClass, "max-sm:min-h-11")}>Semua komisi</Link><ShowNumbers /></>} data-testid="affiliate-trend-section">
           <TrendChart
             now={new Date()}
             compare={false}
@@ -368,7 +376,7 @@ export default async function AffiliateOverviewPage({ searchParams }: PageProps<
             {figures.length > 0 && (
               <TableFooter className="bg-transparent max-sm:block" data-testid="aff-stores-total">
                 <TableRow className="hover:bg-transparent max-sm:flex max-sm:items-baseline max-sm:justify-between">
-                  <TableCell colSpan={2}><Link href="/affiliate/commissions" className={inlineLinkClass}>Total {angka(earned().count)} komisi</Link></TableCell>
+                  <TableCell colSpan={2}><Link href="/affiliate/commissions" className={cn(inlineLinkClass, "max-sm:min-h-11")}>Total {angka(earned().count)} komisi</Link></TableCell>
                   <TableCell numeric className="font-semibold">{rupiah(earned().idr)}</TableCell>
                   <TableCell numeric className="font-semibold max-sm:hidden">{rupiah(statement.summary.reduce((n, x) => n + x.netOwedIdr, 0))}</TableCell>
                 </TableRow>

@@ -150,7 +150,7 @@ export default async function IssueDetailPage({ params, searchParams }: PageProp
         </div>
 
         <div className="grid min-w-0 gap-6">
-          <ConsoleSection id="triage" title="Triage dan penugasan" className="gap-6">
+          <ConsoleSection id="triage" title="Pemeriksaan dan penugasan" className="gap-6">
             {!r.assigneeId && (
               <form action={takeIssueAction.bind(null, r.id, from.href, "report")}>
                 <CsrfField />

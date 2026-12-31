@@ -101,13 +101,21 @@ export default async function AbandonedCartsPage({ searchParams }: PageProps<"/s
             Checkout yang berhenti 60 menit muncul di sini.
           </EmptyState>
         ) : rows.length === 0 ? (
-          <EmptyState
-            filtered
-            title={q ? `Tidak ada keranjang yang cocok dengan “${q}”` : `Tidak ada keranjang di tab “${tab.label}”`}
-            action={<Link href={LIST} className={buttonVariants({ variant: "outline" })}>Lihat semua keranjang</Link>}
-          >
-            {q ? "Coba nama pembeli, nomor HP, atau produk." : "Coba tab atau filter kontak lain."}
-          </EmptyState>
+          !q && !kontak && tab.value === "belum" ? (
+            <EmptyState
+              kind="done"
+              title="Tidak ada keranjang yang belum dihubungi"
+              action={<Link href={LIST} className={buttonVariants({ variant: "outline", size: "sm", className: "max-sm:h-11" })}>Lihat semua keranjang</Link>}
+            />
+          ) : (
+            <EmptyState
+              filtered
+              title={q ? `Tidak ada keranjang yang cocok dengan “${q}”` : `Tidak ada keranjang di tab “${tab.label}”`}
+              action={<Link href={LIST} className={buttonVariants({ variant: "outline" })}>Lihat semua keranjang</Link>}
+            >
+              {q ? "Coba nama pembeli, nomor HP, atau produk." : "Coba tab atau filter kontak lain."}
+            </EmptyState>
+          )
         ) : (
           <Table cards stickyHeader data-testid="queue">
             <caption className="sr-only">Daftar keranjang tertinggal</caption>

@@ -96,7 +96,7 @@ describe("T-180 the source of a cart and its order", () => {
 describe("T-180 reading a visit", () => {
   it.each([
     ["", "", "direct"],
-    ["", "https://toko.example/cart", "direct"],
+    ["", "https://toko.example/keranjang", "direct"],
     ["?gclid=a", "https://www.google.com/", "google_ads"],
     ["?ttclid=a", "", "tiktok_ads"],
     ["?fbclid=a&utm_source=ig&utm_medium=paid", "", "meta_ads"],

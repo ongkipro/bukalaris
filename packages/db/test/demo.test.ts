@@ -9,18 +9,20 @@ import { gatewayEnabled } from "../src/payments/gateway.ts";
 import { sellerSetupChecklist } from "../src/payments/setup-checklist.ts";
 import { sellerContext, storefrontScope } from "../src/platform/scoped.ts";
 import { storefrontPromotions } from "../src/promotions/storefront.ts";
-import { media, order, ORDER_STATUSES, product, productReview, store } from "../src/schema.ts";
+import { media, membership, order, ORDER_STATUSES, product, productReview, store, user } from "../src/schema.ts";
 import { getStorefrontStore, publishedProductImages, sniffImage } from "../src/storefront/content.ts";
 import { publishedMenus } from "../src/storefront/menus.ts";
 import { productReviews } from "../src/storefront/reviews.ts";
 import { DEMO_STORES } from "../src/demo/data.ts";
+import { demoAffiliatesOf } from "../src/demo/affiliate.ts";
 import { TRAFFIC_DAYS } from "../src/demo/history.ts";
+import { ensureDemoLogins } from "../src/demo/demo-login.ts";
 import { seedDemo } from "../src/demo/seed-demo.ts";
 import { admin, db, platform } from "./helpers.ts";
 
 // Two stores cover both storefront themes (`responsive` and `mobile`) while keeping the test fast.
 const stores = DEMO_STORES.slice(0, 2);
-/** Past orders per store: enough for every past status, few enough to stay fast (the command line seeds `HISTORY_ORDERS`). */
+/** Past orders per store: enough for every past status, few enough to stay fast (the command line seeds `DemoStore.history`). */
 const HISTORY = 48;
 const IMAGES_DIR = fileURLToPath(new URL("../src/demo/images/", import.meta.url));
 const mediaDir = await mkdtemp(join(tmpdir(), "bukalaris-demo-"));
@@ -54,7 +56,8 @@ describe("demo images on disk", () => {
       expect(sniffImage(banner), `${s.slug}/banner.webp`).toEqual({ mime: "image/webp", width: 1500, height: 500 });
       totalBytes += banner.byteLength;
 
-      for (const [name, width, height] of [["lp-hero", 1200, 900], ["lp-detail", 1200, 900], ["lp-video", 1280, 720]] as const) {
+      const story = s.story.title && !s.story.image.startsWith("lp-") ? [[s.story.image, 1200, 900] as const] : [];
+      for (const [name, width, height] of [["lp-hero", 1200, 900], ["lp-detail", 1200, 900], ["lp-video", 1280, 720], ...story] as const) {
         const bytes = await readFile(join(dir, `${name}.webp`));
         expect(bytes.byteLength, `${s.slug}/${name}`).toBeLessThanOrEqual(MAX_FILE);
         expect(sniffImage(bytes), `${s.slug}/${name}`).toEqual({ mime: "image/webp", width, height });
@@ -79,12 +82,23 @@ describe("demo seed", () => {
 
     const first = await seedDemo(platform, { mediaDir, stores, history: HISTORY, appDb: db, ownerDb: admin });
     expect(first.skipped).toBe(false);
+    // The easy logins of a staging: made once, refused in production, and in the way of no reset below.
+    const logins = await ensureDemoLogins(platform);
+    expect(await ensureDemoLogins(platform)).toEqual(logins);
+    expect(logins["demo@bukalaris.com"]).toHaveLength(stores.length);
+    expect(logins["owner@bukalaris.com"]).toEqual(["console"]);
+    const owned = await admin.select({ email: user.email, role: membership.role }).from(membership).innerJoin(user, eq(user.id, membership.userId)).where(like(user.email, "%@bukalaris.com"));
+    expect(owned.filter((o) => o.email === "demo1@bukalaris.com")).toEqual([{ email: "demo1@bukalaris.com", role: "owner" }]);
+    expect(owned).toHaveLength(2 * stores.length);
+    vi.stubEnv("NODE_ENV", "production");
+    await expect(ensureDemoLogins(platform)).rejects.toThrow("NODE_ENV=production");
+    vi.stubEnv("NODE_ENV", "test");
     const c = first.counts;
     const activeCount = stores.reduce((n, s) => n + s.products.filter((p) => !p.draft).length, 0);
-    // Each store: active products + 3 second angles + 1 promo hub banner + 3 pictures of its landing page.
-    const expectedMedia = activeCount + 7 * stores.length;
+    // Each store: active products + 3 second angles + 1 promo hub banner + 3 pictures of its landing page + one per article.
+    const expectedMedia = activeCount + 7 * stores.length + stores.reduce((n, s) => n + s.posts.length, 0);
     expect(c.stores).toBe(stores.length);
-    expect(c.users).toBe(2 + 2 * stores.length); // the operator and the affiliate
+    expect(c.users).toBe(1 + 2 * stores.length + demoAffiliatesOf(stores.map((s) => s.slug)).length); // the operator, owners and staff, the affiliates of these stores
     expect(c.products).toBe(stores.reduce((n, s) => n + s.products.length, 0));
     expect(c.media).toBe(expectedMedia);
     expect(c.orders).toBe((16 + HISTORY) * stores.length);
@@ -147,6 +161,16 @@ describe("demo seed", () => {
     expect(Number(shape!.oldest)).toBeGreaterThan(85);
 
     // Per-store assertions through the real storefront and seller read services.
+    // Every review sits on an order that holds the product it is about, and came after the parcel; the pixels are kept but off, so a storefront loads no ad script.
+    expect(await run(sql`select r.id from product_review r join "order" o on o.id = r.order_id where r.created_at < o.updated_at or r.replied_at < r.created_at`)).toEqual([]);
+    expect(await run(sql`select id from signal_destination where enabled`)).toEqual([]);
+    // Money and desk: costs on most sales, COD that came in and COD that still waits, notes, checkouts left half-way.
+    const [desk] = await run(sql`select (select count(*) from order_line_cost)::int as costs, (select count(*) from order_cod_payout)::int as cod_in,
+      (select count(*) from "order" o where o.payment_method = 'cod' and o.status = 'completed' and not exists (select 1 from order_cod_payout p where p.order_id = o.id))::int as cod_waiting,
+      (select count(distinct subject) from order_note)::int as note_kinds, (select count(*) from checkout_session)::int as checkouts`);
+    expect(desk).toMatchObject({ note_kinds: 2, checkouts: 2 * stores.length });
+    for (const k of ["costs", "cod_in", "cod_waiting"]) expect(Number(desk![k]), k).toBeGreaterThan(0);
+
     const firstStoreIds: number[] = [];
     for (const s of stores) {
       const sf = (await storefrontScope(db, s.slug))!;
@@ -157,6 +181,8 @@ describe("demo seed", () => {
       const profile = await getStorefrontStore(sf);
       expect(profile).toMatchObject({ theme: s.theme, template: s.template });
       expect(profile.accent).toBe(s.accent);
+      expect(profile.look).toMatchObject(s.look);
+      expect(profile.content.announcement).toBe(s.announcement);
       expect(profile.logo).toEqual({ version: 1, width: 512, height: 512 });
 
       // Every active product has its own real cover image, 1000x1000 or its crop; drafts have none.
@@ -202,6 +228,11 @@ describe("demo seed", () => {
       expect(revRows.length).toBeGreaterThanOrEqual(3);
       expect(revRows.every((r) => r.orderStatus === "completed")).toBe(true);
 
+      for (const spec of s.reviews.filter((x) => !x.waiting)) {
+        const about = await productReviews(sf, activeProducts.find((p) => p.slug === spec.product)!.id);
+        if (about!.reviews.length) expect(s.reviews.filter((x) => x.product === spec.product).map((x) => x.body)).toEqual(expect.arrayContaining(about!.reviews.map((x) => x.body)));
+      }
+
       // Menus: custom header (with submenu) and footer menus are live.
       const menus = await publishedMenus(sf);
       expect(menus.header?.length).toBeGreaterThanOrEqual(4);
@@ -236,7 +267,7 @@ describe("demo seed", () => {
       // T-182: named links, one to a product, with visits and orders of their own; every visit that bought came before its order.
       const named = await run(sql`select l.label, l.product_id is not null as product, count(c.id)::int as clicks, count(a.id)::int as orders, coalesce(bool_and(c.captured_at < o.created_at) filter (where o.id is not null), true) as before
         from affiliate_link l left join affiliate_click c on c.link_id = l.id left join affiliate_attribution a on a.click_id = c.id left join "order" o on o.id = a.order_id group by l.id order by l.id`);
-      expect(named.map((x) => [x.label, x.product])).toEqual([["Bio Instagram", false], ["Video haul TikTok", true]]);
+      expect(named.map((x) => [x.label, x.product])).toEqual([["Bio Instagram", false], ["Video haul TikTok", true], ["Grup WhatsApp", false]]);
       expect(named.every((x) => Number(x.clicks) > Number(x.orders) && x.before)).toBe(true);
       expect(named.some((x) => Number(x.orders) > 0)).toBe(true);
     }
@@ -268,6 +299,42 @@ describe("demo seed", () => {
     expect(third.counts.jobsFailed).toBe(0);
     for (const oldId of firstStoreIds) {
       await expect(stat(join(mediaDir, String(oldId)))).rejects.toThrow();
+    }
+  }, 180_000);
+
+  it("puts stores at different points of their subscription, with work waiting in the Owner console, and takes it all back on --reset", async () => {
+    vi.stubEnv("PAYMENT_GATEWAY", "");
+    const some = DEMO_STORES.filter((s) => ["demo-gadget-hub", "demo-omah-serambi", "demo-kebun-sudut"].includes(s.slug));
+    const fastDir = await mkdtemp(join(tmpdir(), "bukalaris-demo-billing-"));
+    const seed = () => seedDemo(platform, { mediaDir: fastDir, imageSize: 32, stores: some, history: 30, platform: true, reset: true, appDb: db, ownerDb: admin });
+    const run = async (query: ReturnType<typeof sql>) => (await admin.execute(query)) as unknown as Record<string, unknown>[];
+    try {
+      for (let round = 0; round < 2; round++) {
+        const r = await seed();
+        expect(r.counts.jobsFailed).toBe(0);
+        const states = await run(sql`select s.slug, b.status, (select count(*) from subscription_invoice i where i.store_id = s.id and i.status = 'paid')::int as paid, (select count(*) from subscription_invoice i where i.store_id = s.id and i.status = 'pending')::int as open,
+            (select count(*) from subscription_transfer_claim c where c.store_id = s.id and c.status = 'open')::int as claims, (select count(*) from approval_request a join subscription_invoice i on i.id::text = a.target_id where i.store_id = s.id and a.status = 'pending')::int as asked
+          from store s join store_subscription b on b.store_id = s.id order by s.id`);
+        expect(states).toEqual([
+          { slug: "demo-gadget-hub", status: "past_due", paid: 4, open: 1, claims: 1, asked: 0 },
+          { slug: "demo-omah-serambi", status: "active", paid: 2, open: 1, claims: 0, asked: 1 },
+          { slug: "demo-kebun-sudut", status: "trial", paid: 0, open: 1, claims: 0, asked: 0 },
+        ]);
+        // The moved dates still follow the anchor, one period after the other, and nothing of a store is older than the store.
+        expect(await run(sql`select i.number from subscription_invoice i join store_subscription b using (store_id) where i.period_start <> (b.billing_anchor_date + i.period_index * interval '1 month')::date
+          or i.period_end <> (b.billing_anchor_date + (i.period_index + i.term_months) * interval '1 month')::date or i.paid_at < i.created_at or i.created_at < b.created_at`)).toEqual([]);
+        expect(await run(sql`select o.id from "order" o join store s on s.id = o.store_id where o.created_at < s.created_at`)).toEqual([]);
+        // Every row guard that was lifted is back.
+        expect(await run(sql`select tgname from pg_trigger where tgenabled = 'D' and not tgisinternal`)).toEqual([]);
+        expect((await run(sql`select status from support_case group by status order by status`)).map((x) => x.status)).toEqual(["open", "waiting"]);
+        // A store that never pays its affiliate is in arrears.
+        expect(Number((await run(sql`select count(*) as n from affiliate_commission where status = 'payable' and payable_at < now() - interval '14 days'`))[0]!.n)).toBeGreaterThan(0);
+        expect((await verifyLedger(platform)).violations).toEqual([]);
+      }
+    } finally {
+      await rm(fastDir, { recursive: true, force: true });
+      // Not reached by the truncation between tests, or shared with other files.
+      await admin.execute(sql`truncate table support_case, support_case_note, approval_request, platform_notice, billing_transfer_account cascade`);
     }
   }, 180_000);
 

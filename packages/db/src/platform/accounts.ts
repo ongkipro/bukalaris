@@ -84,9 +84,9 @@ const invitationMail = (a: { to: string; role: Role; storeName: string; url: str
   subject: `Undangan bergabung ke ${a.storeName} di Bukalaris`,
   oneTime: { purpose: "invitation", expiresAt: a.expiresAt },
   text: [
-    `Kamu diundang menjadi ${a.role === "owner" ? "pemilik" : "staf"} toko ${a.storeName} di Bukalaris.`,
+    `Kamu diundang jadi ${a.role === "owner" ? "pemilik" : "staf"} toko ${a.storeName} di Bukalaris.`,
     `Terima undangan: ${a.url}`,
-    `Tautan berlaku sampai ${wib.format(a.expiresAt)} WIB dan hanya dapat dipakai sekali.`,
+    `Link ini berlaku sampai ${wib.format(a.expiresAt)} WIB dan cuma bisa dipakai sekali.`,
   ].join("\n"),
 });
 

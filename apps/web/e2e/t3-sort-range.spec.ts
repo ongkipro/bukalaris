@@ -30,23 +30,23 @@ test("seller overview: a custom WIB date range from the form, and a refused rang
 });
 
 test("storefront search: sort by price keeps the query, an unknown sort falls back to the default", async ({ page }, info) => {
-  await page.goto("/s/toko-a/search?q=a");
+  await page.goto("/s/toko-a/cari?q=a");
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Hasil untuk a"); // the quotes come from <q>
   await expect(page.getByRole("status")).toHaveText(/^\d+\+? produk$/);
   const tabs = page.getByRole("navigation", { name: "Urutkan" });
   const current = tabs.locator('[aria-current="page"]');
   await expect(current).toHaveText("Nama A–Z");
   await tabs.getByRole("link", { name: "Harga naik" }).click();
-  await expect(page).toHaveURL(/\/s\/toko-a\/search\?q=a&sort=price_asc$/);
+  await expect(page).toHaveURL(/\/s\/toko-a\/cari\?q=a&sort=price_asc$/);
   await expect(current).toHaveText("Harga naik");
   const asc = await prices(page);
   expect(asc.length).toBeGreaterThan(1);
   expect(asc).toEqual([...asc].sort((x, y) => x - y));
   await evidence(page, info, "t3-04-search-sort");
 
-  await page.goto("/s/toko-a/search?q=a&sort=price_desc");
+  await page.goto("/s/toko-a/cari?q=a&sort=price_desc");
   const desc = await prices(page);
   expect(desc).toEqual([...desc].sort((x, y) => y - x));
-  await page.goto("/s/toko-a/search?q=a&sort=bogus");
+  await page.goto("/s/toko-a/cari?q=a&sort=bogus");
   await expect(current).toHaveText("Nama A–Z");
 });

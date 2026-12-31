@@ -67,7 +67,7 @@ export async function Visitors({ scope, shown, now, sort }: PartProps & { sort: 
         <>
           <div className="grid min-w-0 gap-6 xl:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
             <ConsoleSection id="corong" title={FACT.funnel} className="grid-rows-[auto_1fr]" data-testid="analytics-funnel">
-              {!seen || !traffic.funnel ? none : <FunnelChart steps={traffic.funnel.map((s) => ({ key: s.step, label: STEP_LABEL[s.step], noun: STEP_NOUN[s.step], count: s.count, href: s.step === "product" ? `/seller/analytics${shownQuery(shown, { section: "produk" }, { urut: "views" })}` : undefined }))} />}
+              {!seen || !traffic.funnel ? none : <FunnelChart steps={traffic.funnel.map((s) => ({ key: s.step, label: STEP_LABEL[s.step], noun: STEP_NOUN[s.step], count: s.count, href: s.step === "product" ? `/seller/analytics${shownQuery(shown, { section: "produk" }, { urut: "views" })}` : s.step === "order" && s.count > 0 ? ordersHref(shown) : undefined }))} />}
             </ConsoleSection>
             <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] grid-rows-[auto_1fr] gap-6">
               <ConsoleSection id="perangkat" title="Perangkat" data-testid="analytics-devices">

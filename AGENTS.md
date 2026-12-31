@@ -34,7 +34,7 @@ cp .env.example .env             # local-only dev values, never real secrets
 scripts/db-roles.sh              # only for a compose volume created before T-27 (creates the five roles, transfers ownership)
 pnpm db:migrate                  # apply packages/db/drizzle migrations as bukalaris_owner (MIGRATION_DATABASE_URL)
 pnpm db:seed                     # two demo stores + operators (local only, idempotent)
-pnpm db:seed:demo                # optional: four fictional demo stores (docs/DEMO.md)
+pnpm db:seed:demo                # optional: six fictional demo stores (docs/DEMO.md)
 pnpm dev                         # http://localhost:3000 ; storefront /s/toko-a or http://toko-a.localhost:3000
 pnpm --filter @bukalaris/db worker   # outbox worker (payment instruction, e-mails, ad signals); e2e starts it itself
 pnpm --filter @bukalaris/db cleanup  # one-shot: idle carts, checkout sessions, counters, signal context, old sign-ins; after 90 days proof files and transfer sender names

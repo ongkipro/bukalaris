@@ -88,7 +88,7 @@ export async function proxy(request: NextRequest) {
   // Everything else gets a fresh nonce that Next reads from the request header and applies to its inline scripts.
   const served = decision.action === "rewrite" ? decision.pathname : decision.action === "pass" ? pathname : null;
   if (served?.startsWith("/affiliate")) headers.set(AFFILIATE_PATH_HEADER, served + request.nextUrl.search);
-  const ownCsp = served !== null && (IMAGE_ROUTE.test(served) || PROOF_DOWNLOAD.test(served));
+  const ownCsp = served !== null && (IMAGE_ROUTE.test(served) || PROOF_DOWNLOAD.test(served) || /^\/dev\/outbox\/\d+$/.test(served));
   let csp: string | null = null;
   if (!pathname.startsWith("/api/") && !ownCsp) {
     const nonce = newNonce();
@@ -147,5 +147,5 @@ function misdirectedInternalRender(host: string | null, forwarded: string, custo
 }
 
 export const config = {
-  matcher: ["/((?!_next/static|_next/image|favicon.ico).*)"],
+  matcher: ["/((?!_next/static|_next/image|favicon.ico|brand/).*)"],
 };

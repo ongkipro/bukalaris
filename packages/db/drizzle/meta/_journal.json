@@ -512,6 +512,13 @@
       "when": 1798659683102,
       "tag": "0072_t224_custom_theme",
       "breakpoints": true
+    },
+    {
+      "idx": 73,
+      "version": "7",
+      "when": 1798702012974,
+      "tag": "0073_t228_blog",
+      "breakpoints": true
     }
   ]
 }

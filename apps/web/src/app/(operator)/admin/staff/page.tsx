@@ -93,7 +93,7 @@ export default async function StaffPage({ searchParams }: PageProps<"/admin/staf
           title={filtered ? "Tidak ada staf yang cocok" : "Belum ada staf"}
           action={filtered ? <Link href="/admin/staff" className={buttonVariants({ variant: "outline", size: "sm" })}>Tampilkan semua</Link> : undefined}
         >
-          {!filtered && "Staf dibuat lewat bootstrap console di RUNBOOK."}
+          {!filtered && "Staf ditambahkan oleh tim teknis lewat pengaturan server."}
         </EmptyState>
       ) : (
         <Table cards stickyHeader aria-label="Daftar staf">

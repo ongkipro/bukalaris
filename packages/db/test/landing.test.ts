@@ -240,8 +240,8 @@ describe("landing: block helpers", () => {
 
 describe("landing: storefront route group keeps Log System modules", () => {
   it("ignores the (shop) and surface route groups in Next route paths", () => {
-    expect(moduleForRoute("/app/(storefront)/s/[store]/(shop)/cart/page")).toBe("storefront.cart");
-    expect(moduleForRoute("/app/(storefront)/s/[store]/(shop)/cart/page")).toBe(moduleForRoute("/app/s/[store]/cart/page"));
+    expect(moduleForRoute("/app/(storefront)/s/[store]/(shop)/keranjang/page")).toBe("storefront.cart");
+    expect(moduleForRoute("/app/(storefront)/s/[store]/(shop)/keranjang/page")).toBe(moduleForRoute("/app/s/[store]/keranjang/page"));
     expect(moduleForRoute("/app/(storefront)/s/[store]/(shop)/page")).toBe("storefront.catalog");
     expect(moduleForRoute("/app/(seller)/seller/products/page")).toBe("seller.products");
   });

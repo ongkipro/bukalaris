@@ -85,7 +85,7 @@ export default async function SellerHome({ searchParams }: PageProps<"/seller">)
   const lastDay = new Date(d.range.to.getTime() - 1);
   const days = { period, fromDay: tanggalIso(d.range.from), toDay: tanggalIso(startOfJakartaDay(lastDay)) };
   const income = [...(d.collected && (d.collected.totalIdr > 0 || kpi.total > 0) ? collectedRows(d.collected) : []), ...refundRows(d.money)];
-  const money = orderMoney(d.money);
+  const money = orderMoney(d.money, days);
   const waiting = work.confirmCod + work.transferToCheck + work.onHold + work.toProcess + work.toShip;
   const hourly = trend.granularity === "hour";
   const query = custom ? `from=${sp.from}&to=${sp.to}${back ? `&dari=${back.value}` : ""}` : period === "today" ? "" : `period=${period}`;
@@ -147,9 +147,9 @@ export default async function SellerHome({ searchParams }: PageProps<"/seller">)
               {income.length > 0 && <div><h3 className="text-xs text-muted-foreground">Diterima di periode ini</h3><MoneyRows rows={income} /></div>}
               {money && (
                 <div className="grid grid-cols-[minmax(0,1fr)] gap-3">
-                  <Total label="Dari pesanan di periode ini" value={<span data-testid="money-order-value">{rupiah(money.total)}</span>} />
+                  <Total href={ordersHref(days)} label="Dari pesanan di periode ini" value={<span data-testid="money-order-value">{rupiah(money.total)}</span>} />
                   <ShareBar label="Uang dari pesanan di periode ini" unit="rupiah" parts={money.parts} />
-                  <p className="text-xs text-muted-foreground tabular-nums"><Link href={ordersHref(days)} className="underline underline-offset-4 hover:text-foreground">{angka(money.orders)} pesanan</Link>, termasuk ongkir untuk kurir <span data-testid="kpi-shipping">{rupiah(kpi.shippingCollected)}</span></p>
+                  <p className="text-xs text-muted-foreground tabular-nums"><Link href={ordersHref(days)} className="inline-flex min-h-6 items-center underline underline-offset-4 hover:text-foreground max-sm:min-h-11">{angka(money.orders)} pesanan</Link>, termasuk ongkir untuk kurir <span data-testid="kpi-shipping">{rupiah(kpi.shippingCollected)}</span></p>
                   {held(d.money) && <p className="text-sm text-muted-foreground">{held(d.money)}</p>}
                 </div>
               )}

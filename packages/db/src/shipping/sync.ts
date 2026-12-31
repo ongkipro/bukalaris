@@ -194,7 +194,7 @@ export async function setWebhookSecret(scope: SellerScope, raw: unknown): Promis
       .set({ sealedWebhookSecret: sealed.sealedKey, webhookKeyId: sealed.keyId, webhookSealedAt: sealed.sealedAt, webhookFingerprint: acct.keyFingerprint, webhookEnvironment: acct.environment, stepUpRef: input.proofId, revision: sql`${storeShippingSync.revision} + 1` as unknown as number, updatedAt: new Date() })
       .where(eq(storeShippingSync.storeId, scope.storeId));
     await tx.insert(auditLog).values({ storeId: scope.storeId, actorUserId: scope.userId, actorCapability: "integrations.manage", action: "provider.webhook_secret.set", subjectKind: "provider_account", subjectId: WEBHOOK_SECRET_SUBJECT, accessLevel: "write", outcome: "allowed", reason: `environment=${acct.environment}; fingerprint=${keyFingerprint("shipping_credentials", secret)}` });
-    await notifyOwners(tx, scope, `Webhook Secret kurir toko ${scope.storeName} diubah`, `Webhook Secret akun kurir toko ${scope.storeName} disimpan oleh pemilik toko. Secret tidak pernah ditampilkan atau dikirim lewat e-mail. Jika bukan kamu, segera amankan akunmu dan periksa Pengiriman di Seller Admin.`);
+    await notifyOwners(tx, scope, `Webhook Secret kurir toko ${scope.storeName} diubah`, `Webhook Secret akun kurir toko ${scope.storeName} disimpan oleh pemilik toko. Isinya tidak pernah kami tampilkan atau kirim lewat email. Bukan kamu? Segera ganti kata sandi akunmu, lalu cek Pengiriman di Seller Admin.`);
   });
 }
 
@@ -212,7 +212,7 @@ export async function removeWebhookSecret(scope: SellerScope, raw: unknown): Pro
       .returning({ storeId: storeShippingSync.storeId });
     if (rows.length === 0) throw new DomainError("not_set", "Belum ada Webhook Secret tersimpan.");
     await tx.insert(auditLog).values({ storeId: scope.storeId, actorUserId: scope.userId, actorCapability: "integrations.revoke", action: "provider.webhook_secret.remove", subjectKind: "provider_account", subjectId: WEBHOOK_SECRET_SUBJECT, accessLevel: "write", outcome: "allowed" });
-    await notifyOwners(tx, scope, `Webhook Secret kurir toko ${scope.storeName} dihapus`, `Webhook Secret akun kurir toko ${scope.storeName} dihapus oleh pemilik toko. Status paket tetap diperbarui otomatis secara berkala.`);
+    await notifyOwners(tx, scope, `Webhook Secret kurir toko ${scope.storeName} dihapus`, `Webhook Secret akun kurir toko ${scope.storeName} dihapus oleh pemilik toko. Status paket tetap diperbarui otomatis, tapi tidak langsung.`);
   });
 }
 

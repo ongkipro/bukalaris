@@ -53,14 +53,14 @@ describe("feed items", () => {
     expect(m).toMatchObject({ title: "Kaos toko-a - M", price: 125_000, inStock: true, brand: "Toko toko-a", description: "Kaos toko-a - M" });
     expect(l).toMatchObject({ title: "Kaos toko-a - L", price: 130_000, inStock: false });
     // No readable slug → the catalog id is the canonical segment; image is the cover on the store base.
-    expect(m!.link).toBe(`http://localhost:3280/s/toko-a/products/${groupId}`);
+    expect(m!.link).toBe(`http://localhost:3280/s/toko-a/produk/${groupId}`);
     expect(m!.imageLink).toMatch(/^http:\/\/localhost:3280\/s\/toko-a\/media\/[0-9]+$/);
     expect(items.some((i) => i.title.startsWith("Totebag"))).toBe(false);
     // Give the skipped product an image and a readable slug: it appears with the slug URL.
     await cover(a.storeId, noImage);
     const again = await feedItems(a.sf);
     expect(again.skipped).toBe(0);
-    expect(again.items.map((i) => i.link).at(-1)).toBe("http://localhost:3280/s/toko-a/products/totebag");
+    expect(again.items.map((i) => i.link).at(-1)).toBe("http://localhost:3280/s/toko-a/produk/totebag");
   });
 
   it("archiving a product removes its variants from the feed; stock drives availability", async () => {
@@ -79,7 +79,7 @@ describe("feed items", () => {
       // The feed is fetched on app.<platform root> (APP_ORIGIN); its links must name the store host on the store root.
       Object.assign(process.env, { PLATFORM_ROOT_DOMAIN: "bukalaris.com", STORE_ROOT_DOMAIN: "bukalaris.id", PLATFORM_ORIGIN: "https://bukalaris.com", APP_ORIGIN: "https://app.bukalaris.com" });
       const [i] = (await feedItems(a.sf)).items;
-      expect(i!.link).toMatch(/^https:\/\/toko-a\.bukalaris\.id\/products\/[0-9]+$/);
+      expect(i!.link).toMatch(/^https:\/\/toko-a\.bukalaris\.id\/produk\/[0-9]+$/);
       expect(i!.imageLink).toMatch(/^https:\/\/toko-a\.bukalaris\.id\/media\/[0-9]+$/);
       expect(tag(renderGoogleRss([i!], { storeName: "Toko A", link: "https://toko-a.example" }), "link")).toBe("https://toko-a.example");
     } finally {
@@ -108,7 +108,7 @@ describe("renderers", () => {
     price: 125_000,
     sale: null,
     inStock: true,
-    link: "https://toko-a.bukalaris.com/products/kaos?a=1&b=2",
+    link: "https://toko-a.bukalaris.com/produk/kaos?a=1&b=2",
     imageLink: "https://toko-a.bukalaris.com/media/5",
     brand: "Toko A & B",
     googleCategoryId: null,
@@ -172,7 +172,7 @@ describe("renderers", () => {
     expect(tag(i!, "g:item_group_id")).toBe("10000");
     expect(tag(i!, "g:title")).toBe("Kaos &quot;Premium&quot; &amp; &lt;Co&gt; - L");
     expect(tag(i!, "g:description")).toBe("Bahan katun, &apos;adem&apos;; cocok untuk &gt; 30°C — Ünïcödé 😀");
-    expect(tag(i!, "g:link")).toBe("https://toko-a.bukalaris.com/products/kaos?a=1&amp;b=2");
+    expect(tag(i!, "g:link")).toBe("https://toko-a.bukalaris.com/produk/kaos?a=1&amp;b=2");
     expect(tag(i!, "g:image_link")).toBe(item.imageLink);
     expect(tag(i!, "g:price")).toBe("125000 IDR");
     expect(tag(i!, "g:availability")).toBe("in_stock");

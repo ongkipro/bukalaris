@@ -37,7 +37,7 @@ const stockOf = async (title: string) => Number((await sql`select v.stock from v
 
 /** A buyer types the checkout and leaves; the sweep then finds the session idle. */
 async function leaveCart(page: Page, name: string) {
-  await page.goto(`/s/toko-a/products/${SLUG}`);
+  await page.goto(`/s/toko-a/produk/${SLUG}`);
   await page.getByRole("spinbutton", { name: "Jumlah" }).fill("2");
   await page.getByRole("button", { name: "Tambah ke keranjang" }).click();
   await page.getByRole("link", { name: "Checkout" }).click();

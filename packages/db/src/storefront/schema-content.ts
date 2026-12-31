@@ -46,6 +46,8 @@ export const collectionProduct = pgTable(
   ],
 );
 
+export const PAGE_KINDS = ["page", "post"] as const;
+export type PageKind = (typeof PAGE_KINDS)[number];
 export const page = pgTable(
   "page",
   {
@@ -61,10 +63,23 @@ export const page = pgTable(
     publishedTitle: text("published_title"),
     publishedBody: text("published_body"),
     publishedAt: timestamp("published_at", { withTimezone: true }),
+    /** D-122: `post` is an article of the store's blog (`/blog/<slug>`), `page` a page at the root of the store. Both share one set of addresses. */
+    kind: text("kind", { enum: PAGE_KINDS }).notNull().default("page"),
+    /** The picture above an article, an image of the store's library. Applies on every save, like the address. */
+    coverMediaId: bigint("cover_media_id", { mode: "number" }),
+    /** One word for what an article is about ("Resep"); its page is `/blog/kategori/<slug of it>`. Applies on every save. */
+    category: text("category"),
+    /** The day an article first went live; `published_at` moves with every publish. */
+    firstPublishedAt: timestamp("first_published_at", { withTimezone: true }),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
   (t) => [
+    foreignKey({ name: "page_cover_fk", columns: [t.storeId, t.coverMediaId], foreignColumns: [media.storeId, media.id] }),
+    index("page_store_kind_idx").on(t.storeId, t.kind, t.status, t.firstPublishedAt),
+    check("page_kind_chk", sql`${t.kind} in ('page', 'post')`),
+    check("page_post_chk", sql`${t.kind} = 'post' or (${t.coverMediaId} is null and ${t.category} is null)`),
+    check("page_category_chk", sql`length(btrim(${t.category})) between 1 and 40`),
     unique("page_store_id_uq").on(t.storeId, t.id), // T-170: a menu item points at its page together with the store
     unique("page_store_slug_uq").on(t.storeId, t.slug),
     check("page_status_chk", sql`${t.status} in ('draft', 'published')`),

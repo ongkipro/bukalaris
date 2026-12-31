@@ -61,7 +61,7 @@ and store still applies.
 - A secondary active host redirects `GET`/`HEAD` storefront HTML to primary;
   unsafe methods and API paths are not silently transformed. As built (T-15): one
   308 with `Cache-Control: no-store` (the owner may choose again), path and query
-  kept, for pages, landing pages and `/r/<token>`. `/cart`, `/checkout`, `/o`,
+  kept, for pages, landing pages and `/r/<token>`. `/keranjang`, `/checkout`, `/o`,
   `/media`, `/logo` and the API answer on the host that was asked, because the cart
   cookie lives on one host. `<slug>.<store root>` counts as a host of the store.
 - Storefront canonical URL, OpenGraph URL, sitemap and cache partitioning use

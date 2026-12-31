@@ -87,7 +87,7 @@ export default async function AccessReviewsPage({ searchParams }: PageProps<"/ad
             {list.rows.map((p) => (
               <li key={p.operatorUserId} className="py-1" data-testid={`review-${p.email}`}>
                 <Disclosure title={<span className="[overflow-wrap:anywhere]">{p.name} <span className="font-normal text-muted-foreground">{p.email}</span></span>} meta={`${p.reviewed} dari ${p.grants.length} ditinjau`} open={p === opened}>
-                  <form className="grid gap-5 pb-4" aria-label={`Izin ${p.name}`}>
+                  <form className="group/review grid gap-5 pb-4" aria-label={`Izin ${p.name}`}>
                     <CsrfField />
                     {byArea(p.grants).map(({ area, items }) => (
                       <fieldset key={area} className="grid gap-1">
@@ -98,7 +98,7 @@ export default async function AccessReviewsPage({ searchParams }: PageProps<"/ad
                     {p.own ? (
                       <p className="text-muted-foreground">Izinmu sendiri ditinjau oleh orang lain.</p>
                     ) : (
-                      <div className="flex flex-wrap items-end gap-2">
+                      <div className="flex flex-wrap items-end gap-2 border-t bg-card pt-3 group-has-[input[name=capabilities]:checked]/review:sticky group-has-[input[name=capabilities]:checked]/review:bottom-0 group-has-[input[name=capabilities]:checked]/review:z-10 group-has-[input[name=capabilities]:checked]/review:-mx-4 group-has-[input[name=capabilities]:checked]/review:rounded-b-xl group-has-[input[name=capabilities]:checked]/review:px-4 group-has-[input[name=capabilities]:checked]/review:py-3 group-has-[input[name=capabilities]:checked]/review:shadow-[0_-6px_16px_-6px_rgba(24,27,52,0.12)] sm:group-has-[input[name=capabilities]:checked]/review:-mx-6 sm:group-has-[input[name=capabilities]:checked]/review:px-6">
                         <div className="grid min-w-0 flex-1 basis-56 gap-1.5"><Label htmlFor={`alasan-${p.operatorUserId}`}>Alasan</Label><Input id={`alasan-${p.operatorUserId}`} name="reason" required minLength={5} maxLength={500} /></div>
                         <TickAll name="capabilities" label="Centang semua" />
                         <SubmitButton formAction={reviewGrantsAction.bind(null, p.operatorUserId, "confirmed", here)} pendingText="Menyimpan…">Tetap berlaku<TickedCount name="capabilities" /></SubmitButton>

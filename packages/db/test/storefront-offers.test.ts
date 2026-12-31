@@ -227,7 +227,7 @@ describe("sitemap (C38)", () => {
     await createPage(a.owner, { title: "Konsep", slug: "konsep-halaman", body: "Rahasia", status: "draft" });
     const [p] = await platform.select({ slug: product.slug, catalogId: product.catalogId }).from(product).where(eq(product.id, a.productId));
     const paths = (await storefrontSitemap(a.sf)).map((u) => u.path);
-    expect(paths).toEqual(["", "/collections/pilihan-toko-a", "/pages/tentang-toko-a", `/products/${p!.slug ?? p!.catalogId}`]);
+    expect(paths).toEqual(["", "/kategori/pilihan-toko-a", "/tentang-toko-a", `/produk/${p!.slug ?? p!.catalogId}`]);
     expect(await storefrontSitemap(a.sf, 2)).toHaveLength(2);
     await platform.update(store).set({ status: "suspended" }).where(eq(store.id, a.storeId));
     expect((await storefrontSitemap(b.sf)).some((u) => u.path.includes("toko-a"))).toBe(false);

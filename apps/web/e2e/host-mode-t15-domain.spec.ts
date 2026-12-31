@@ -94,20 +94,20 @@ test("a domain nobody connected is refused; a connected one serves its store and
 
 test("reads of the storefront end on the primary domain, in one step and never for the cart, checkout or a write", async () => {
   for (const from of [`${shop.slug}.${STORE}`, second]) {
-    const res = await at(from, "/products/kaos-domain?utm_source=x");
-    expect([res.status, res.headers.location, res.headers["cache-control"]]).toEqual([308, `${origin(www)}/products/kaos-domain?utm_source=x`, "no-store"]);
-    for (const path of ["/cart", "/checkout"]) expect((await at(from, path)).status, path).not.toBe(308);
+    const res = await at(from, "/produk/kaos-domain?utm_source=x");
+    expect([res.status, res.headers.location, res.headers["cache-control"]]).toEqual([308, `${origin(www)}/produk/kaos-domain?utm_source=x`, "no-store"]);
+    for (const path of ["/keranjang", "/checkout"]) expect((await at(from, path)).status, path).not.toBe(308);
   }
-  expect((await at(www, "/products/kaos-domain")).status).toBe(200);
-  const page = (await at(www, "/products/kaos-domain")).text;
-  expect(page).toContain(`<link rel="canonical" href="https://${www}/products/kaos-domain"/>`);
-  expect((await at(www, "/sitemap.xml")).text).toContain(`<loc>https://${www}/products/kaos-domain</loc>`);
+  expect((await at(www, "/produk/kaos-domain")).status).toBe(200);
+  const page = (await at(www, "/produk/kaos-domain")).text;
+  expect(page).toContain(`<link rel="canonical" href="https://${www}/produk/kaos-domain"/>`);
+  expect((await at(www, "/sitemap.xml")).text).toContain(`<loc>https://${www}/produk/kaos-domain</loc>`);
   expect((await at(www, "/robots.txt")).text).toContain(`Sitemap: https://${www}/sitemap.xml`);
 
   // The owner goes back to the store's address: the same links turn around, and nothing goes in circles.
   await primary(null);
-  expect((await at(www, "/products/kaos-domain")).headers.location).toBe(`${origin(`${shop.slug}.${STORE}`)}/products/kaos-domain`);
-  expect((await at(`${shop.slug}.${STORE}`, "/products/kaos-domain")).status).toBe(200);
+  expect((await at(www, "/produk/kaos-domain")).headers.location).toBe(`${origin(`${shop.slug}.${STORE}`)}/produk/kaos-domain`);
+  expect((await at(`${shop.slug}.${STORE}`, "/produk/kaos-domain")).status).toBe(200);
   await primary(www);
 });
 
@@ -132,7 +132,7 @@ for (const width of [320, 1280]) {
     const buyer = await browser.newContext({ baseURL: origin(www), viewport: { width, height: 900 } });
     try {
       const page = await buyer.newPage();
-      await page.goto("/products/kaos-domain");
+      await page.goto("/produk/kaos-domain");
       await page.getByRole("button", { name: "Tambah ke keranjang" }).click(); // the cart's CSRF audience is this host
       await expect(page.getByRole("heading", { name: "Keranjang", exact: true })).toBeVisible();
       await page.getByRole("link", { name: "Checkout", exact: true }).click();

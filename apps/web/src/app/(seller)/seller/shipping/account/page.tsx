@@ -109,7 +109,7 @@ export default async function MengantarAccountPage({ searchParams }: PageProps<"
                   <p className="text-muted-foreground">Tab Webhook belum ada? Minta tim Mengantar mengaktifkannya.</p>
                   <div className="flex flex-wrap items-center gap-2">
                     <code className="min-w-0 rounded bg-canvas px-2 py-1 font-mono text-xs break-all" data-testid="webhook-url">{sync.webhookUrl}</code>
-                    <CopyButton value={sync.webhookUrl} label="alamat webhook" />
+                    <CopyButton value={sync.webhookUrl} label="alamat webhook" daily />
                   </div>
                 </div>
                 <div className="grid gap-2">
@@ -118,9 +118,9 @@ export default async function MengantarAccountPage({ searchParams }: PageProps<"
                   <p className="text-muted-foreground" data-testid="webhook-last">{sync.webhook.lastWebhookAt ? `Webhook terakhir diterima ${tanggal(sync.webhook.lastWebhookAt)}.` : "Belum ada webhook yang diterima."}</p>
                 </div>
                 {owner && !mfa && (
-                  <p role="note" data-testid="mfa-needed">
+                  <p role="note" className="rounded-lg bg-warning-soft px-4 py-3 text-sm" data-testid="mfa-needed">
                     Secret baru bisa disimpan setelah verifikasi dua langkah aktif.{" "}
-                    <Link href="/account/security?next=/seller/shipping/account" className="inline-flex min-h-6 items-center font-medium underline underline-offset-4">Aktifkan di Keamanan akun</Link>
+                    <Link href="/account/security?next=/seller/shipping/account" className="inline-flex min-h-6 items-center font-medium underline underline-offset-4 max-sm:min-h-11">Aktifkan di Keamanan akun</Link>
                   </p>
                 )}
                 {owner && mfa &&

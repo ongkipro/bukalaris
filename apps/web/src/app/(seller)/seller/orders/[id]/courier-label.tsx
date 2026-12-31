@@ -10,7 +10,7 @@ import type { LabelFormats } from "../label-run";
 import { courierLabelAction, type CourierLabelState } from "./actions";
 
 /** T-162: the courier's own label of a parcel booked on the store's account, as a PDF that opens in a tab of its own. */
-export function CourierLabel({ orderId, formats }: { orderId: number; formats: LabelFormats }) {
+export function CourierLabel({ orderId, formats, primary = false }: { orderId: number; formats: LabelFormats; primary?: boolean }) {
   const [state, action] = useActionState<CourierLabelState, FormData>(courierLabelAction.bind(null, orderId), null);
   return (
     <form id="label" action={action} className="flex scroll-mt-24 flex-wrap items-end gap-2" aria-label="Label resmi kurir">
@@ -25,8 +25,8 @@ export function CourierLabel({ orderId, formats }: { orderId: number; formats: L
           </NativeSelect>
         </div>
       )}
-      <SubmitButton variant="outline" pendingText="Menyiapkan label…">{state?.waiting ? "Cek label" : "Cetak label"}</SubmitButton>
-      {state?.url && <a href={state.url} target="_blank" rel="noopener noreferrer" className={buttonVariants({ variant: "outline" })}>Buka label</a>}
+      <SubmitButton variant={primary && !state?.url ? "default" : "outline"} className="max-sm:h-11" pendingText="Menyiapkan label…">{state?.waiting ? "Cek label" : "Cetak label"}</SubmitButton>
+      {state?.url && <a href={state.url} target="_blank" rel="noopener noreferrer" className={buttonVariants({ variant: primary ? "default" : "outline", className: "max-sm:h-11" })}>Buka label</a>}
       <p role={state?.error ? "alert" : "status"} className={state?.error ? "basis-full text-sm text-destructive" : "basis-full text-sm text-muted-foreground empty:hidden"}>
         {state?.error ?? (state?.waiting ? "Label masih disiapkan. Tunggu sebentar, lalu cek lagi." : state?.url && "Label siap. Tautannya berlaku 15 menit.")}
       </p>

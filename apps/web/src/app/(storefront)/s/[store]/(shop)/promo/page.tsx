@@ -9,14 +9,15 @@ import { afterFlash, FlashStrip, fullRow } from "../_components/flash-strip";
 import { FreeShipping } from "../_components/free-shipping";
 import { Hero } from "../_components/hero";
 import { EmptyState, ProductGrid } from "../_components/product-grid";
-import { GRID_PAGE, gridHref, storeShell } from "../_lib";
+import { GRID_PAGE, gridHref, shareMeta, storeShell } from "../_lib";
 import { cardRatings } from "../_themes/parts";
 
 export async function generateMetadata({ params }: PageProps<"/s/[store]/promo">): Promise<Metadata> {
   const { store } = await params;
   const { scope } = await storeShell(store);
   const promo = await storefrontPromotions(scope);
-  return { title: promo ? `${promo.hub.title} — ${scope.storeName}` : scope.storeName };
+  if (!promo) return { title: scope.storeName };
+  return shareMeta(store, { title: `${promo.hub.title} — ${scope.storeName}`, path: "/promo", description: promo.hub.subtitle, image: promo.banner });
 }
 
 type Promo = NonNullable<Awaited<ReturnType<typeof storefrontPromotions>>>;
@@ -108,7 +109,7 @@ export default async function PromoPage({ params }: PageProps<"/s/[store]/promo"
           )}
           {promo.featured.length > 0 && (
             <nav aria-label="Koleksi promo">
-              <ul className="flex flex-wrap gap-x-6 text-sm">{promo.featured.map((c) => <li key={c.id}><Link href={`${base}/collections/${c.slug}`} className="inline-flex min-h-11 items-center font-medium underline-offset-4 hover:underline">{c.title}</Link></li>)}</ul>
+              <ul className="flex flex-wrap gap-x-6 text-sm">{promo.featured.map((c) => <li key={c.id}><Link href={`${base}/kategori/${c.slug}`} className="inline-flex min-h-11 items-center font-medium underline-offset-4 hover:underline">{c.title}</Link></li>)}</ul>
             </nav>
           )}
         </div>

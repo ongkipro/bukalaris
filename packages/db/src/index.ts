@@ -77,6 +77,7 @@ export * from "./ops/jobs/manage.ts";
 export * from "./ops/jobs/observability.ts";
 export * from "./shipping/shipping.ts";
 export * from "./ops/jobs/notify.ts";
+export { mailHtml } from "./ops/jobs/mail-html.ts";
 export * from "./storefront/signals.ts";
 export * from "./storefront/traffic.ts"; // T-180 (D-96)
 export { ORDER_SOURCES, TRAFFIC_DEVICES, TRAFFIC_SOURCES, type OrderSource, type TrafficDevice, type TrafficSource } from "./storefront/schema-traffic.ts";

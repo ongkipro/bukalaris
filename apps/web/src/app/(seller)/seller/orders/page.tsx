@@ -44,7 +44,7 @@ function paymentNote(method: keyof typeof paymentShortLabel, status: OrderStatus
   const at = method === "cod"
     ? status === "cancelled" || status === "returned" ? "tidak ditagih" : status === "completed" ? "ditagih kurir" : "bayar saat terima"
     : status === "cancelled" ? "" : "sudah dibayar";
-  return <>{paymentShortLabel[method]}{at && <span className="sm:max-xl:hidden"> · {at}</span>}</>;
+  return <>{paymentShortLabel[method]}{at && <span className="max-xl:hidden"> · {at}</span>}</>;
 }
 /** The one thing to know before the next step: a COD risk in two words (all reasons stand on the order), that a transfer can be checked now, or that the buyer still gets money back. */
 function Mark({ method, risks, proof, refund = false }: { method: keyof typeof paymentShortLabel; risks: readonly RiskReason[] | undefined; proof: boolean; refund?: boolean }) {
@@ -145,9 +145,23 @@ export default async function OrdersPage({ searchParams }: PageProps<"/seller/or
       )}
       {orders.length === 0 ? (
         narrowed ? (
-          <EmptyState filtered title={q ? `Tidak ada pesanan yang cocok dengan “${q.length > 60 ? `${q.slice(0, 60)}…` : q}”` : filtered ? "Tidak ada pesanan dengan filter ini" : `Tidak ada pesanan berstatus “${status ? orderStatusLabel[status] : tab.label}”`} action={<Link href={LIST} className={buttonVariants({ variant: "outline" })}>Lihat semua pesanan</Link>}>
-            {q ? "Coba nomor pesanan, nama, nomor HP, resi, SKU, atau nama produk." : undefined}
-          </EmptyState>
+          !filtered && !status && total > 0 && (tab.value === "konfirmasi" || tab.value === "belum-bayar" || tab.value === "perlu-dikirim") ? (
+            <EmptyState
+              kind="done"
+              title={
+                tab.value === "konfirmasi"
+                  ? "Tidak ada pesanan yang perlu dikonfirmasi"
+                  : tab.value === "belum-bayar"
+                    ? "Tidak ada pesanan yang belum dibayar"
+                    : "Tidak ada pesanan yang perlu dikirim"
+              }
+              action={<Link href={LIST} className={buttonVariants({ variant: "outline", size: "sm", className: "max-sm:h-11" })}>Lihat semua pesanan</Link>}
+            />
+          ) : (
+            <EmptyState filtered title={q ? `Tidak ada pesanan yang cocok dengan “${q.length > 60 ? `${q.slice(0, 60)}…` : q}”` : filtered ? "Tidak ada pesanan dengan filter ini" : `Tidak ada pesanan berstatus “${status ? orderStatusLabel[status] : tab.label}”`} action={<Link href={LIST} className={buttonVariants({ variant: "outline" })}>Lihat semua pesanan</Link>}>
+              {q ? "Coba nomor pesanan, nama, nomor HP, resi, SKU, atau nama produk." : undefined}
+            </EmptyState>
+          )
         ) : (
           <EmptyState pose="packing" title="Belum ada pesanan">Bagikan link tokomu, pesanan pertama langsung muncul di sini.</EmptyState>
         )
@@ -185,7 +199,7 @@ export default async function OrdersPage({ searchParams }: PageProps<"/seller/or
                       const resi = f?.trackingNumber ?? o.trackingNumber;
                       const coded = o.uniqueCode > 0 && o.status === "awaiting_payment";
                       const own = jobs(o);
-                      const next = fulfil && nextStep({ id: o.id, status: o.status, actions, back: here, leadId, transfer: pay && o.paymentMethod === "bank_transfer" });
+                      const next = fulfil && nextStep({ id: o.id, status: o.status, actions, back: here, leadId, transfer: pay && o.paymentMethod === "bank_transfer", bookable: own.includes("book") });
                       return (
                         <TableRow key={o.id} href={orderHref(o.id, here)} data-testid="order-row">
                           {picks && (
@@ -225,12 +239,12 @@ export default async function OrdersPage({ searchParams }: PageProps<"/seller/or
                           </TableCell>
                           <TableCell numeric place="amount" className="max-sm:pl-0!">
                             <span className="block font-medium">{rupiah(o.billIdr)}</span>
-                            <span className="block text-xs text-muted-foreground max-sm:ml-auto max-sm:max-w-28 max-sm:whitespace-normal">{Mark({ method: o.paymentMethod, risks: risks.get(o.id), proof: o.proofWaiting, refund: o.refundOwed }) ?? (coded ? null : paymentNote(o.paymentMethod, o.status))}</span>
+                            <span className="block text-xs text-muted-foreground max-sm:ml-auto max-sm:max-w-36 max-sm:whitespace-normal">{Mark({ method: o.paymentMethod, risks: risks.get(o.id), proof: o.proofWaiting, refund: o.refundOwed }) ?? (coded ? null : paymentNote(o.paymentMethod, o.status))}</span>
                             {coded && <span className="block text-xs text-muted-foreground" data-testid="order-transfer"><span className="max-sm:hidden">Transfer {rupiah(o.billIdr + o.uniqueCode)}</span><span className="sm:hidden">+ kode {o.uniqueCode}</span></span>}
                           </TableCell>
-                          <TableCell place="state" className="max-sm:-ml-2">
+                          <TableCell place="state">
                             <span className="grid justify-items-start gap-0.5">
-                              {fulfil ? <StatusMenu id={o.id} status={o.status} hasPhysical={o.hasPhysical} back={here} /> : <OrderStatusBadge status={o.status} />}
+                              {fulfil ? <StatusMenu id={o.id} status={o.status} hasPhysical={o.hasPhysical} back={here} bookable={own.includes("book")} /> : <OrderStatusBadge status={o.status} />}
                               {o.replacedBy ? <span className="text-xs text-muted-foreground" data-testid="order-replaced">Diganti #{o.replacedBy}</span> : <Standing order={o} f={f} back={here} />}
                             </span>
                           </TableCell>
@@ -295,7 +309,7 @@ const slipsItem = (ids: readonly number[]) =>
   ids.length > 0 && ids.length <= BATCH_MAX && { label: `Cetak ${ids.length} slip`, icon: <PrinterIcon />, href: `${LIST}/print?ids=${ids.join(",")}`, note: "Paket di halaman ini" };
 
 /** The one most likely step. Confirming and starting to process need nothing else, so they happen here; the rest opens the order at its actions. */
-function nextStep({ id, status, actions, back, leadId, transfer = false }: { id: number; status: OrderStatus; actions: readonly string[]; back: string; leadId: number | undefined; /** A bank transfer that this member may confirm. */ transfer?: boolean }) {
+function nextStep({ id, status, actions, back, leadId, transfer = false, bookable = false }: { id: number; status: OrderStatus; actions: readonly string[]; back: string; leadId: number | undefined; /** A bank transfer that this member may confirm. */ transfer?: boolean; /** Opens the in-place booking sheet on the list. */ bookable?: boolean }) {
   const variant = id === leadId ? "default" : "outline";
   const sr = <span className="sr-only"> pesanan #{id}</span>;
   const step = quickStep(status, actions);
@@ -311,7 +325,7 @@ function nextStep({ id, status, actions, back, leadId, transfer = false }: { id:
   const label = status === "processing" ? "Kirim" : status === "on_hold" ? "Tinjau" : status === "awaiting_payment" && transfer ? "Cek transfer" : null;
   if (!label) return null;
   return (
-    <Link href={orderHref(id, back, "actions")} className={buttonVariants({ variant, size: "sm", className: "max-sm:h-11 xl:min-w-24" })}>
+    <Link href={orderHref(id, back, "actions")} data-row-book={label === "Kirim" && bookable ? id : undefined} className={buttonVariants({ variant, size: "sm", className: "max-sm:h-11 xl:min-w-24" })}>
       {label}{sr}
     </Link>
   );
@@ -371,12 +385,13 @@ const Views = ({ current, narrowing }: { current: "list" | "board"; narrowing: N
 };
 
 /** The status badge as the place to change the status: the next step, then the ways to stop the order. A finished order has a plain badge. */
-function StatusMenu({ id, status, hasPhysical, back }: { id: number; status: OrderStatus; hasPhysical: boolean; back: string }) {
+function StatusMenu({ id, status, hasPhysical, back, bookable = false }: { id: number; status: OrderStatus; hasPhysical: boolean; back: string; bookable?: boolean }) {
   const actions = allowedActions(status, hasPhysical);
   const badge = <OrderStatusBadge status={status} />;
   const items = [
     actions.includes("confirm") && { label: "Konfirmasi", note: "Status jadi Baru", icon: <CheckIcon />, action: listOrderAction.bind(null, id, "confirm", back) },
     actions.includes("process") && { label: "Mulai proses", note: "Status jadi Diproses, belum ada resi", icon: <PackageIcon />, action: listOrderAction.bind(null, id, "process", back) },
+    bookable && status === "placed" && { label: "Booking kurir", note: "Langsung terbitkan resi", icon: <TruckIcon />, href: orderHref(id, back, "shipment") },
     actions.includes("ship") && { label: "Kirim", note: "Pembeli dapat resi", icon: <TruckIcon />, href: orderHref(id, back, "actions") },
     ...refusals(id, status, back, hasPhysical),
   ].filter((i) => !!i);
@@ -399,7 +414,7 @@ async function OrderBoard({ scope, asked, error, saved }: { scope: Awaited<Retur
   const here = `${LIST}?${queryOf({ view: "board", ...narrowing })}`;
   const count = (c: { statuses: readonly OrderStatus[] }) => c.statuses.reduce((n, s) => n + counts[s], 0);
   const listOf = (list: { tab?: string; status?: OrderStatus }, sort?: "oldest") => `${LIST}?${queryOf({ ...list, ...narrowing, sort })}`;
-  const jump = "inline-flex min-h-9 items-center gap-1.5 rounded-md font-medium text-muted-foreground hover:text-foreground";
+  const jump = "inline-flex min-h-9 items-center gap-1.5 rounded-md font-medium text-muted-foreground hover:text-foreground max-sm:min-h-11";
   const number = (n: number) => <span className="font-normal tabular-nums">{angka(n)}</span>;
   return (
     <section className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-4 sm:gap-6">

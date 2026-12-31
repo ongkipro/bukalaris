@@ -1,8 +1,8 @@
-import { and, asc, count, desc, eq, getTableColumns, ilike, inArray, isNotNull, isNull, max, or, sql, type SQL } from "drizzle-orm";
+import { and, asc, count, desc, eq, getTableColumns, ilike, inArray, isNotNull, isNull, max, ne, or, sql, type SQL } from "drizzle-orm";
 import { z } from "zod";
-import { accountStatusEvent, ACCENTS, type Accent, auditLog, CUSTOM_TEMPLATES, collection, collectionProduct, landingPage, landingPageRevision, media, membership, order, page, product, promoHub, store, type Template, TEMPLATES, user, variant } from "../schema.ts";
+import { accountStatusEvent, ACCENTS, type Accent, auditLog, CUSTOM_TEMPLATES, collection, collectionProduct, landingPage, landingPageRevision, media, membership, order, page, PAGE_KINDS, type PageKind, product, promoHub, store, type Template, TEMPLATES, user, variant } from "../schema.ts";
 import { DomainError, requireCap, type OperatorScope, type SellerScope, type StorefrontScope } from "../platform/scoped.ts";
-import { isReservedHostLabel, RESERVED_ROUTE_ROOTS, surfaceOriginsFromEnv, validClaimableLabel } from "../platform/host.ts";
+import { isReservedHostLabel, RESERVED_PAGE_SLUGS, surfaceOriginsFromEnv, validClaimableLabel } from "../platform/host.ts";
 import { inStore } from "../platform/tenant.ts";
 import { canonicalSlug, lockProduct, slugifyTitle } from "../seller/commerce/catalog.ts";
 import { withPersonalDataAccess } from "../ops/console-access.ts";
@@ -27,9 +27,9 @@ const slug = z
   .string()
   .trim()
   .toLowerCase()
-  .min(1, "Slug wajib diisi.")
+  .min(1, "Alamat link wajib diisi.")
   .max(80)
-  .regex(/^[a-z0-9]+(-[a-z0-9]+)*$/, "Slug hanya huruf kecil, angka dan tanda hubung.");
+  .regex(/^[a-z0-9]+(-[a-z0-9]+)*$/, "Alamat link hanya huruf kecil, angka dan tanda hubung.");
 const publish = z.enum(["draft", "published"]);
 /** A new collection or page whose address was left empty gets one from its title. Two at once: the unique constraint answers the second. */
 async function withSlug(raw: unknown, word: string, taken: () => Promise<readonly string[]>): Promise<unknown> {
@@ -426,13 +426,20 @@ export async function restoreToCollection(scope: SellerScope, collectionId: numb
 // CMS pages.
 // ---------------------------------------------------------------------------
 /** Storefront and platform routes a page can never claim (DATA-6 "reserved routes"). */
-export const RESERVED_PAGE_SLUGS = new Set(Object.keys(RESERVED_ROUTE_ROOTS));
+export { RESERVED_PAGE_SLUGS };
+export type { PageKind };
 
 export const pageInput = z.strictObject({
   title: z.string().trim().min(1, "Judul wajib diisi.").max(200),
   slug: slug.refine((s) => !RESERVED_PAGE_SLUGS.has(s), "Alamat link ini dicadangkan untuk rute toko."),
   body: z.string().max(50_000).default(""),
   status: publish.default("draft"),
+  /** D-122. An article is a page of the blog; the kind never changes. */
+  kind: z.enum(PAGE_KINDS).default("page"),
+  /** Articles only. Left out on a save, the cover stays. */
+  coverMediaId: z.union([z.literal("").transform(() => null), z.coerce.number().int().positive()]).nullish(),
+  /** Articles only. Its address is made of its letters and digits, so it needs one of them. */
+  category: z.string().trim().max(40, "Nama kategori maksimal 40 karakter.").transform((v) => v.replace(/\s+/g, " ") || null).refine((v) => v === null || slugifyTitle(v), "Nama kategori harus berisi huruf.").nullish(),
 });
 export type PageInput = z.input<typeof pageInput>;
 
@@ -441,12 +448,20 @@ export type PageInput = z.input<typeof pageInput>;
  * copies the draft to the live snapshot (`discardPageDraft` and `unpublishPage` are the other two transitions).
  * The slug is the page's address and applies on every save, like a product slug.
  */
-export const pageSave = pageInput.omit({ status: true }).extend({ intent: z.enum(["save", "publish"]).default("save") });
+export const pageSave = pageInput.omit({ status: true, kind: true }).extend({ intent: z.enum(["save", "publish"]).default("save") });
 export const PAGE_STALE_EDIT = "Halaman ini sudah diubah di tempat lain setelah kamu membukanya. Formulir sekarang menampilkan versi terbaru; ulangi perubahanmu.";
 
 function pageError(err: unknown): never {
-  if (constraint(err) === "page_store_slug_uq") throw new DomainError("slug_taken", "Alamat link sudah dipakai halaman lain di toko ini.");
+  if (constraint(err) === "page_store_slug_uq") throw new DomainError("slug_taken", "Alamat link sudah dipakai halaman atau artikel lain di toko ini.");
   throw err;
+}
+
+/** The cover of an article is an image of the store's library, locked like a landing page's, so `removeStoreImage` sees this use or is seen here. */
+async function ownCover(tx: SellerScope["exec"], storeId: number, kind: PageKind, { coverMediaId: id, category }: { coverMediaId?: number | null | undefined; category?: string | null | undefined }) {
+  if (kind !== "post" && (id || category)) throw new DomainError("page_kind", "Hanya artikel blog yang punya gambar sampul dan kategori.");
+  if (!id) return;
+  const [m] = await tx.select({ id: media.id }).from(media).where(and(eq(media.storeId, storeId), eq(media.id, id), isNull(media.productId))).for("key share");
+  if (!m) throw notFound("Gambar sampul");
 }
 
 /** A starter text (page-starters.ts) goes live only when the seller has answered every blank. */
@@ -458,24 +473,25 @@ function assertNoBlank(p: { title: string; body: string }) {
 /** The working draft differs from the last published version (shown live while `status` is published). */
 const pageDraftAhead = sql<boolean>`(${page.publishedTitle} is not null and (${page.title} is distinct from ${page.publishedTitle} or ${page.body} is distinct from ${page.publishedBody}))`;
 
-export async function listPages(scope: SellerScope) {
+export async function listPages(scope: SellerScope, kind: PageKind = "page") {
   requireCap(scope, "catalog.read");
   return inStore(scope, async (scope) => {
     return scope.exec
-      .select({ id: page.id, title: page.title, slug: page.slug, status: page.status, draftAhead: pageDraftAhead, updatedAt: page.updatedAt })
+      .select({ id: page.id, title: page.title, slug: page.slug, status: page.status, category: page.category, draftAhead: pageDraftAhead, updatedAt: page.updatedAt })
       .from(page)
-      .where(eq(page.storeId, scope.storeId))
+      .where(and(eq(page.storeId, scope.storeId), eq(page.kind, kind)))
       .orderBy(desc(page.id));
   });
 }
 
-export async function getPage(scope: SellerScope, pageId: number) {
+/** `kind`: the editor of one kind does not open the other. */
+export async function getPage(scope: SellerScope, pageId: number, kind?: PageKind) {
   requireCap(scope, "catalog.read");
   return inStore(scope, async (scope) => {
     const [row] = await scope.exec
       .select({ ...getTableColumns(page), draftAhead: pageDraftAhead })
       .from(page)
-      .where(and(eq(page.storeId, scope.storeId), eq(page.id, pageId)));
+      .where(and(eq(page.storeId, scope.storeId), eq(page.id, pageId), kind && eq(page.kind, kind)));
     return row ?? null;
   });
 }
@@ -484,9 +500,10 @@ export async function createPage(scope: SellerScope, raw: unknown): Promise<numb
   requireCap(scope, "catalog.write");
   return inStore(scope, async (scope) => {
     const taken = async () => [...RESERVED_PAGE_SLUGS, ...(await scope.exec.select({ slug: page.slug }).from(page).where(eq(page.storeId, scope.storeId))).map((p) => p.slug)];
-    const input = pageInput.parse(await withSlug(raw, "halaman", taken));
+    const input = pageInput.parse(await withSlug(raw, (raw as { kind?: unknown } | null)?.kind === "post" ? "artikel" : "halaman", taken));
+    await ownCover(scope.exec, scope.storeId, input.kind, input);
     if (input.status === "published") assertNoBlank(input);
-    const live = input.status === "published" ? { publishedTitle: input.title, publishedBody: input.body, publishedAt: new Date() } : {};
+    const live = input.status === "published" ? { publishedTitle: input.title, publishedBody: input.body, publishedAt: new Date(), firstPublishedAt: new Date() } : {};
     try {
       const [p] = await scope.exec.insert(page).values({ ...input, ...live, storeId: scope.storeId }).returning({ id: page.id });
       return p!.id;
@@ -511,9 +528,10 @@ export async function updatePage(scope: SellerScope, pageId: number, raw: unknow
   const { intent, ...draft } = pageSave.parse(raw);
   if (intent === "publish") assertNoBlank(draft);
   return inStore(scope, async (scope) => {
-    await lockPage(scope.exec, scope.storeId, pageId, opts.expectedUpdatedAt);
+    const row = await lockPage(scope.exec, scope.storeId, pageId, opts.expectedUpdatedAt);
+    await ownCover(scope.exec, scope.storeId, row.kind, draft);
     const now = new Date();
-    const live = intent === "publish" ? { status: "published" as const, publishedTitle: draft.title, publishedBody: draft.body, publishedAt: now } : {};
+    const live = intent === "publish" ? { status: "published" as const, publishedTitle: draft.title, publishedBody: draft.body, publishedAt: now, firstPublishedAt: row.firstPublishedAt ?? now } : {};
     try {
       await scope.exec
         .update(page)
@@ -733,13 +751,14 @@ const storyImage = sql`s.id = ${media.storeId} and s.theme_config #> '{content,s
 /** The parts each theme shows until the seller saves a look for it, as `lookOf` reads them. */
 const themeParts = sql.raw(`'${JSON.stringify(Object.fromEntries(Object.entries(THEMES).map(([t, { look }]) => [t, look.parts])))}'::jsonb`);
 /**
- * Something a buyer can open now shows this image: the promo page that is switched on, the published revision of a published landing page, or the story on
+ * Something a buyer can open now shows this image: a published article, the promo page that is switched on, the published revision of a published landing page, or the story on
  * the home page of the theme in use.
  */
 const shownPublicly = sql`(exists (select 1 from ${promoHub} h where h.store_id = ${media.storeId} and h.enabled and h.banner_media_id = ${media.id})
   or exists (select 1 from ${store} s where ${storyImage} and coalesce(s.theme_config #> array['looks', s.template, 'parts'], ${themeParts} -> s.template) @> '"cerita"')
   or exists (select 1 from ${landingPage} l join ${landingPageRevision} r on r.store_id = l.store_id and r.id = l.published_revision_id
-    where l.store_id = ${media.storeId} and l.status = 'published' and ${showsImage}))`;
+    where l.store_id = ${media.storeId} and l.status = 'published' and ${showsImage})
+  or exists (select 1 from ${page} p where p.store_id = ${media.storeId} and p.status = 'published' and p.cover_media_id = ${media.id}))`;
 
 /** Upload for the store's library. The count is taken under a lock of the store's own library, so two uploads at once cannot pass the limit. */
 export async function addStoreImage(scope: SellerScope, bytes: Uint8Array, rawAlt: unknown, persist: Persist = async () => {}) {
@@ -755,9 +774,9 @@ export async function addStoreImage(scope: SellerScope, bytes: Uint8Array, rawAl
  * Where an image is used: the promo page's banner (also while the page is off), the story of the theme (also while hidden), or a landing page's draft or
  * published revision. Older revisions cannot come back, so they do not count.
  */
-export type ImageUse = { kind: "promo" } | { kind: "theme" } | { kind: "landing"; id: number; title: string };
+export type ImageUse = { kind: "promo" } | { kind: "theme" } | { kind: "landing" | "post"; id: number; title: string };
 /** The place as the seller knows it. */
-export const imageUseLabel = (use: ImageUse) => (use.kind === "promo" ? "Halaman promo" : use.kind === "theme" ? "Cerita toko di Tema" : `Landing page “${use.title}”`);
+export const imageUseLabel = (use: ImageUse) => (use.kind === "promo" ? "Halaman promo" : use.kind === "theme" ? "Cerita toko di Tema" : use.kind === "post" ? `Artikel “${use.title}”` : `Landing page “${use.title}”`);
 async function imageUses(tx: SellerScope["exec"], storeId: number, mediaId?: number): Promise<Map<number, ImageUse[]>> {
   const own = and(eq(media.storeId, storeId), isNull(media.productId), mediaId === undefined ? undefined : eq(media.id, mediaId));
   const banner = await tx.select({ id: media.id }).from(media).innerJoin(promoHub, and(eq(promoHub.storeId, media.storeId), eq(promoHub.bannerMediaId, media.id))).where(own);
@@ -768,11 +787,13 @@ async function imageUses(tx: SellerScope["exec"], storeId: number, mediaId?: num
     .innerJoin(landingPage, eq(landingPage.storeId, media.storeId))
     .where(and(own, sql`exists (select 1 from ${landingPageRevision} r where r.store_id = ${landingPage.storeId} and r.id in (${landingPage.draftRevisionId}, ${landingPage.publishedRevisionId}) and ${showsImage})`))
     .orderBy(asc(landingPage.id));
+  const posts = await tx.select({ id: media.id, pageId: page.id, title: page.title }).from(media).innerJoin(page, and(eq(page.storeId, media.storeId), eq(page.coverMediaId, media.id))).where(own).orderBy(asc(page.id));
   const uses = new Map<number, ImageUse[]>();
   const add = (id: number, use: ImageUse) => uses.set(id, [...(uses.get(id) ?? []), use]);
   for (const b of banner) add(b.id, { kind: "promo" });
   for (const m of story) add(m.id, { kind: "theme" });
   for (const p of pages) add(p.id, { kind: "landing", id: p.pageId, title: p.title });
+  for (const p of posts) add(p.id, { kind: "post", id: p.pageId, title: p.title });
   return uses;
 }
 
@@ -963,7 +984,7 @@ export async function listPublishedPages(scope: StorefrontScope | SellerScope) {
     return scope.exec
       .select({ id: page.id, title: sql<string>`${page.publishedTitle}`, slug: page.slug })
       .from(page)
-      .where(and(eq(page.storeId, scope.storeId), eq(page.status, "published")))
+      .where(and(eq(page.storeId, scope.storeId), eq(page.kind, "page"), eq(page.status, "published")))
       .orderBy(asc(page.id));
   });
 }
@@ -974,7 +995,52 @@ export async function getPublishedPage(scope: StorefrontScope, slugValue: string
       // The live snapshot only (D-48): a saved draft of a published page never reaches the storefront.
       .select({ id: page.id, title: sql<string>`${page.publishedTitle}`, slug: page.slug, body: sql<string>`${page.publishedBody}`, publishedAt: page.publishedAt })
       .from(page)
-      .where(and(eq(page.storeId, scope.storeId), eq(page.status, "published"), eq(page.slug, slugValue)));
+      .where(and(eq(page.storeId, scope.storeId), eq(page.kind, "page"), eq(page.status, "published"), eq(page.slug, slugValue)));
+    return p ?? null;
+  });
+}
+
+// D-122: the blog. Buyers see the live snapshot, newest article first.
+const published = (scope: StorefrontScope | SellerScope) => and(eq(page.storeId, scope.storeId), eq(page.kind, "post"), eq(page.status, "published"));
+const postCard = {
+  id: page.id,
+  title: sql<string>`${page.publishedTitle}`,
+  slug: page.slug,
+  category: page.category,
+  /** The first words of the text: enough for a card and a description. */
+  start: sql<string>`left(${page.publishedBody}, 600)`,
+  firstPublishedAt: sql<Date>`${page.firstPublishedAt}`.mapWith(page.firstPublishedAt),
+  publishedAt: sql<Date>`${page.publishedAt}`.mapWith(page.publishedAt),
+  cover: { id: media.id, alt: media.alt, width: media.width, height: media.height },
+};
+const coverJoin = and(eq(media.storeId, page.storeId), eq(media.id, page.coverMediaId));
+
+/** The store has an article to read, so the menu may lead to the blog. */
+export async function hasPublishedPosts(scope: StorefrontScope | SellerScope): Promise<boolean> {
+  return inStore(scope, async ({ exec }) => (await exec.select({ id: page.id }).from(page).where(published(scope)).limit(1)).length > 0);
+}
+
+export const POSTS_PER_PAGE = 12;
+/** The categories with a published article, by name. Two spellings with one address count as one. */
+export async function listPostCategories(scope: StorefrontScope): Promise<{ name: string; slug: string }[]> {
+  return inStore(scope, async ({ exec }) => {
+    const rows = await exec.selectDistinct({ name: page.category }).from(page).where(and(published(scope), isNotNull(page.category))).orderBy(asc(page.category));
+    return [...new Map(rows.map((r) => [slugifyTitle(r.name!)!, r.name!])).entries()].map(([slug, name]) => ({ slug, name }));
+  });
+}
+/** One page of the blog and how many articles there are. `except`: the article being read, for "Artikel lain". */
+export async function listPublishedPosts(scope: StorefrontScope, { page: n = 1, limit = POSTS_PER_PAGE, except, category }: { page?: number; limit?: number; except?: number; /** The slug of one. */ category?: string } = {}) {
+  return inStore(scope, async ({ exec }) => {
+    const names = category === undefined ? [] : (await exec.selectDistinct({ name: page.category }).from(page).where(and(published(scope), isNotNull(page.category)))).flatMap((r) => (slugifyTitle(r.name!) === category ? [r.name!] : []));
+    const where = and(published(scope), except === undefined ? undefined : ne(page.id, except), category === undefined ? undefined : inArray(page.category, names));
+    const posts = await exec.select(postCard).from(page).leftJoin(media, coverJoin).where(where).orderBy(desc(page.firstPublishedAt), desc(page.id)).limit(limit).offset((n - 1) * limit);
+    return { posts, total: await exec.$count(page, where) };
+  });
+}
+
+export async function getPublishedPost(scope: StorefrontScope, slugValue: string) {
+  return inStore(scope, async ({ exec }) => {
+    const [p] = await exec.select({ ...postCard, body: sql<string>`${page.publishedBody}` }).from(page).leftJoin(media, coverJoin).where(and(published(scope), eq(page.slug, slugValue)));
     return p ?? null;
   });
 }
@@ -989,15 +1055,16 @@ export async function storefrontSitemap(scope: StorefrontScope, max = SITEMAP_MA
   return inStore(scope, async (scope) => {
     const collections = await scope.exec.select({ slug: collection.slug, updatedAt: collection.updatedAt }).from(collection)
       .where(and(eq(collection.storeId, scope.storeId), eq(collection.status, "published"))).orderBy(asc(collection.id)).limit(max);
-    const pages = await scope.exec.select({ slug: page.slug, publishedAt: page.publishedAt }).from(page)
+    const pages = await scope.exec.select({ slug: page.slug, kind: page.kind, publishedAt: page.publishedAt }).from(page)
       .where(and(eq(page.storeId, scope.storeId), eq(page.status, "published"))).orderBy(asc(page.id)).limit(max);
     const products = await scope.exec.select({ slug: product.slug, catalogId: product.catalogId, updatedAt: product.updatedAt }).from(product)
       .where(sellable(scope)).orderBy(desc(product.id)).limit(max);
     return [
       { path: "" },
-      ...collections.map((c) => ({ path: `/collections/${c.slug}`, updatedAt: c.updatedAt })),
-      ...pages.map((p) => ({ path: `/pages/${p.slug}`, ...(p.publishedAt && { updatedAt: p.publishedAt }) })),
-      ...products.map((p) => ({ path: `/products/${canonicalSlug(p)}`, updatedAt: p.updatedAt })),
+      ...collections.map((c) => ({ path: `/kategori/${c.slug}`, updatedAt: c.updatedAt })),
+      ...(pages.some((p) => p.kind === "post") ? [{ path: "/blog" }] : []),
+      ...pages.map((p) => ({ path: p.kind === "post" ? `/blog/${p.slug}` : `/${p.slug}`, ...(p.publishedAt && { updatedAt: p.publishedAt }) })),
+      ...products.map((p) => ({ path: `/produk/${canonicalSlug(p)}`, updatedAt: p.updatedAt })),
     ].slice(0, max);
   });
 }

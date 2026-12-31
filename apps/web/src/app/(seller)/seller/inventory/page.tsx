@@ -144,13 +144,21 @@ export default async function InventoryPage({ searchParams }: PageProps<"/seller
             Tambah produk dulu, lalu atur stoknya di sini.
           </EmptyState>
         ) : rows.length === 0 ? (
-          <EmptyState
-            filtered
-            title={q ? `Tidak ada varian yang cocok dengan “${q}”` : current === "habis" ? "Tidak ada stok yang habis" : current === "menipis" ? "Tidak ada stok yang menipis" : "Tidak ada varian yang cocok"}
-            action={<Link href={LIST} className={buttonVariants({ variant: "outline" })}>Lihat semua varian</Link>}
-          >
-            {q ? "Coba nama produk, varian, atau SKU." : "Coba tab atau status produk lain."}
-          </EmptyState>
+          !q && !status && (current === "habis" || current === "menipis") && counts.all > 0 ? (
+            <EmptyState
+              kind="done"
+              title={current === "habis" ? "Tidak ada stok yang habis" : "Tidak ada stok yang menipis"}
+              action={<Link href={LIST} className={buttonVariants({ variant: "outline", size: "sm", className: "max-sm:h-11" })}>Lihat semua varian</Link>}
+            />
+          ) : (
+            <EmptyState
+              filtered
+              title={q ? `Tidak ada varian yang cocok dengan “${q}”` : current === "habis" ? "Tidak ada stok yang habis" : current === "menipis" ? "Tidak ada stok yang menipis" : "Tidak ada varian yang cocok"}
+              action={<Link href={LIST} className={buttonVariants({ variant: "outline" })}>Lihat semua varian</Link>}
+            >
+              {q ? "Coba nama produk, varian, atau SKU." : "Coba tab atau status produk lain."}
+            </EmptyState>
+          )
         ) : (
           <Table stickyHeader cards>
             <caption className="sr-only">Daftar stok varian</caption>

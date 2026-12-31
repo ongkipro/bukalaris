@@ -3,6 +3,7 @@ import { ConsoleSection, Facts } from "@/components/console-section";
 import { KeepForm } from "@/components/keep-form";
 import { PanelBody, PanelFooter, panelFormClass } from "@/components/panel-form";
 import { SidePanel } from "@/components/side-panel";
+import { StatusBadge } from "@/components/status-badge";
 import { SubmitButton } from "@/components/submit-button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -19,7 +20,7 @@ export async function TaxData({ scope }: { scope: SellerScope }) {
   return (
     <ConsoleSection
       id="data-pajak"
-      title="Data pajak"
+      title={<span className="flex flex-wrap items-center gap-2">Data pajak<StatusBadge label={data ? "Tersimpan" : "Opsional"} tone={data ? "success" : "secondary"} /></span>}
       description="Dipakai untuk faktur pajak langgananmu, tidak wajib untuk membayar. Toko lain dan afiliator tidak bisa melihatnya."
       data-testid="billing-tax-data"
       action={

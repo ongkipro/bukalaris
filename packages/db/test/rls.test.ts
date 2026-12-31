@@ -558,7 +558,7 @@ describe("import boundary (ADR-0005 §5)", () => {
     const files = walk(root, /\.(ts|tsx)$/);
     expect(files.length).toBeGreaterThan(50);
     const users = files.filter((f) => /\bplatformDb\b/.test(readFileSync(f, "utf8"))).map((f) => relative(root, f)).sort();
-    expect(users).toEqual(["app/(public-services)/dev/outbox/page.tsx", "lib/auth.ts", "lib/console-gate.ts", "lib/context.ts", "lib/step-up.ts"]); // console-gate: the Owner console gate re-reads operator and grants (T-62); step-up: marks THIS session MFA-verified after the seller's fresh code, like the sign-in hook (T-37)
+    expect(users).toEqual(["app/(public-services)/dev/outbox/[id]/route.ts", "app/(public-services)/dev/outbox/page.tsx", "lib/auth.ts", "lib/console-gate.ts", "lib/context.ts", "lib/step-up.ts"]); // console-gate: the Owner console gate re-reads operator and grants (T-62); step-up: marks THIS session MFA-verified after the seller's fresh code, like the sign-in hook (T-37)
   });
 
   it("inside packages/db only the named platform services, the worker, cleanup and the seeds open the platform pool; no storefront, seller or resolver code does", () => {
@@ -567,6 +567,7 @@ describe("import boundary (ADR-0005 §5)", () => {
     const allowed = [
       "cleanup.ts", // maintenance across stores
       "client.ts", // the factory itself
+      "demo/demo-login.ts", // staging demo logins
       "demo/seed-demo.ts", // local seed
       "platform/membership.ts", // IAM-9 post-commit session revocation (named platform operation)
       "seed.ts", // local seed

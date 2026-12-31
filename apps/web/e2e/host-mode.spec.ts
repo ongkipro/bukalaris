@@ -139,7 +139,7 @@ test.describe("exact-host dispatch (DOM-5) on a live server", () => {
     expect((await status("checkout", "/checkout")).status).toBe(200);
     expect((await status("toko-a", "/")).status).toBe(200);
     expect((await status("toko-a", "/checkout")).status).toBe(200); // T-103: checkout runs on the store host
-    expect((await status("toko-a", "/s/toko-a/cart")).location).toBe(`${originOf("toko-a")}/cart`);
+    expect((await status("toko-a", "/s/toko-a/keranjang")).location).toBe(`${originOf("toko-a")}/keranjang`);
     expect((await status("local", "/s/toko-a")).status).toBe(200);
     expect((await status("app", "/o/1.2.abc")).location).toBe(`${originOf("checkout")}/o/1.2.abc`);
     // A relative Location under a Host-overridden transport does not prove an apex transition.
@@ -289,7 +289,7 @@ test.describe("T82 store-host cart mutations bind to the exact configured Host",
 
   test("hydrated store-host add succeeds; a valid token on another port or a sibling store host is refused", async ({ page }) => {
     // Successful hydrated flow on the configured store host.
-    await page.goto("/products/kaos-katun-basic");
+    await page.goto("/produk/kaos-katun-basic");
     await page.getByRole("button", { name: "Tambah ke keranjang" }).click();
     await expect(page.getByRole("heading", { name: "Keranjang", exact: true })).toBeVisible();
     expect(new URL(page.url()).host).toBe(hostOf("toko-a"));
@@ -300,7 +300,7 @@ test.describe("T82 store-host cart mutations bind to the exact configured Host",
     // replay it with a different Host. Only booleans/status are asserted; no body is logged.
     await quantity.fill("2");
     const [request] = await Promise.all([
-      page.waitForRequest((r) => r.method() === "POST" && new URL(r.url()).pathname === "/cart"),
+      page.waitForRequest((r) => r.method() === "POST" && new URL(r.url()).pathname === "/keranjang"),
       page.getByRole("button", { name: "Ubah", exact: true }).click(),
     ]);
     await expect(quantity).toHaveValue("2");
@@ -324,14 +324,14 @@ test.describe("T82 store-host cart mutations bind to the exact configured Host",
     ] as const) {
       const ctx = await request_.newContext({ baseURL: `http://127.0.0.1:${PORT}` });
       try {
-        const res = await ctx.post("/cart", {
+        const res = await ctx.post("/keranjang", {
           headers: { host, origin, cookie, "content-type": headers["content-type"]!, "next-action": headers["next-action"]!, accept: headers.accept ?? "text/x-component" },
           data: Buffer.from(body, "latin1"),
           maxRedirects: 0,
         });
         console.info(JSON.stringify({ case: label, status: res.status() }));
       } finally { await ctx.dispose(); }
-      await page.goto("/cart");
+      await page.goto("/keranjang");
       await expect(quantity, `${label}: expected cart quantity`).toHaveValue(expected);
     }
   });
@@ -473,7 +473,7 @@ test("T82/T-103 store-host checkout binds the cart form to the exact configured 
   const checkout = await browser.newContext({ baseURL: originOf("checkout") });
   try {
     const p = await store.newPage();
-    await p.goto("/products/kaos-katun-basic");
+    await p.goto("/produk/kaos-katun-basic");
     await activateNoJs(p.getByRole("button", { name: "Tambah ke keranjang" }));
     await expect(p.getByRole("heading", { name: "Keranjang", exact: true })).toBeVisible();
     const cart = (await store.cookies()).find((c) => /^(?:__Host-)?bl_cart_\d+$/.test(c.name));
@@ -517,7 +517,7 @@ test("T82/T-103 store-host checkout binds the cart form to the exact configured 
 
     // The hosted checkout host no longer reads a cart that was copied onto it rather than handed off (PR-16).
     const fresh = await store.newPage();
-    await fresh.goto("/products/kaos-katun-basic");
+    await fresh.goto("/produk/kaos-katun-basic");
     await activateNoJs(fresh.getByRole("button", { name: "Tambah ke keranjang" }));
     const copied = (await store.cookies()).find((c) => /^(?:__Host-)?bl_cart_\d+$/.test(c.name));
     await checkout.addCookies([{ ...copied!, domain: "checkout.localhost" }]);

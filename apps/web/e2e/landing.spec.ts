@@ -172,7 +172,7 @@ test("seller builds and publishes a landing page; buyer orders from it in either
   await expect(page.getByText("Kaos Katun Basic").first()).toBeVisible();
   await evidence(page, info, "64-landing-checkout-handoff");
   // Same cart as the storefront (D-6): the line is in the store cart.
-  await page.goto("/s/toko-a/cart");
+  await page.goto("/s/toko-a/keranjang");
   await expect(page.getByText("Kaos Katun Basic").first()).toBeVisible();
 
   // --- Another store never resolves it; unpublish takes it offline.

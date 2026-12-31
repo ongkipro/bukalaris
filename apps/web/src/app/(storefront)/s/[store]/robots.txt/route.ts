@@ -8,6 +8,6 @@ export const dynamic = "force-dynamic";
 export async function GET(_req: Request, ctx: RouteContext<"/s/[store]/robots.txt">) {
   const scope = await storefrontScope(db(), (await ctx.params).store);
   if (!scope) return new Response(null, { status: 404 });
-  const text = `User-agent: *\nDisallow: /cart\nDisallow: /checkout\nDisallow: /o/\nDisallow: /api/\n\nSitemap: ${await storefrontHome(scope.storeSlug)}/sitemap.xml\n`;
+  const text = `User-agent: *\nDisallow: /keranjang\nDisallow: /checkout\nDisallow: /o/\nDisallow: /api/\n\nSitemap: ${await storefrontHome(scope.storeSlug)}/sitemap.xml\n`;
   return new Response(text, { headers: { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "private, max-age=300", "X-Content-Type-Options": "nosniff" } });
 }

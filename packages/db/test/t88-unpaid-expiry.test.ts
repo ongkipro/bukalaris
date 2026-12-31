@@ -174,7 +174,7 @@ describe("T-88 expiry of unpaid AutoLaris orders", () => {
     for (let i = 0; i < 6; i++) if ((await runOnce(platform, { workerId: "t88", providers: providers() })).length === 0) break;
     const mails = (await admin.select().from(mailOutbox)).filter((m) => m.subject.includes(`#${late.orderId} dibatalkan`));
     expect(mails.map((m) => m.toEmail).sort()).toEqual([expect.stringMatching(/^expire-owner-/), "pembeli@example.com"]); // one mail each: the owner and the buyer
-    for (const m of mails) expect(m.textBody).toContain("otomatis karena pembayaran belum diterima sampai batas waktu");
+    for (const m of mails) expect(m.textBody).toContain("otomatis karena pembayarannya belum masuk sampai batas waktu");
     // A cancellation by the seller is not called an expiry.
     await transitionOrder(s.me, within, "cancel", { reason: "Barang rusak" });
     expect(await getOrder(s.me, within)).toMatchObject({ paymentExpired: false });

@@ -20,13 +20,13 @@ test("the bottom bar leads through the store and gives way to the buy, cart and 
     await expect(page.getByRole("navigation", { name: "Navigasi toko" })).toBeVisible();
     await page.keyboard.press("Escape");
     await tabs(page).getByRole("link", { name: /^(Kategori|Cari)$/ }).click();
-    await expect(page).toHaveURL(/\/s\/toko-a\/search$/);
+    await expect(page).toHaveURL(/\/s\/toko-a\/cari$/);
     await expect(page.getByRole("heading", { name: "Produk terbaru" })).toBeVisible();
     await expect(page.getByTestId("product-grid").getByRole("listitem").first()).toBeVisible();
     await fits(page);
   }
 
-  await page.goto("/s/toko-a/products/kaos-katun-basic");
+  await page.goto("/s/toko-a/produk/kaos-katun-basic");
   await expect(tabs(page)).toBeHidden();
   await expect(page.getByTestId("buy-bar")).toBeInViewport({ ratio: phone ? 0.99 : 0.1 });
   await expect(page.getByRole("link", { name: "Semua produk" })).toBeVisible();

@@ -185,7 +185,7 @@ async function setup(scope: SellerScope, rules: Awaited<ReturnType<typeof seller
             <p className="font-medium" data-testid="shipping-account-kind">Pesanan dikirim dengan Akun Mengantar milikmu</p>
             {ready && !ready.ready && (
               <ul className="list-disc space-y-1 pl-5" data-testid="shipping-gaps">
-                {ready.missing.map((g) => <li key={g}>{gapText[g] ? <Link href={gapText[g].href} className="underline underline-offset-4">{gapText[g].text}</Link> : g}</li>)}
+                {ready.missing.map((g) => <li key={g}>{gapText[g] ? <Link href={gapText[g].href} className="inline-flex items-center underline underline-offset-4 max-sm:min-h-11">{gapText[g].text}</Link> : g}</li>)}
               </ul>
             )}
             <p className="text-xs text-muted-foreground" data-testid="shipping-money-notice">
@@ -215,7 +215,7 @@ async function setup(scope: SellerScope, rules: Awaited<ReturnType<typeof seller
             <p className="text-xs text-muted-foreground">COD ditawarkan hanya untuk layanan: {shipping.services.filter((s) => s.codAllowed && s.returnFree).map((s) => s.courierCode).join(", ") || "belum ada"}.</p>
             {manage && (
               <p className="text-muted-foreground" data-testid="own-account-link">
-                Punya Akun Mengantar sendiri? Hubungkan di <Link href="/seller/payments" className="font-medium text-foreground underline underline-offset-4">Akun & rekening</Link>.
+                Punya Akun Mengantar sendiri? Hubungkan di <Link href="/seller/payments" className="inline-flex items-center font-medium text-foreground underline underline-offset-4 max-sm:min-h-11">Akun & rekening</Link>.
               </p>
             )}
           </div>
@@ -320,7 +320,7 @@ async function setup(scope: SellerScope, rules: Awaited<ReturnType<typeof seller
                 </fieldset>
               </Disclosure>
             </fieldset>
-            {can(scope, "promotions.manage") && <Link href="/seller/promotions/hub#ongkir" className="inline-flex min-h-6 w-fit items-center text-sm underline underline-offset-4">Gratis ongkir otomatis</Link>}
+            {can(scope, "promotions.manage") && <Link href="/seller/promotions/hub#ongkir" className="inline-flex min-h-6 w-fit items-center text-sm underline underline-offset-4 max-sm:min-h-11">Gratis ongkir otomatis</Link>}
             {manage && <SaveBar />}
           </form>
         </ConsoleSection>

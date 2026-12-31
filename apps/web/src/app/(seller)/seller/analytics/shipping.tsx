@@ -4,9 +4,10 @@ import { ConsoleSection, KpiStrip, Nothing } from "@/components/console-section"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { angka, rupiah } from "@/lib/format";
 import { RETURN_RATE_MIN_PARCELS, sellerAnalytics, sellerFulfilment, type AnalyticsRate } from "@bukalaris/db";
+import Link from "next/link";
 import { FACT } from "./labels";
-import { Opens, persen, PHONE_ROW, PhoneLine, STILL, type PartProps } from "./parts";
-import { before, ordersHref } from "./range.mts";
+import { Delta, Opens, persen, PHONE_ROW, PhoneLine, STILL, type PartProps } from "./parts";
+import { before, ordersHref, running } from "./range.mts";
 
 /** A rate with what it is a rate of; over nothing it is unknown, not 0%. */
 const rate = (r: AnalyticsRate, of: string) => (r.bps === null ? { value: "Belum cukup data", note: `0 ${of}` } : { value: persen(r.bps), note: `${angka(r.numerator)} dari ${angka(r.denominator)} ${of}` });
@@ -34,7 +35,7 @@ export async function Shipping({ scope, shown, now }: PartProps) {
           items={[
             { label: FACT.toShip, value: time(parcels.toShipMedianMin), note: was(past.toShipMedianMin) },
             { label: FACT.toArrive, value: time(parcels.toArriveMedianMin), note: was(past.toArriveMedianMin) },
-            { label: "Paket dikirim", value: angka(parcels.shipped) },
+            { label: "Paket dikirim", value: angka(parcels.shipped), note: !running(shown) ? <Delta now={parcels.shipped} before={past.shipped} /> : undefined },
             { label: FACT.late, value: angka(parcels.late), note: "sekarang, lewat 2 hari", ...(parcels.late > 0 && { href: "/seller/orders/ship?state=all" }) },
           ]}
         />
@@ -69,9 +70,9 @@ export async function Shipping({ scope, shown, now }: PartProps) {
               </TableHeader>
               <TableBody className="max-md:block">
                 {couriers.map((c) => (
-                  <TableRow key={c.courierCode} className={cn(PHONE_ROW, STILL)}>
+                  <TableRow key={c.courierCode} href={c.shipped > 0 ? ordersHref(shown, { courier: c.courierCode }) : undefined} className={cn(PHONE_ROW, c.shipped === 0 && STILL)}>
                     <TableCell className="w-full whitespace-normal max-md:pr-0!">
-                      <span className="font-medium">{c.courier}</span>
+                      {c.shipped > 0 ? <Link href={ordersHref(shown, { courier: c.courierCode })} className="font-medium underline-offset-4 hover:underline">{c.courier}</Link> : <span className="font-medium">{c.courier}</span>}
                       {c.inTransit > 0 && <span className="mt-0.5 block text-xs text-muted-foreground max-md:hidden">{parcelsOf(c.courierCode, "shipped", c.inTransit)} di jalan</span>}
                       <PhoneLine parts={[[c.shipped, "dikirim"], [c.delivered, "sampai"], [c.returned, "diretur"], [c.inTransit, "di jalan"]]} />
                     </TableCell>

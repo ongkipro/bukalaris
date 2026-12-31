@@ -100,6 +100,7 @@ export default async function IssuesPage({ searchParams }: PageProps<"/admin/iss
           ]}
         />
       )}
+      {((totalCount ?? 0) > 0 || hasFilter) && (
       <ListToolbar
         action="/admin/issues"
         keep={{ status: values.status, sort: values.sort, from: values.from, to: values.to }}
@@ -123,6 +124,7 @@ export default async function IssuesPage({ searchParams }: PageProps<"/admin/iss
         />
         <SortMenu value={values.sort === "severity" ? "severity" : "newest"} options={[{ value: "newest", label: "Terbaru", href: sortHref("newest") }, { value: "severity", label: "Paling parah", href: sortHref("severity") }]} />
       </ListToolbar>
+      )}
       </div>
 
       {!data && !error && <EmptyState kind="failed" title="Laporan gagal dibaca. Ini bukan berarti antrean kosong." />}

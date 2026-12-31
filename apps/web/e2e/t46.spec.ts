@@ -21,7 +21,7 @@ const rp = (n: number | string) => `Rp ${Number(n).toLocaleString("id-ID")}`;
 const money = (text: string | null) => Number((text ?? "").replace(/[^\d]/g, ""));
 
 async function addToCart(page: Page, quantity: string) {
-  await page.goto("/s/toko-a/products/kaos-katun-basic");
+  await page.goto("/s/toko-a/produk/kaos-katun-basic");
   await page.getByRole("spinbutton", { name: "Jumlah" }).fill(quantity);
   await page.getByRole("button", { name: "Tambah ke keranjang" }).click();
   await page.getByRole("link", { name: "Checkout" }).click();

@@ -97,7 +97,7 @@ test("the owner's accent and logo restyle the storefront; checkout shows the log
   expect(await style(page.locator("header a").first(), "textDecorationColor"), "link underlines take the accent").toBe(TEAL);
   await evidence(page, info, "t136-storefront-home");
 
-  await page.goto(`/s/${slug}/products/${productSlug}`);
+  await page.goto(`/s/${slug}/produk/${productSlug}`);
   const add = page.getByRole("button", { name: "Tambah ke keranjang" });
   const buy = page.getByRole("button", { name: "Beli sekarang" }); // the filled one of the two
   expect(await style(buy, "backgroundColor")).toBe(TEAL);

@@ -125,7 +125,7 @@ test("a store on its own courier account: pickup registered, couriers and COD fi
   // 4. The buyer (another browser context): only the enabled couriers, at the public rate; no COD to the blocked province.
   const buyerContext = await browser.newContext({ baseURL: info.project.use.baseURL, viewport: page.viewportSize()!, isMobile: info.project.use.isMobile, hasTouch: info.project.use.hasTouch });
   const buyerPage = await buyerContext.newPage();
-  await buyerPage.goto(`/s/${store.slug}/products/${product.slug}`);
+  await buyerPage.goto(`/s/${store.slug}/produk/${product.slug}`);
   await expect(buyerPage.getByTestId("payment-note")).toHaveText("Bisa COD di area yang dilayani kurir."); // C10: JNE takes COD; no bank account is listed
   await buyerPage.getByRole("spinbutton", { name: "Jumlah" }).fill("1");
   await buyerPage.getByRole("button", { name: "Tambah ke keranjang" }).click();

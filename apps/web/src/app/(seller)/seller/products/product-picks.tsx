@@ -47,13 +47,13 @@ export function ProductPicks({ back, children }: { /** The list as it is shown n
   const refused = answer.results?.filter((r) => r.refused) ?? [];
   const changed = (answer.results?.length ?? 0) - refused.length;
   return (
-    <div {...listProps} className="flex min-w-0 flex-col gap-4 [&_tr[data-href]]:scroll-mt-28 [&_tr[data-href]]:scroll-mb-24">
+    <div {...listProps} className="flex min-w-0 flex-col gap-4">
       {answer.error && <NoticeMessage tone="error">{answer.error}</NoticeMessage>}
       {answer.results && answer.to && (
         <div className="grid gap-1">
           <div className="flex flex-wrap items-center gap-2">
             <NoticeMessage tone={!refused.length ? "success" : changed ? "warning" : "error"}>{changed} dari {answer.results.length} produk {DONE[answer.to]}.</NoticeMessage>
-            {answer.undo && <Button variant="ghost" size="sm" onClick={undo}>Urungkan</Button>}
+            {answer.undo && <Button variant="ghost" size="sm" onClick={undo} className="max-sm:h-11">Urungkan</Button>}
           </div>
           {refused.length > 0 && (
             <ul className="divide-y text-sm" aria-label="Produk yang tidak berubah">
@@ -69,7 +69,7 @@ export function ProductPicks({ back, children }: { /** The list as it is shown n
       )}
       <div className="min-w-0">{children}</div>
       <BulkBar noun="produk" count={ids.length} every={every} busy={busy} onAll={() => setAll(true)} onClear={() => setAll(false)}>
-        <BulkAction aria-disabled={busy || undefined} onClick={() => run("active")}>Aktifkan</BulkAction>
+        <BulkAction tone="primary" aria-disabled={busy || undefined} onClick={() => run("active")}>Aktifkan</BulkAction>
         <BulkAction aria-disabled={busy || undefined} onClick={() => run("draft")}>Jadikan draf</BulkAction>
         <BulkAction aria-disabled={busy || undefined} onClick={() => run("archived")}>Arsipkan</BulkAction>
       </BulkBar>

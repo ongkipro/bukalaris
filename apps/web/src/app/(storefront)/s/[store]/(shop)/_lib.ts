@@ -1,7 +1,7 @@
 import "server-only";
 import { logoUrl, mediaUrl } from "@/lib/media";
 import { cartCookie, storefrontHome, storeOr404 } from "@/lib/storefront";
-import { automaticMenus, type Cover, DomainError, getCart, getStorefrontStore, isFiltered, listPublishedCollections, listPublishedPages, listPublishedProductPage, type Look, mediaWidths, type ProductFilter, promoHubTitle, publishedMenus, type ProductSort, type StorefrontScope, type Template, type ThemeContent } from "@bukalaris/db";
+import { automaticMenus, type Cover, DomainError, getCart, getStorefrontStore, hasPublishedPosts, isFiltered, listPublishedCollections, listPublishedPages, listPublishedProductPage, type Look, mediaWidths, type ProductFilter, promoHubTitle, publishedMenus, type ProductSort, type StorefrontScope, type Template, type ThemeContent } from "@bukalaris/db";
 import type { Metadata } from "next";
 import { cookies } from "next/headers";
 import { notFound } from "next/navigation";
@@ -13,14 +13,15 @@ export const storeProfile = cache(async (slug: string) => getStorefrontStore((aw
 /** Store shell data for /s/[store]: scope, link base, profile (theme) and navigation: the menus the seller edited, otherwise what is published (T-170). */
 export const storeShell = cache(async (slug: string) => {
   const { scope, base } = await storeOr404(slug);
-  const [profile, collections, pages, promo, own] = await Promise.all([
+  const [profile, collections, pages, promo, own, blog] = await Promise.all([
     storeProfile(slug),
     listPublishedCollections(scope),
     listPublishedPages(scope),
     promoHubTitle(scope),
     publishedMenus(scope),
+    hasPublishedPosts(scope),
   ]);
-  const automatic = automaticMenus({ promo, collections, pages });
+  const automatic = automaticMenus({ promo, blog, collections, pages });
   return { scope, base, profile, collections, promo: promo !== null, menus: { header: own.header ?? automatic.header, footer: own.footer ?? automatic.footer } };
 });
 
@@ -79,6 +80,8 @@ export async function shareMeta(store: string, page: { title: string; path: stri
     alternates: { canonical: url },
     openGraph: {
       type: "website",
+      locale: "id_ID",
+      siteName: scope.storeName,
       title: page.title,
       description: description || line(profile.description) || `Belanja di ${scope.storeName}.`,
       url,
@@ -86,6 +89,9 @@ export async function shareMeta(store: string, page: { title: string; path: stri
     },
   };
 }
+
+/** A Markdown-lite text without its signs and link targets, for a description or a card. */
+export const plainText = (body: string) => body.replace(/\]\([^)]*\)|^\s*(?:#+|[-*]|\d+\.)\s+|\*\*|\[/gm, "").replace(/\s+/g, " ").trim();
 
 /** Grid page size (D-51): whole rows at 2, 3 and 4 columns, like the search bound, and inside D-47's `limit` 1..100. */
 export const GRID_PAGE = 24;

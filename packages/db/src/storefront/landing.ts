@@ -1,6 +1,7 @@
 import { and, asc, desc, eq, inArray, isNull, like, or } from "drizzle-orm";
 import { z } from "zod";
-import { RESERVED_PAGE_SLUGS, type Cover } from "./content.ts";
+import { RESERVED_ROUTE_ROOTS } from "../platform/host.ts";
+import { type Cover } from "./content.ts";
 import { freeSlug } from "./page-starters.ts";
 import { ACCENTS, auditLog, landingPage, landingPageRevision, media, product, variant } from "../schema.ts";
 import { DomainError, requireCap, type SellerScope, type StorefrontScope } from "../platform/scoped.ts";
@@ -195,7 +196,7 @@ export const replaceBlock = (doc: LandingDocument, block: LandingBlock): Landing
 
 // ── Page metadata ──────────────────────────────────────────────────────────────────────────
 /** LP slugs share the store's reserved route names; the `/lp/` prefix itself is reserved for them. */
-export const RESERVED_LANDING_SLUGS = RESERVED_PAGE_SLUGS;
+export const RESERVED_LANDING_SLUGS: ReadonlySet<string> = new Set(Object.keys(RESERVED_ROUTE_ROOTS));
 export const landingPageInput = z.strictObject({
   title: z.string().trim().min(1, "Judul wajib diisi.").max(200),
   slug: z

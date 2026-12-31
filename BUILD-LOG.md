@@ -3480,7 +3480,7 @@ the one failure was the sign-in limit above. Screens were read at 320 px and des
 - First operator created with `bootstrap-console.ts --create`; the password mail left through Cloudflare Email Sending at the first attempt (status `accepted`). Arrival in the inbox is not confirmed yet.
 - Offsite backup prepared: bucket `bukalaris-backup` (private, lock 14 days, deletion after 30 days), script and timer on the server, timer off until the token is there. No copy has been made yet.
 
-## 2026-12-31 — T-223 to T-226: logo, custom theme slots, one set of measures, storefront review (branch `task/logo`, not deployed)
+## 2026-12-31 — T-223 to T-226: logo, custom theme slots, one set of measures, storefront review (merged with #99, not deployed)
 
 - After the first deploy: the offsite backup runs every hour and one copy was restored; the first operator signed in with the mailed link.
 - Logo (D-119): drawn paths, BL icon, slogan in the footer and on the share picture.
@@ -3489,3 +3489,19 @@ the one failure was the sign-in limit above. Screens were read at 320 px and des
 - Storefront (T-226, U1), by AGY and reviewed here: at 768 px the content was measured without its gutter, so every tablet layout stayed off; the cart says what was added and what was saved; a search without a result offers collections and new products; phones get buttons for the product photos; a landing page shows the store's logo and keeps "Pesan" in view. Refused: an icon disc and a filler sentence in the empty cart.
 - Found by a browser test: an inline style is refused by the security policy, so the voucher bar and the photo corners are SVG attributes and classes now.
 - Next `16.5.2`: `next dev` rewrites `apps/web/AGENTS.md`; the change is not part of this work.
+
+## 2026-12-31 — #99 merged; T-226 stages U2 to U4, T-227 and T-228 (branch `task/ux-alamat`, not deployed)
+
+- #99 merged as `fdd2666f` after all eight CI checks passed, then installed on the server's staging: store, sign-in redirect, `/api/ready` and `/api/health` answer there, the public name still asks for its password. Its demo data is the one of the first install.
+- T-226, by AGY and reviewed here before it went in: U2 (catalogue, theme, pages), U3 (home, orders, customers), U4 (money, promotions, settings). Findings, repairs and what was refused are in the log of `docs/design/UX-PROGRAM.md`.
+- Six demo stores with their own products, theme, texts, reviews, billing state and two or three hundred days of orders where the store is old; ad destinations are off after the seed, so no storefront loads an ad script.
+- Every main flow driven in a browser (`docs/reviews/2026-12-31-system-flow-review.md`): six defects repaired, among them a cart above the stock that still led to checkout and a double click that confirmed an order twice.
+- T-227 (D-121): Indonesian addresses with one 308 from the English ones; a product address made from its name; breadcrumb data and `id_ID`.
+- T-228 (D-122): a page of a store stands at its root; a blog with one category for each article and a cover. Migration `0073` adds `kind`, `cover_media_id`, `category` and `first_published_at` to `page`; on a copy of the local staging data (six stores, 12 live pages) it filled the first day of every page and left all checks valid.
+- T-230: the home page of bukalaris.com is a thing to play with, built by AGY in two rounds after a study of geraiexpress.com. The first round was sent back: the shop was a table, one photo stood for three products, and a "Gratis ongkir" promo stood beside a paid shipping line. In review the arrow on phones, the first price column and stiff sentences were corrected.
+- Easy logins for staging (`packages/db/src/demo/demo-login.ts`, docs/DEMO.md), made at once on the server's staging and the local one.
+- U6 (buyer pages, sign-in, Affiliate Portal) by AGY, reviewed.
+- U5 (Owner console) by AGY, reviewed; a note that promised regular backup checks was taken out, because nothing proves them.
+- T-229 (D-123): every mail in one frame with everyday words; `/dev/outbox/<id>` shows a mail as it is sent. Tests that quoted the old words now quote the new ones; those about amounts still name the exact amount.
+- Two browser runs at the same time shared one file of TOTP secrets, so an operator sign-in of one failed; the file is named by port now.
+- The addresses of old records (this log, `docs/tracks/`, `docs/archive/`) are left as they were written.

@@ -410,13 +410,13 @@ describe("browser funnel events reported to the server leg", () => {
     const b = await makeStore("toko-b");
     const [v] = await platform.select({ catalogId: variant.catalogId }).from(variant).where(eq(variant.id, a.variantId));
     const eventId = "11111111-2222-4333-8444-555555555555";
-    const input = { event: "AddToCart", eventId, items: [{ id: v!.catalogId, quantity: 3 }, { id: "99999", quantity: 1 }], url: "https://toko-a.localhost/cart" };
+    const input = { event: "AddToCart", eventId, items: [{ id: v!.catalogId, quantity: 3 }, { id: "99999", quantity: 1 }], url: "https://toko-a.localhost/keranjang" };
     expect(await collectFunnelEvent(a.sf, input, request({ _fbp: "fb.1.1700000000000.1" }))).toBe(1);
     expect(await collectFunnelEvent(a.sf, input, request())).toBe(0); // same id → no-op
     const [row] = await events(a.storeId);
     expect(row).toMatchObject({ provider: "meta", eventId, eventName: "AddToCart", orderId: null });
     const p = row!.payload as unknown as SignalPayload;
-    expect(p).toMatchObject({ value: 300_000, contentIds: [v!.catalogId], numItems: 3, url: "https://toko-a.localhost/cart" });
+    expect(p).toMatchObject({ value: 300_000, contentIds: [v!.catalogId], numItems: 3, url: "https://toko-a.localhost/keranjang" });
     expect(p.user).toMatchObject({ fbp: "fb.1.1700000000000.1", ip: "203.0.113.7" });
     expect(p.user).not.toHaveProperty("ph62");
     // Unknown-only ids → nothing; a foreign store's catalog id is unknown here (TEN-1).

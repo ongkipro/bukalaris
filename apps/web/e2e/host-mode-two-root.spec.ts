@@ -73,7 +73,7 @@ test("each surface answers only on its own root; a platform label on the store r
   expect((await at(`owner.${PLATFORM}`, "/admin")).location, "owner console on the platform root").toMatch(/\/login\?next=\/admin$/);
   expect((await at(`checkout.${PLATFORM}`, "/checkout")).status, "hosted checkout on the platform root").toBe(200);
   expect((await at(`toko-a.${STORE}`, "/")).status, "storefront on the store root").toBe(200);
-  expect((await at(`toko-a.${STORE}`, "/s/toko-a/cart")).location, "path-mode prefix on the store host").toBe(`${origin(`toko-a.${STORE}`)}/cart`);
+  expect((await at(`toko-a.${STORE}`, "/s/toko-a/keranjang")).location, "path-mode prefix on the store host").toBe(`${origin(`toko-a.${STORE}`)}/keranjang`);
 
   for (const [name, path] of [
     [`owner.${STORE}`, "/admin"],
@@ -82,9 +82,9 @@ test("each surface answers only on its own root; a platform label on the store r
     [`checkout.${STORE}`, "/checkout"],
     [`buyer.${STORE}`, "/"],
     [`cname.${STORE}`, "/"],
-    [`cname.${STORE}`, "/cart"],
+    [`cname.${STORE}`, "/keranjang"],
     [`toko-a.${PLATFORM}`, "/"],
-    [`toko-a.${PLATFORM}`, "/cart"],
+    [`toko-a.${PLATFORM}`, "/keranjang"],
     [`toko-a.${PLATFORM}`, "/s/toko-a"],
     [`a.b.${STORE}`, "/"],
   ] as const) {
@@ -140,7 +140,7 @@ for (const width of [320, 1280]) {
     try {
       const page = await buyer.newPage();
       // Hydrated add to cart on the store root: fails when the cart CSRF audience is built on the platform root (mutation 1 in the track report).
-      await page.goto("/products/kaos-katun-basic");
+      await page.goto("/produk/kaos-katun-basic");
       await page.getByRole("button", { name: "Tambah ke keranjang" }).click();
       await expect(page.getByRole("heading", { name: "Keranjang", exact: true })).toBeVisible();
       await expect(page.getByRole("spinbutton", { name: /Jumlah/ })).toHaveValue("1");
@@ -175,7 +175,7 @@ const orderToken = (orderId: number) => {
 const cartCookieOf = async (ctx: BrowserContext) => (await ctx.cookies()).find((c) => /^(?:__Host-)?bl_cart_\d+$/.test(c.name));
 
 async function addKaosToCart(page: Page) {
-  await page.goto("/products/kaos-katun-basic");
+  await page.goto("/produk/kaos-katun-basic");
   await page.getByRole("button", { name: "Tambah ke keranjang" }).click();
   await expect(page.getByRole("heading", { name: "Keranjang", exact: true })).toBeVisible();
 }
@@ -279,7 +279,7 @@ test("T-103 the store host still refuses the hand-off, feeds, seller, operator, 
       const xml = await res.text();
       const links = [...xml.matchAll(/<g:link>([^<]+)<\/g:link>/g)].map((m) => m[1]!);
       expect(links.length, "the seed has products with a cover image").toBeGreaterThan(0);
-      for (const link of links) expect(link.startsWith(`${origin(STORE_A)}/products/`), link).toBe(true);
+      for (const link of links) expect(link.startsWith(`${origin(STORE_A)}/produk/`), link).toBe(true);
       expect(xml).not.toContain(`app.${PLATFORM}`);
     } finally {
       await ctx.dispose();
@@ -522,7 +522,7 @@ test("T-103 review 3: another store's cart id in this store's cart cookie is nev
     const [foreignCart] = await sql`insert into cart (store_id) values (${sb!.id}) returning id`;
     await sql`insert into cart_line (cart_id, store_id, variant_id, quantity) select ${foreignCart!.id}, ${sb!.id}, v.id, 1 from variant v where v.store_id = ${sb!.id} order by v.id limit 1`;
     const p = await ctx.newPage();
-    await p.goto("/products/kaos-katun-basic");
+    await p.goto("/produk/kaos-katun-basic");
     await activateNoJs(p.getByRole("button", { name: "Tambah ke keranjang" }));
     await expect(p.getByRole("heading", { name: "Keranjang", exact: true })).toBeVisible();
     const own = (await cartCookieOf(ctx))!;
@@ -535,7 +535,7 @@ test("T-103 review 3: another store's cart id in this store's cart cookie is nev
     const path = new URL(p.url()).pathname + new URL(p.url()).search;
     // A current store-A cart token for the forged cookie, as any store-A page renders it for that cookie.
     await ctx.addCookies([{ ...own, value: String(foreignCart!.id) }]);
-    await p.goto("/products/kaos-katun-basic");
+    await p.goto("/produk/kaos-katun-basic");
     const token = await p.locator('input[name="_csrf"]').first().inputValue();
     const forged: Fields = fields.map(([k, v]) => [k, k === "_csrf" ? token : v]);
     const res = await postAs(STORE_A, path, forged, `${own.name}=${foreignCart!.id}`);
@@ -604,9 +604,9 @@ test("C09, C38: every public page of a store names its own public address and pi
     const content = (property: string) => page.locator(`meta[property="${property}"]`).evaluateAll((els) => els.map((e) => e.getAttribute("content")));
     for (const [path, title, picture] of [
       ["", shop.name, true],
-      ["/products/kaos-bagi", `Kaos Bagi — ${shop.name}`, true],
-      ["/collections/pilihan", `Pilihan — ${shop.name}`, true],
-      ["/pages/tentang", `Tentang — ${shop.name}`, false], // no picture of its own, and this store has no logo
+      ["/produk/kaos-bagi", `Kaos Bagi — ${shop.name}`, true],
+      ["/kategori/pilihan", `Pilihan — ${shop.name}`, true],
+      ["/tentang", `Tentang — ${shop.name}`, false], // no picture of its own, and this store has no logo
       ["/lp/promo-bagi", `Promo Bagi — ${shop.name}`, false],
     ] as const) {
       await page.goto(path || "/");
@@ -619,20 +619,20 @@ test("C09, C38: every public page of a store names its own public address and pi
       expect(images.length, path).toBe(picture ? 1 : 0);
       if (picture) expect(images[0], path).toMatch(new RegExp(`^${base.replaceAll(".", "\\.")}/media/[0-9]+$`));
     }
-    await page.goto("/pages/tentang");
+    await page.goto("/tentang");
     expect(await content("og:description")).toEqual(["Dijahit di Bandung."]);
-    await page.goto("/products/kaos-bagi");
+    await page.goto("/produk/kaos-bagi");
     const ld = JSON.parse((await page.locator('script[type="application/ld+json"]').first().textContent())!) as { url: string; image: string[] };
-    expect(ld.url).toBe(`${base}/products/kaos-bagi`);
+    expect(ld.url).toBe(`${base}/produk/kaos-bagi`);
     expect(ld.image).toEqual(await content("og:image"));
     await page.goto("/checkout");
     expect(await content("og:url")).toEqual([]);
 
     const sitemap = await ctx.request.get("/sitemap.xml");
     expect(sitemap.headers()["content-type"]).toContain("application/xml");
-    expect([...(await sitemap.text()).matchAll(/<loc>([^<]*)<\/loc>/g)].map((m) => m[1])).toEqual([base, `${base}/collections/pilihan`, `${base}/pages/tentang`, `${base}/products/kaos-bagi`]);
+    expect([...(await sitemap.text()).matchAll(/<loc>([^<]*)<\/loc>/g)].map((m) => m[1])).toEqual([base, `${base}/kategori/pilihan`, `${base}/tentang`, `${base}/produk/kaos-bagi`]);
     const robots = await (await ctx.request.get("/robots.txt")).text();
-    for (const path of ["/cart", "/checkout", "/o/", "/api/"]) expect(robots).toContain(`Disallow: ${path}\n`);
+    for (const path of ["/keranjang", "/checkout", "/o/", "/api/"]) expect(robots).toContain(`Disallow: ${path}\n`);
     expect(robots).toContain(`Sitemap: ${base}/sitemap.xml`);
     await sql`update store set status = 'suspended' where slug = ${shop.slug}`;
     for (const path of ["/sitemap.xml", "/robots.txt"]) expect((await at(`${shop.slug}.${STORE}`, path)).status, path).toBe(404);

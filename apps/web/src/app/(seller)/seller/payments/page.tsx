@@ -58,18 +58,21 @@ export default async function ProviderAccountsPage({ searchParams }: PageProps<"
     : !bank.ready ? "rekening"
     : !data.readiness.shipping.ready ? "mengantar"
     : hasGateway && !data.readiness.qrisVa.ready ? "autolaris" : undefined;
+  const steps = [terms.acceptedCurrent, bank.ready, data.readiness.shipping.ready, ...(hasGateway ? [data.readiness.qrisVa.ready] : [])];
+  const doneSteps = steps.filter(Boolean).length;
   return (
     <section className="grid max-w-4xl gap-6">
       <PageHeader
         title="Akun & rekening"
+        badge={<StatusBadge label={doneSteps === steps.length ? "Semua siap" : `${doneSteps} dari ${steps.length} siap`} tone={doneSteps === steps.length ? "success" : "warning"} />}
         description="Uang pembeli masuk langsung ke akunmu, bukan ke Bukalaris."
       />
       <Notice error={error} saved={savedKey} savedText={savedKey ? savedLabel[savedKey] : undefined} />
 
       {!mfa && (
-        <p role="note" className="text-sm" data-testid="mfa-needed">
+        <p role="note" className="rounded-lg bg-warning-soft px-4 py-3 text-sm" data-testid="mfa-needed">
           Kunci dan rekening baru bisa disimpan setelah verifikasi dua langkah aktif.{" "}
-          <Link href="/account/security?next=/seller/payments" className="inline-flex min-h-6 items-center font-medium underline underline-offset-4">Aktifkan di Keamanan akun</Link>
+          <Link href="/account/security?next=/seller/payments" className="inline-flex min-h-6 items-center font-medium underline underline-offset-4 max-sm:min-h-11">Aktifkan di Keamanan akun</Link>
         </p>
       )}
 
@@ -104,7 +107,7 @@ export default async function ProviderAccountsPage({ searchParams }: PageProps<"
             {prefs?.preferences && <PreferencesForm preferences={prefs.preferences} channels={prefs.channels} />}
             {can(scope, "finance.confirm_payment") && (
               <p className="text-sm">
-                <Link href="/seller/payments/transactions" className="inline-flex min-h-6 items-center font-medium underline underline-offset-4" data-testid="transactions-link">Transaksi pembayaran AutoLaris</Link>
+                <Link href="/seller/payments/transactions" className="inline-flex min-h-6 items-center font-medium underline underline-offset-4 max-sm:min-h-11" data-testid="transactions-link">Transaksi pembayaran AutoLaris</Link>
               </p>
             )}
           </ProviderStep>
@@ -125,9 +128,11 @@ function Step({ id, title, value, status, open, testId, verb = "Ubah", children 
           <h2 className="text-base font-semibold">{title}</h2>
           <p className="text-sm text-muted-foreground [overflow-wrap:anywhere]">{value}</p>
         </div>
-        {status}
-        <span aria-hidden className="w-10 text-right text-sm font-medium text-primary underline-offset-4 group-open/step:hidden group-hover/step:underline">{verb}</span>
-        <span aria-hidden className="hidden w-10 text-right text-sm font-medium text-muted-foreground group-open/step:block">Tutup</span>
+        <span className="ml-auto flex shrink-0 flex-wrap items-center justify-end gap-x-3 gap-y-1">
+          {status}
+          <span aria-hidden className="min-w-10 text-right text-sm font-medium text-primary underline-offset-4 group-open/step:hidden group-hover/step:underline">{verb}</span>
+          <span aria-hidden className="hidden min-w-10 text-right text-sm font-medium text-muted-foreground group-open/step:block">Tutup</span>
+        </span>
       </summary>
       <div className="grid min-w-0 gap-4 pt-1 pb-6">{children}</div>
     </details>
@@ -138,7 +143,7 @@ const Ready = ({ ready, ...props }: { ready: boolean; "data-testid"?: string }) 
 /** In place of a form that asks for a code: nobody has one before the second step is on (N-04). The actions check the code themselves. */
 const TurnOnMfa = ({ to }: { to: string }) => (
   <p className="text-sm" data-testid="mfa-link">
-    <Link href="/account/security?next=/seller/payments" className="inline-flex min-h-6 items-center font-medium underline underline-offset-4">Aktifkan verifikasi dua langkah</Link> dulu untuk {to}.
+    <Link href="/account/security?next=/seller/payments" className="inline-flex min-h-6 items-center font-medium underline underline-offset-4 max-sm:min-h-11">Aktifkan verifikasi dua langkah</Link> dulu untuk {to}.
   </p>
 );
 
@@ -161,7 +166,7 @@ function ProviderStep({ account, mfa, readiness, title, intro, open, failed, chi
         {listed.length > 0 && (
           <ul className="grid gap-1 text-sm text-muted-foreground" aria-label="Yang belum selesai" data-testid={`${p}-gaps`}>
             {listed.map((gap) => (
-              <li key={gap}>{gapHref[gap] ? <Link href={gapHref[gap]} className="inline-flex min-h-6 items-center text-foreground underline underline-offset-4">{gapLabel[gap]}</Link> : gapLabel[gap]}</li>
+              <li key={gap}>{gapHref[gap] ? <Link href={gapHref[gap]} className="inline-flex min-h-6 items-center text-foreground underline underline-offset-4 max-sm:min-h-11">{gapLabel[gap]}</Link> : gapLabel[gap]}</li>
             ))}
           </ul>
         )}
@@ -232,7 +237,7 @@ function KeyForm({ account }: { account: ProviderAccountView }) {
       </p>
       {p === "mengantar" && (
         <details className="text-xs text-muted-foreground sm:col-span-2">
-          <summary className="w-fit cursor-pointer py-1">Selengkapnya</summary>
+          <summary className="inline-flex min-h-6 w-fit cursor-pointer items-center py-1 max-sm:min-h-11">Selengkapnya</summary>
           Biarkan semua izin bawaan kunci aktif. Kalau dibatasi per IP, minta CS Mengantar mengizinkan IP server Bukalaris.
         </details>
       )}
@@ -444,7 +449,7 @@ function TermsStep({ terms, open }: { terms: SellerTermsStatus; open: boolean })
           Ditinjau oleh {current.review!.adviserName} pada {current.review!.reviewedOn}.
         </p>
       )}
-      <div className="grid max-w-prose gap-2 text-sm leading-relaxed" data-testid="terms-body">
+      <div tabIndex={0} role="region" aria-label="Isi syarat penjual" className="grid max-h-72 max-w-prose gap-2 overflow-y-auto rounded-lg border bg-canvas/50 p-3.5 text-sm leading-relaxed sm:max-h-96" data-testid="terms-body">
         {paragraphs.map((p, i) => (
           <p key={i} className="whitespace-pre-line">{p}</p>
         ))}

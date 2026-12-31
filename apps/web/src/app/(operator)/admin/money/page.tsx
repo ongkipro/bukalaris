@@ -186,7 +186,7 @@ const Part = ({ id, title, note, testId, children }: { id?: string; title: strin
 /** One class of the position. It opens into the stores it is made of, which add up to it. */
 function Balance({ flat, name, label, amountIdr, parts }: { /** No line of this panel opens, so nothing has to line up with a chevron. */ flat: boolean; name: string; label: string; amountIdr: number; parts: { stores: StoreShare[]; others: { count: number; amountIdr: number } } | undefined }) {
   const line = "flex min-h-10 items-center justify-between gap-4";
-  const amount = <span className="shrink-0 font-semibold tabular-nums" data-testid={`class-${name}`}>{rupiah(amountIdr)}</span>;
+  const amount = <span className={cn("shrink-0 tabular-nums", amountIdr === 0 ? "font-normal text-muted-foreground" : "font-semibold")} data-testid={`class-${name}`}>{rupiah(amountIdr)}</span>;
   if (!parts) return <div className={cn(line, "text-muted-foreground")}><span className={flat ? undefined : "pl-6"}>{label}</span>{amount}</div>;
   return (
     <details className="group">

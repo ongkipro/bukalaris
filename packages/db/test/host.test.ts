@@ -86,9 +86,32 @@ const MATRIX: [string, string, Cell[]][] = [
   ["/updates/x", "GET", ["404", "404", "404", "404", "404", "404", "pass", "404", "404"]],
   ["/a/sari/x", "GET", ["404", "404", "404", "404", "404", "404", "404", "pass", "404"]],
   ["/s/other/x", "GET", ["404", "404", "404", "404", "404", "404", "404", "404", "404"]],
-  ["/s/toko-a/cart", "GET", ["404", "404", "404", "404", "404", "404", "404", "404", `308 https://toko-a.${ROOT}/cart`]],
-  ["/cart", "GET", ["404", "surface 404", "surface 404", "404", "surface 404", "surface 404", "surface 404", "→ /a/sari/cart", "→ /s/toko-a/cart"].map((c) => (c === "surface 404" ? "404" : c)) as Cell[]],
+  ["/s/toko-a/keranjang", "GET", ["404", "404", "404", "404", "404", "404", "404", "404", `308 https://toko-a.${ROOT}/keranjang`]],
+  ["/keranjang", "GET", ["404", "surface 404", "surface 404", "404", "surface 404", "surface 404", "surface 404", "→ /a/sari/keranjang", "→ /s/toko-a/keranjang"].map((c) => (c === "surface 404" ? "404" : c)) as Cell[]],
 ];
+
+describe("D-121: the addresses of before keep working", () => {
+  const host = "toko-a.bukalaris.id";
+  const at = (pathname: string, more: Partial<Parameters<typeof dispatchHostPath>[0]> = {}) => dispatchHostPath({ host, rootDomain: { platform: "bukalaris.com", store: "bukalaris.id" }, pathname, search: "?a=1", method: "GET", proto: "https", ...more });
+  const moves = [["/products/kaos", "/produk/kaos"], ["/collections/baru", "/kategori/baru"], ["/pages/tentang", "/tentang"], ["/search", "/cari"], ["/cart", "/keranjang"]] as const;
+  it.each(moves)("%s → %s in one 308 that keeps the query", (old, now) => {
+    const to = { action: "redirect", status: 308, location: `https://${host}${now}?a=1` };
+    expect(at(old)).toMatchObject(to);
+    expect(at(`/s/toko-a${old}`)).toMatchObject(to);
+    expect(at(now).action).toBe("rewrite");
+    // The one-host mode of a development machine.
+    expect(at(`/s/toko-a${old}`, { host: "localhost:3000", rootDomain: "localhost", proto: "http" })).toMatchObject({ status: 308, location: `http://localhost:3000/s/toko-a${now}?a=1` });
+    expect(at(old, { method: "POST" }).action).toBe("rewrite");
+  });
+  it("goes to the primary domain in the same step, except for the cart, whose cookie lives on one host", () => {
+    const own = { primaryHost: "www.toko-a.com" };
+    expect(at("/products/kaos", own)).toMatchObject({ location: "https://www.toko-a.com/produk/kaos?a=1", toPrimary: true });
+    expect(at("/cart", own)).toMatchObject({ location: `https://${host}/keranjang?a=1` });
+  });
+  it("leaves every other address alone", () => {
+    for (const path of ["/", "/promo", "/lp/products", "/productsx", "/produk/products", "/constructor", "/sitemap.xml"]) expect(at(path).action, path).toBe("rewrite");
+  });
+});
 
 describe("T-70 host × path × method golden table (DOM-5)", () => {
   for (const [path, method, cells] of MATRIX) {
@@ -109,9 +132,9 @@ describe("T-70 host × path × method golden table (DOM-5)", () => {
   });
 
   it("affiliate storefront refuses unsafe methods; the redirect strips only this host's store prefix", () => {
-    expect(decide("affStore", "/cart", "POST")).toBe("404");
-    expect(decide("store", "/s/toko-a/cart", "POST")).toBe("404");
-    expect(decide("store", "/s/toko-b/cart", "GET")).toBe("404");
+    expect(decide("affStore", "/keranjang", "POST")).toBe("404");
+    expect(decide("store", "/s/toko-a/keranjang", "POST")).toBe("404");
+    expect(decide("store", "/s/toko-b/keranjang", "GET")).toBe("404");
   });
 
   it("opens the dev outbox only on the Owner host and only when DEV_OUTBOX is allowed", () => {
@@ -201,7 +224,7 @@ describe("T-102 two root domains", () => {
     expect(two("logs.bukalaris.com")).toMatchObject({ action: "rewrite", pathname: "/updates", noCookies: true });
     expect(two("sari.affiliate.bukalaris.com")).toMatchObject({ action: "rewrite", pathname: "/a/sari" });
     expect(two("toko-a.bukalaris.id")).toMatchObject({ action: "rewrite", pathname: "/s/toko-a", storeSlug: "toko-a" });
-    expect(two("TOKO-A.Bukalaris.ID.:443", "/cart")).toMatchObject({ action: "rewrite", pathname: "/s/toko-a/cart" });
+    expect(two("TOKO-A.Bukalaris.ID.:443", "/keranjang")).toMatchObject({ action: "rewrite", pathname: "/s/toko-a/keranjang" });
     // The seller host still sends order-status links to the checkout host of the platform root.
     expect(two("app.bukalaris.com", "/o/1.2.abc")).toMatchObject({ action: "redirect", location: "https://checkout.bukalaris.com/o/1.2.abc" });
   });
@@ -219,14 +242,14 @@ describe("T-102 two root domains", () => {
 
   it("cname on the store root is never a store", () => {
     expect(resolveHostSurface("cname.bukalaris.id", ROOTS)).toEqual({ kind: "reserved_unused", label: "cname" });
-    for (const path of ["/", "/cart", "/products/kaos", "/s/cname"]) expect(two("cname.bukalaris.id", path).action, path).toBe("not_found");
+    for (const path of ["/", "/keranjang", "/produk/kaos", "/s/cname"]) expect(two("cname.bukalaris.id", path).action, path).toBe("not_found");
     expect(two("cname.bukalaris.id", "/api/signals", "POST").action).toBe("not_found");
   });
 
   it("a store slug on the platform root fails closed", () => {
     for (const host of ["toko-a.bukalaris.com", "TOKO-A.bukalaris.com:443"]) {
       expect(resolveHostSurface(host, ROOTS), host).toEqual({ kind: "unknown" });
-      for (const path of ["/", "/cart", "/s/toko-a"]) expect(two(host, path).action, `${host}${path}`).toBe("not_found");
+      for (const path of ["/", "/keranjang", "/s/toko-a"]) expect(two(host, path).action, `${host}${path}`).toBe("not_found");
     }
     expect(two("toko-a.bukalaris.com", "/api/signals", "POST").action).toBe("not_found");
     // Reserved, nested and foreign hosts stay closed too; the probes still answer without data.
@@ -426,9 +449,9 @@ describe("T-15: a store's own domain (DOM-2, DOM-3)", () => {
   it("behaves as the store's own host on every path", () => {
     const own = "toko-a.bukalaris.id";
     for (const method of ["GET", "HEAD", "POST"])
-      for (const path of ["/", "/products/x", "/lp/x", "/cart", "/checkout", "/checkout/done", "/checkout/r/t", "/checkout/h/x", "/checkout/h/invalid", "/o/1.2.abc", "/r/tok", "/media/3", "/api/signals", "/api/visits", "/api/storefront/v1/products", "/api/auth/x", "/api/internal/www-redirect", "/admin", "/seller", "/login", "/account", "/feeds/x/meta.csv", "/s/toko-b", "/member", "/dev/outbox", "/api/health"])
+      for (const path of ["/", "/produk/x", "/lp/x", "/keranjang", "/checkout", "/checkout/done", "/checkout/r/t", "/checkout/h/x", "/checkout/h/invalid", "/o/1.2.abc", "/r/tok", "/media/3", "/api/signals", "/api/visits", "/api/storefront/v1/products", "/api/auth/x", "/api/internal/www-redirect", "/admin", "/seller", "/login", "/account", "/feeds/x/meta.csv", "/s/toko-b", "/member", "/dev/outbox", "/api/health"])
         expect(at("www.toko-a.com", path, { method }), `${method} ${path}`).toEqual(at(own, path, { method }));
-    expect(at("www.toko-a.com", "/s/toko-a/cart")).toMatchObject({ action: "redirect", location: "https://www.toko-a.com/cart" });
+    expect(at("www.toko-a.com", "/s/toko-a/keranjang")).toMatchObject({ action: "redirect", location: "https://www.toko-a.com/keranjang" });
   });
 
   it("an unknown host is refused, and the resolver never decides about a host under our roots", () => {
@@ -439,19 +462,19 @@ describe("T-15: a store's own domain (DOM-2, DOM-3)", () => {
 
   it("sends storefront, landing and referral reads to the primary host and nothing else", () => {
     const from = (host: string, path: string, primaryHost: string | null, over = {}) => at(host, path, { primaryHost, ...over });
-    for (const path of ["/", "/products/x", "/collections/x", "/pages/x", "/lp/x", "/search", "/sitemap.xml", "/robots.txt", "/r/tok"])
+    for (const path of ["/", "/produk/x", "/kategori/x", "/x", "/lp/x", "/cari", "/sitemap.xml", "/robots.txt", "/r/tok"])
       for (const host of ["toko-a.bukalaris.id", "shop.toko-a.com"]) expect(from(host, path, "www.toko-a.com", { search: "?a=1" }), `${host}${path}`).toMatchObject({ action: "redirect", status: 308, location: `https://www.toko-a.com${path}?a=1`, toPrimary: true });
-    expect(from("www.toko-a.com", "/products/x", null)).toMatchObject({ action: "redirect", location: "https://toko-a.bukalaris.id/products/x" });
-    for (const path of ["/cart", "/checkout", "/checkout/done", "/checkout/r/t", "/o/1.2.abc", "/media/3", "/logo/3", "/api/signals", "/api/visits", "/api/health"]) expect(from("shop.toko-a.com", path, "www.toko-a.com").action, path).not.toBe("redirect");
-    for (const method of ["POST", "PUT", "DELETE"]) expect(from("shop.toko-a.com", "/products/x", "www.toko-a.com", { method }).action, method).toBe("rewrite");
+    expect(from("www.toko-a.com", "/produk/x", null)).toMatchObject({ action: "redirect", location: "https://toko-a.bukalaris.id/produk/x" });
+    for (const path of ["/keranjang", "/checkout", "/checkout/done", "/checkout/r/t", "/o/1.2.abc", "/media/3", "/logo/3", "/api/signals", "/api/visits", "/api/health"]) expect(from("shop.toko-a.com", path, "www.toko-a.com").action, path).not.toBe("redirect");
+    for (const method of ["POST", "PUT", "DELETE"]) expect(from("shop.toko-a.com", "/produk/x", "www.toko-a.com", { method }).action, method).toBe("rewrite");
     expect(from("shop.toko-a.com", "/seller", "www.toko-a.com").action).toBe("not_found");
-    expect(at("shop.toko-a.com", "/products/x").action, "not asked: no redirect").toBe("rewrite");
+    expect(at("shop.toko-a.com", "/produk/x").action, "not asked: no redirect").toBe("rewrite");
   });
 
   it("the primary host itself never redirects, so no choice of primary makes a loop", () => {
     for (const primary of ["www.toko-a.com", "shop.toko-a.com", null])
       for (const start of ["www.toko-a.com", "shop.toko-a.com:3000", "toko-a.bukalaris.id"]) {
-        const first = at(start, "/products/x", { primaryHost: primary });
+        const first = at(start, "/produk/x", { primaryHost: primary });
         if (first.action !== "redirect") continue;
         const next = new URL(first.location);
         expect(next.port).toBe(start.split(":")[1] ?? "");

@@ -129,7 +129,7 @@ test("navigation without JavaScript: the sidebar, or the drawer opened by the br
 test("capability filtering: staff never see the owner-only items; a seller gets no Owner console navigation", async ({ page }) => {
   await login(page, "staff-a@bukalaris.local");
   await page.goto("/seller/shipping");
-  await inMenu(page, () => expect(nav(page, "Seller").locator("a[data-nav-section]")).toHaveText(["Ringkasan", "Pesanan", "Produk", "Pelanggan", "Promosi", "Analitik", "Tema", "Halaman", "Gambar", "Navigasi", "Plugin", "Pengaturan", "Bantuan"]));
+  await inMenu(page, () => expect(nav(page, "Seller").locator("a[data-nav-section]")).toHaveText(["Ringkasan", "Pesanan", "Produk", "Pelanggan", "Promosi", "Analitik", "Tema", "Halaman & blog", "Gambar", "Navigasi", "Plugin", "Pengaturan", "Bantuan"]));
   await page.goto("/seller/settings");
   await inMenu(page, () => expect(nav(page, "Seller").getByRole("list", { name: "Menu Pengaturan" }).getByRole("link")).toHaveText(["Pengiriman", "Anggota", "Langganan"]));
   await page.goto("/admin");
@@ -141,7 +141,7 @@ test("capability filtering: staff never see the owner-only items; a seller gets 
 test("capability filtering: the store owner sees the owner-only items in the same menu", async ({ page }) => {
   await login(page, "owner-a@bukalaris.local");
   await page.goto("/seller/shipping");
-  await inMenu(page, () => expect(nav(page, "Seller").locator("a[data-nav-section]")).toHaveText(["Ringkasan", "Pesanan", "Produk", "Pelanggan", "Promosi", "Keuangan", "Analitik", "Pemasaran", "Tema", "Halaman", "Gambar", "Navigasi", "Plugin", "Pengaturan", "Bantuan"]));
+  await inMenu(page, () => expect(nav(page, "Seller").locator("a[data-nav-section]")).toHaveText(["Ringkasan", "Pesanan", "Produk", "Pelanggan", "Promosi", "Keuangan", "Analitik", "Pemasaran", "Tema", "Halaman & blog", "Gambar", "Navigasi", "Plugin", "Pengaturan", "Bantuan"]));
   await page.goto("/seller/settings");
   await inMenu(page, () => expect(nav(page, "Seller").getByRole("list", { name: "Menu Pengaturan" }).getByRole("link")).toHaveText(["Pengiriman", "Akun & rekening", "Domain", "Anggota", "Langganan", "Data pembeli"]));
   // Seller Admin look (compare the Owner console test): blue top bar, blue location marker (D-92).
@@ -174,7 +174,7 @@ test("no horizontal scroll at any width on the seller overview and orders, with 
 test("storefront home, product page and checkout keep the platform tokens out (UI-1, UI-8)", async ({ page }) => {
   await page.goto("/s/toko-a");
   expect(await storefrontTokens(page)).toEqual(STOREFRONT);
-  await page.goto("/s/toko-a/products/kaos-katun-basic");
+  await page.goto("/s/toko-a/produk/kaos-katun-basic");
   expect(await storefrontTokens(page)).toEqual(STOREFRONT);
   await page.getByRole("button", { name: "Tambah ke keranjang" }).click();
   await page.getByRole("link", { name: "Checkout" }).click();

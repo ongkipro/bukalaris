@@ -105,16 +105,22 @@ export function useListSelection() {
 export function BulkBar({ noun, count, max, every, onAll, onClear, busy = false, children }: { /** "pesanan", "produk". */ noun: string; count: number; /** Most rows the server takes at once. */ max?: number; every: boolean; onAll: () => void; onClear: () => void; busy?: boolean; children: ReactNode }) {
   if (!count) return null;
   return (
-    <div role="region" aria-label={`${noun[0]!.toUpperCase()}${noun.slice(1)} terpilih`} data-bulk-bar data-testid="bulk-bar" className="sticky bottom-[max(1rem,env(safe-area-inset-bottom))] z-20 mx-auto mt-4 flex w-fit max-w-full flex-wrap items-center justify-center gap-1 rounded-xl bg-foreground p-1.5 text-sm text-background shadow-xl max-sm:w-full max-sm:[&_button>svg[data-icon]]:hidden animate-in fade-in-0 slide-in-from-bottom-4 duration-(--motion-panel) ease-(--ease-in-view)">
+    <div role="region" aria-label={`${noun[0]!.toUpperCase()}${noun.slice(1)} terpilih`} data-bulk-bar data-testid="bulk-bar" className="sticky bottom-[max(1rem,env(safe-area-inset-bottom))] z-20 mx-auto mt-4 flex w-fit max-w-full flex-wrap items-center justify-center gap-1 rounded-xl bg-foreground p-1.5 text-sm text-background shadow-xl max-sm:w-full animate-in fade-in-0 slide-in-from-bottom-4 duration-(--motion-panel) ease-(--ease-in-view)">
       <span className="flex items-center gap-1.5 px-1.5 font-medium max-sm:flex-1" aria-live="polite">
         <span className="min-w-7 rounded-lg bg-primary px-2 py-1 text-center text-primary-foreground tabular-nums">{count}</span> {busy ? "Menyimpan…" : `dipilih di halaman ini${max && count > max ? ` (maksimal ${max})` : ""}`}
       </span>
       {/* The box that ticks every row is in the table head, which phones and tablets do not show. */}
-      {!every && <BulkAction aria-label={`Pilih semua ${noun} di halaman ini`} onClick={onAll} className="lg:hidden">Semua</BulkAction>}
-      <div className="flex flex-wrap items-center justify-center gap-1 max-sm:order-last max-sm:w-full">{children}</div>
-      <BulkAction size="icon" aria-label="Batal pilih" onClick={onClear}><XIcon aria-hidden /></BulkAction>
+      {!every && <BulkAction aria-label={`Pilih semua ${noun} di halaman ini`} onClick={onAll} className="bg-transparent hover:bg-background/15 lg:hidden">Semua</BulkAction>}
+      <div className="flex flex-wrap items-center justify-center gap-1.5 max-sm:order-last max-sm:w-full">{children}</div>
+      <BulkAction size="icon" aria-label="Batal pilih" onClick={onClear} className="bg-transparent hover:bg-background/15 max-sm:size-11"><XIcon aria-hidden /></BulkAction>
     </div>
   );
 }
 
-export const BulkAction = ({ className, ...props }: Omit<ComponentProps<typeof Button>, "className"> & { className?: string }) => <Button variant="ghost" className={cn("hover:bg-background/15 hover:text-background aria-disabled:opacity-60 max-sm:min-h-11", className)} {...props} />;
+const BULK_TONE = {
+  default: "bg-background/12 text-background hover:bg-background/20 hover:text-background",
+  primary: "bg-primary text-primary-foreground hover:bg-primary-hover hover:text-primary-foreground",
+  danger: "bg-destructive text-white hover:bg-destructive/90 hover:text-white",
+} as const;
+
+export const BulkAction = ({ className, tone = "default", ...props }: Omit<ComponentProps<typeof Button>, "className"> & { className?: string; tone?: keyof typeof BULK_TONE }) => <Button variant="ghost" className={cn(BULK_TONE[tone], "aria-disabled:opacity-60 max-sm:min-h-11", className)} {...props} />;

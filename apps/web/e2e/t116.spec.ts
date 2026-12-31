@@ -81,7 +81,7 @@ test("seller terms gate provider keys and bank accounts, privacy shows provider-
   // 3. Buyer checkout, confirmation and signed order-status page name the store as payee (and never name Mengantar/AutoLaris).
   const buyerCtx = await browser.newContext({ baseURL: info.project.use.baseURL!, viewport: page.viewportSize()! });
   const bp = await buyerCtx.newPage();
-  await bp.goto("/s/toko-a/products/kaos-katun-basic");
+  await bp.goto("/s/toko-a/produk/kaos-katun-basic");
   await bp.getByRole("button", { name: "Tambah ke keranjang" }).click();
   await bp.getByRole("link", { name: "Checkout" }).click();
   await chooseDestination(bp);

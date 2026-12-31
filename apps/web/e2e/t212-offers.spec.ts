@@ -123,7 +123,7 @@ test("the seller adds the video block and sets a quantity price; the shop and th
   await evidence(page, info, "t213-variant-row");
 
   // --- Product page and cart, two pieces and then three.
-  await page.goto(`/s/${store.slug}/products/kaos-grosir`);
+  await page.goto(`/s/${store.slug}/produk/kaos-grosir`);
   await expect(page.getByTestId("bulk-price")).toHaveText("Beli 3 pcs atau lebih, Rp 80.000/pcs");
   await evidence(page, info, "t213-product");
   await page.getByRole("spinbutton", { name: "Jumlah" }).fill("2");

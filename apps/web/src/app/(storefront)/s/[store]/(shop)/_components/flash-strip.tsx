@@ -84,7 +84,7 @@ export function FlashStrip({ base, items, covers, all = false, imageBase }: {
       <ul className={`relative grid gap-x-(--sf-gap-x) gap-y-(--sf-gap-y) ${list}`}>
         {(all ? items : items.slice(0, 12)).map((f, i) => (
           <li key={f.id} data-testid={all ? "flash-item" : undefined} className={`snap-start ${!all && i > 5 ? "@5xl:hidden" : ""}`}>
-            <Link href={`${base}/products/${f.productSlug ?? f.productCatalogId}`} className={`group block rounded-lg -outline-offset-2! ${row}`}>
+            <Link href={`${base}/produk/${f.productSlug ?? f.productCatalogId}`} className={`group block rounded-lg -outline-offset-2! ${row}`}>
               <div className={`overflow-hidden rounded-lg bg-muted ${media}`}>
                 <StoreImage
                   base={imageBase?.(f.productId) ?? base}

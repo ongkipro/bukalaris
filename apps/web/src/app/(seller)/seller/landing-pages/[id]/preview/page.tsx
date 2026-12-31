@@ -1,8 +1,11 @@
 import { LandingRenderer } from "@/app/(storefront)/s/[store]/lp/_components/landing-renderer";
+import { PreviewDevice } from "@/app/(seller)/seller/theme/atur/live-preview";
+import { StatusBadge } from "@/components/status-badge";
+import { logoImage } from "@/lib/media";
 import { storefrontUrl } from "@/lib/storefront";
 import { buttonVariants } from "@/components/ui/button";
 import { sellerScope } from "@/lib/context";
-import { getDraftLandingPage } from "@bukalaris/db";
+import { getDraftLandingPage, getStoreSettings } from "@bukalaris/db";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 
@@ -17,26 +20,33 @@ export default async function LandingPreview({ params }: PageProps<"/seller/land
   const { id } = await params;
   const scope = await sellerScope();
   const pageId = /^[0-9]{1,15}$/.test(id) ? Number(id) : NaN;
-  const lp = Number.isSafeInteger(pageId) ? await getDraftLandingPage(scope, pageId) : null;
+  const [lp, settings] = await Promise.all([Number.isSafeInteger(pageId) ? getDraftLandingPage(scope, pageId) : null, getStoreSettings(scope)]);
   if (!lp) notFound();
+  const logo = settings.logo ? logoImage("/seller/settings", settings.logo) : null;
   return (
     <section className="grid gap-4">
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg bg-canvas px-4 py-3 text-sm" role="note">
-        <p>
-          <strong>Pratinjau draf</strong> · {lp.title}. Pembeli tetap melihat versi yang dipublikasikan.
-        </p>
-        <Link href={`/seller/landing-pages/${lp.id}`} className={buttonVariants({ variant: "outline", size: "sm" })}>Kembali ke editor</Link>
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border bg-card px-4 py-3 text-sm shadow-xs" role="note">
+        <div className="flex min-w-0 flex-wrap items-center gap-2">
+          <StatusBadge label="Pratinjau draf" tone="warning" />
+          <p className="min-w-0">
+            <strong className="font-semibold">{lp.title}</strong> · Pembeli tetap melihat versi yang dipublikasikan.
+          </p>
+        </div>
+        <Link href={`/seller/landing-pages/${lp.id}`} className={buttonVariants({ variant: "outline", size: "sm", className: "max-sm:min-h-11" })}>Kembali ke editor</Link>
       </div>
       {/* `storefront-tokens`: the preview shows the seller's page as buyers see it, not in the admin palette (UI-1, D-55). */}
-      <div className="storefront-tokens flex overflow-hidden rounded-lg border bg-background text-foreground" data-testid="lp-preview">
-        <LandingRenderer
-          lp={lp}
-          storeName={scope.storeName}
-          storeHome={await storefrontUrl(scope.storeSlug)}
-          imageSrc={(m) => (m.productId === null ? `/seller/media/${m.id}` : `/seller/products/${m.productId}/media/${m.id}`)}
-          order={{ store: scope.storeSlug, signals: null, preview: true }}
-        />
-      </div>
+      <PreviewDevice defaultDevice="desktop">
+        <div className="storefront-tokens flex overflow-hidden rounded-lg border bg-background text-foreground" data-testid="lp-preview">
+          <LandingRenderer
+            lp={lp}
+            storeName={scope.storeName}
+            storeHome={await storefrontUrl(scope.storeSlug)}
+            logo={logo}
+            imageSrc={(m) => (m.productId === null ? `/seller/media/${m.id}` : `/seller/products/${m.productId}/media/${m.id}`)}
+            order={{ store: scope.storeSlug, signals: null, preview: true }}
+          />
+        </div>
+      </PreviewDevice>
     </section>
   );
 }

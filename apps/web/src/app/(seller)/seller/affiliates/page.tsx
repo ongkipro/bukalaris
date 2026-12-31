@@ -223,12 +223,12 @@ async function programme(scope: SellerScope, settings: Awaited<ReturnType<typeof
                     >
                       Kirim lewat WhatsApp
                     </a>
-                    <CopyButton value={joinUrl} label="tautan ajakan afiliator" />
+                    <CopyButton value={joinUrl} label="tautan ajakan afiliator" daily />
                   </div>
                 </>
               ) : (
                 <p data-testid="affiliate-recruit-no-rate">
-                  Belum ada produk yang memberi komisi. <a href="#aff-policy-heading" className="inline-flex min-h-6 items-center font-medium text-primary underline-offset-4 hover:underline">Isi tarif komisi</a> dulu, baru ajak afiliator.
+                  Belum ada produk yang memberi komisi. <a href="#aff-policy-heading" className="inline-flex min-h-6 items-center font-medium text-primary underline-offset-4 hover:underline max-sm:min-h-11">Isi tarif komisi</a> dulu, baru ajak afiliator.
                 </p>
               )}
             </ConsoleSection>

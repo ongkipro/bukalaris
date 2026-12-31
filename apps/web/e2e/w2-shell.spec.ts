@@ -74,18 +74,18 @@ test("C08: a starter page is a draft with blanks; it is refused until they are f
   await evidence(page, info, "w2-page-starter");
   await page.getByRole("button", { name: "Simpan draf" }).click();
   await expect(page.getByTestId("page-id")).toHaveText(/^[0-9]+$/);
-  expect((await page.request.get(`/s/${shop.slug}/pages/kebijakan-pengembalian`)).status()).toBe(404);
+  expect((await page.request.get(`/s/${shop.slug}/kebijakan-pengembalian`)).status()).toBe(404);
 
   await body.fill("Hubungi toko paling lambat [ISI: berapa hari]. Kirim foto paket.");
   await page.getByRole("button", { name: "Simpan & terbitkan" }).click();
   await expect(page.locator("p[role=alert]")).toContainText("[ISI: berapa hari]");
   await expect(body).toHaveValue("Hubungi toko paling lambat [ISI: berapa hari]. Kirim foto paket.");
-  expect((await page.request.get(`/s/${shop.slug}/pages/kebijakan-pengembalian`)).status()).toBe(404);
+  expect((await page.request.get(`/s/${shop.slug}/kebijakan-pengembalian`)).status()).toBe(404);
 
   await body.fill("Hubungi toko paling lambat 3 hari. Kirim foto paket.");
   await page.getByRole("button", { name: "Simpan & terbitkan" }).click();
   await expect(page.getByRole("status")).toContainText("Halaman terbit");
-  expect((await page.request.get(`/s/${shop.slug}/pages/kebijakan-pengembalian`)).status()).toBe(200);
+  expect((await page.request.get(`/s/${shop.slug}/kebijakan-pengembalian`)).status()).toBe(200);
 
   // A refused publish of the live page keeps the text as the draft and leaves the live address alone.
   const alert = page.locator("p[role=alert]");
@@ -93,11 +93,11 @@ test("C08: a starter page is a draft with blanks; it is refused until they are f
   await page.getByLabel("Alamat link").fill("retur");
   await body.fill("Paling lambat [ISI: berapa hari].");
   await page.getByRole("button", { name: "Simpan & terbitkan" }).click();
-  await expect(alert).toContainText("Draf tersimpan, alamatnya tetap /pages/kebijakan-pengembalian.");
+  await expect(alert).toContainText("Draf tersimpan, alamatnya tetap /kebijakan-pengembalian.");
   await expect(body).toHaveValue("Paling lambat [ISI: berapa hari].");
   await expect(page.getByLabel("Alamat link")).toHaveValue("kebijakan-pengembalian");
-  expect((await page.request.get(`/s/${shop.slug}/pages/retur`)).status()).toBe(404);
-  const live = await page.request.get(`/s/${shop.slug}/pages/kebijakan-pengembalian`);
+  expect((await page.request.get(`/s/${shop.slug}/retur`)).status()).toBe(404);
+  const live = await page.request.get(`/s/${shop.slug}/kebijakan-pengembalian`);
   expect(live.status()).toBe(200);
   expect(await live.text()).toContain("paling lambat 3 hari");
 
@@ -109,7 +109,7 @@ test("C08: a starter page is a draft with blanks; it is refused until they are f
     await body.fill(`Jawaban untuk ${typed}`);
     await page.getByRole("button", { name: "Simpan draf" }).click();
     await expect(alert).toContainText(reason);
-    await expect(alert).toContainText(`Draf tersimpan di alamat /pages/${kept}.`);
+    await expect(alert).toContainText(`Draf tersimpan di alamat /${kept}.`);
     await expect(page.getByTestId("page-id")).toHaveText(/^[0-9]+$/);
     await expect(body).toHaveValue(`Jawaban untuk ${typed}`);
   }

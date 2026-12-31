@@ -27,13 +27,13 @@ export function OwnDays({ action, period, pickDays, bad, keep }: { action: strin
   if (!pickDays && !from) return null;
   const today = wibToday();
   return (
-    <form method="get" action={action} aria-label="Pilih tanggal" className="flex flex-wrap items-center gap-2 text-sm">
+    <form method="get" action={action} aria-label="Pilih tanggal" className="flex flex-wrap items-center gap-2 text-sm max-sm:grid max-sm:w-full max-sm:grid-cols-2">
       {[...queryOf(keep)].map(([k, v]) => <input key={k} type="hidden" name={k} value={v} />)}
-      <Input key={`from${from}`} name="from" type="date" aria-label="Dari tanggal" required max={today} defaultValue={from} className="w-38" />
-      <span aria-hidden>–</span>
-      <Input key={`to${to}`} name="to" type="date" aria-label="Sampai tanggal" required max={today} defaultValue={to} className="w-38" />
-      <Button type="submit" variant="outline">Pakai</Button>
-      {bad && <p role="alert" className="w-full text-destructive">Tanggal awal harus sebelum tanggal akhir, paling lama 366 hari.</p>}
+      <Input key={`from${from}`} name="from" type="date" aria-label="Dari tanggal" required max={today} defaultValue={from} className="w-full min-w-0 sm:w-38" />
+      <span aria-hidden className="max-sm:hidden">–</span>
+      <Input key={`to${to}`} name="to" type="date" aria-label="Sampai tanggal" required max={today} defaultValue={to} className="w-full min-w-0 sm:w-38" />
+      <Button type="submit" variant="outline" className="max-sm:col-span-2 max-sm:h-11">Pakai</Button>
+      {bad && <p role="alert" className="w-full text-destructive max-sm:col-span-2">Tanggal awal harus sebelum tanggal akhir, paling lama 366 hari.</p>}
     </form>
   );
 }

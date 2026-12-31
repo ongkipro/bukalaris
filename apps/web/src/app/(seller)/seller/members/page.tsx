@@ -1,5 +1,6 @@
 import { ConfirmSubmit } from "@/components/confirm-submit";
-import { ConsoleSection, Facts } from "@/components/console-section";
+import { ConsoleSection, Facts, Panel } from "@/components/console-section";
+import { Disclosure } from "@/components/disclosure";
 import { KeepForm } from "@/components/keep-form";
 import { Notice } from "@/components/notice";
 import { PageHeader } from "@/components/page-header";
@@ -139,7 +140,11 @@ export default async function MembersPage({ searchParams }: PageProps<"/seller/m
             ))}
           </TableBody>
         </Table>
-        <Facts columns={2} items={[[roleLabel.owner, ROLES.owner], [roleLabel.staff, ROLES.staff]]} />
+        <Panel className="gap-0 py-2 sm:py-3">
+          <Disclosure title="Hak akses Pemilik dan Staf">
+            <Facts columns={2} items={[[roleLabel.owner, ROLES.owner], [roleLabel.staff, ROLES.staff]]} />
+          </Disclosure>
+        </Panel>
       </div>
 
       {invitations.length > 0 && (

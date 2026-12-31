@@ -142,6 +142,7 @@ export function ListToolbar({ action, search, keep = {}, filters: given = [], fo
                   <XIcon data-icon="inline-end" aria-hidden />
                 </Link>
               ))}
+              {chosen.length > 1 && <Link href={withoutFilters} scroll={false} replace className={buttonVariants({ variant: "ghost", className: "shrink-0" })}>Hapus filter</Link>}
             </div>
           )}
           <div className="contents max-sm:hidden noscript:hidden">
@@ -186,7 +187,7 @@ export function ListToolbar({ action, search, keep = {}, filters: given = [], fo
             <SheetContent side="bottom" showCloseButton={false} className="max-h-[85dvh] gap-0 rounded-t-xl pb-[env(safe-area-inset-bottom)]">
               <header className="flex items-center justify-between gap-3 px-5 pt-4 pb-2">
                 <SheetTitle className="text-lg font-semibold">Filter</SheetTitle>
-                <SheetClose render={<Button variant="ghost" size="icon" className="-mr-2" />}><XIcon aria-hidden /><span className="sr-only">Tutup</span></SheetClose>
+                <SheetClose render={<Button variant="ghost" size="icon" className="-mr-2 max-sm:size-11" />}><XIcon aria-hidden /><span className="sr-only">Tutup</span></SheetClose>
               </header>
               <div className="grid min-h-0 content-start gap-4 overflow-y-auto px-5 py-2">
                 {filters.map((f) => (
@@ -199,11 +200,11 @@ export function ListToolbar({ action, search, keep = {}, filters: given = [], fo
                   </div>
                 ))}
                 {/* Sorting and the view are links: one choice, and the list is there. The fields above stay open for a second one. */}
-                {children && <div className="flex flex-wrap items-center gap-2 pt-1" onClick={(e) => { if ((e.target as Element).closest("a[href]")) setOpen(false); }}>{children}</div>}
+                {children && <div className="flex flex-wrap items-center gap-2 border-t pt-3" onClick={(e) => { if ((e.target as Element).closest("a[href]")) setOpen(false); }}>{children}</div>}
               </div>
               <div className="flex items-center gap-2 px-5 pt-3 pb-4">
                 <SheetClose render={<Button className="flex-1" aria-busy={searching || undefined} />}>{found ? `Tampilkan ${angka(found.count)} ${found.noun}` : "Tampilkan hasil"}</SheetClose>
-                {chosen.length > 1 && <Link href={withoutFilters} scroll={false} replace className={buttonVariants({ variant: "ghost" })}>Hapus filter</Link>}
+                {chosen.length > 0 && <Link href={withoutFilters} scroll={false} replace className={buttonVariants({ variant: "ghost" })}>Hapus filter</Link>}
               </div>
             </SheetContent>
           </Sheet>

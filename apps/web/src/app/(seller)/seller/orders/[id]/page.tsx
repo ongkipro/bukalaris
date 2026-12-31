@@ -458,7 +458,7 @@ export default async function OrderPage({ params, searchParams }: PageProps<"/se
               <dt className="text-muted-foreground">Resi</dt>
               <dd className="flex flex-wrap items-center gap-x-2">
                 <span className={resi ? "font-mono break-all" : "text-muted-foreground"} data-testid={shipmentRow ? "shipment-resi" : "tracking"}>{resi ?? "Resi belum ada"}</span>
-                {resi && <CopyButton value={resi} label="resi" />}
+                {resi && <CopyButton daily value={resi} label="resi" />}
                 {fulfil && o.status === "shipped" && !booked && !o.redacted && (
                   <SidePanel name="resi" title="Ubah resi" triggerVariant="outline" triggerSize="sm" trigger="Ubah resi">
                     <CorrectionForm action={correctWaybillAction.bind(null, o.id)} label="Ubah resi" fields={[{ name: "trackingNumber", label: "Nomor resi kurir", value: o.trackingNumber ?? "", minLength: 3, maxLength: 80 }]} />
@@ -571,7 +571,7 @@ export default async function OrderPage({ params, searchParams }: PageProps<"/se
                 </div>
               )}
               {ownAccount && shipmentRow.providerOrderId && shipmentRow.trackingNumber && !cancelling && !(TERMINAL as readonly string[]).includes(shipmentRow.status) && (
-                <CourierLabel orderId={o.id} formats={LABEL_SIZES} />
+                <CourierLabel orderId={o.id} formats={LABEL_SIZES} primary={!step && !canBook && shipmentRow.status === "booked"} />
               )}
               {fulfil && (rebookable || helpable || (shipmentRow.providerOrderId && !(TERMINAL as readonly string[]).includes(shipmentRow.status))) && (
                 <div className="flex flex-wrap items-end gap-2">
@@ -654,8 +654,8 @@ export default async function OrderPage({ params, searchParams }: PageProps<"/se
         <ConsoleSection id="buyer" title="Pembeli" className="gap-2 text-sm">
           <p className="font-medium">{customerId ? <Link href={`/seller/customers/${customerId}`} className="underline-offset-4 hover:underline" data-testid="order-customer">{o.buyerName}</Link> : o.buyerName}</p>
           <p className="flex flex-wrap items-center gap-x-2">
-            <a href={`tel:${o.buyerPhone}`} className="inline-flex min-h-6 items-center underline-offset-4 hover:underline">{o.buyerPhone}</a>
-            <CopyButton value={o.buyerPhone} label="nomor HP" />
+            <a href={`tel:${o.buyerPhone}`} className="inline-flex min-h-6 items-center underline-offset-4 hover:underline max-sm:min-h-11">{o.buyerPhone}</a>
+            <CopyButton daily value={o.buyerPhone} label="nomor HP" />
           </p>
           {o.buyerEmail && <p className="text-muted-foreground [overflow-wrap:anywhere]">{o.buyerEmail}</p>}
           {chat && <a href={chat} target="_blank" rel="noopener noreferrer" className={buttonVariants({ variant: "outline", size: "sm", className: "w-fit max-sm:h-11" })} data-testid="buyer-whatsapp"><MessageCircleIcon data-icon="inline-start" aria-hidden />WhatsApp</a>}
@@ -663,7 +663,7 @@ export default async function OrderPage({ params, searchParams }: PageProps<"/se
           {!o.hasPhysical && <p className="text-muted-foreground" data-testid="seller-order-digital">Pesanan digital, tanpa pengiriman.</p>}
         </ConsoleSection>
         {o.hasPhysical && (
-          <ConsoleSection id="address" title="Alamat" className="gap-2 text-sm" action={<CopyButton value={[o.buyerName, o.buyerPhone, o.shippingAddress, o.destinationAreaLabel].filter(Boolean).join("\n")} label="alamat" />}>
+          <ConsoleSection id="address" title="Alamat" className="gap-2 text-sm" action={<CopyButton daily value={[o.buyerName, o.buyerPhone, o.shippingAddress, o.destinationAreaLabel].filter(Boolean).join("\n")} label="alamat" />}>
             <p className="whitespace-pre-line [overflow-wrap:anywhere]">{o.shippingAddress}</p>
             <p className="text-muted-foreground">{o.destinationAreaLabel}</p>
             {fulfil && recipientOpen(o, shipmentRow) && (

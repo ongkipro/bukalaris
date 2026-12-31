@@ -20,7 +20,7 @@ const mailsFor = (orderId: string, to = [BUYER, OWNER]) =>
 
 test("buyer with e-mail checks out → buyer and seller mails → signed status link → shipped mail with tracking; tampered link is 404", async ({ page }, info) => {
   const phone = testPhone();
-  await page.goto("/s/toko-a/products/kaos-katun-basic");
+  await page.goto("/s/toko-a/produk/kaos-katun-basic");
   await page.getByRole("spinbutton", { name: "Jumlah" }).fill("1");
   await page.getByRole("button", { name: "Tambah ke keranjang" }).click();
   await page.getByRole("link", { name: "Checkout" }).click();
@@ -40,7 +40,7 @@ test("buyer with e-mail checks out → buyer and seller mails → signed status 
   const created = await mailsFor(id);
   const buyerMail = created.find((m) => m.to_email === BUYER)!;
   const sellerMail = created.find((m) => m.to_email === OWNER)!;
-  expect(buyerMail.subject).toBe(`Pesanan #${id} di Toko Ayu diterima`);
+  expect(buyerMail.subject).toBe(`Pesanan #${id} di Toko Ayu sudah masuk`);
   expect(sellerMail.subject).toBe(`[Toko Ayu] Pesanan COD #${id} menunggu konfirmasi`);
   expect(buyerMail.html_body).toContain("<a href=");
   expect(sellerMail.text_body).toContain(`/seller/orders/${id}`);
@@ -80,7 +80,7 @@ test("buyer with e-mail checks out → buyer and seller mails → signed status 
   const shipped = all.at(-1)!;
   expect(shipped).toMatchObject({ to_email: BUYER, subject: `Pesanan #${id} dikirim · resi ${resi}` });
   expect(shipped.text_body).toContain(`Nomor resi: ${resi}`);
-  expect(all[2]!.subject).toBe(`Pesanan #${id} dikonfirmasi oleh Toko Ayu`);
+  expect(all[2]!.subject).toBe(`Pesanan #${id} sudah dikonfirmasi Toko Ayu`);
 
   // The same link now shows the shipped state and the tracking number.
   await page.context().clearCookies();

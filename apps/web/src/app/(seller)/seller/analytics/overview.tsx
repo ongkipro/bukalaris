@@ -36,7 +36,7 @@ export async function Overview({ scope, shown, now }: PartProps) {
   );
 
   const sold = sources.length > 0 && (
-    <ConsoleSection id="asal" title="Sumber penjualan" action={<Link href={`/seller/analytics${shownQuery(shown, { section: "pengunjung" })}`} className="inline-flex min-h-6 items-center text-sm font-medium text-primary underline-offset-4 hover:underline">Semua sumber</Link>} data-testid="analytics-sales-sources">
+    <ConsoleSection id="asal" title="Sumber penjualan" action={<Link href={`/seller/analytics${shownQuery(shown, { section: "pengunjung" })}`} className="inline-flex min-h-6 items-center text-sm font-medium text-primary underline-offset-4 hover:underline max-sm:min-h-11">Semua sumber</Link>} data-testid="analytics-sales-sources">
       <RankBars label="Nilai barang per sumber" unit="rupiah" total={totals.value} rows={sources.slice(0, 5).map((s) => ({ key: s.source, label: SOURCE_LABEL[s.source], value: s.valueIdr, note: `${angka(s.orders)} pesanan`, href: ordersHref(shown, { source: s.source }) }))} />
     </ConsoleSection>
   );
@@ -87,7 +87,7 @@ export async function Overview({ scope, shown, now }: PartProps) {
         ) : (
           <div className="grid min-w-0 gap-6 xl:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
             <div className={COLUMN}>
-              <ConsoleSection id="jam" title="Jam ramai" data-testid="analytics-hours">
+              <ConsoleSection id="jam" title="Jam ramai" action={heat.busiest ? <ShowNumbers label="Tabel jam ramai" /> : undefined} data-testid="analytics-hours">
                 {heat.busiest ? <Heatmap cells={heat.cells} /> : <Nothing>Belum ada pesanan di periode ini.</Nothing>}
               </ConsoleSection>
               {statuses}

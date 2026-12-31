@@ -31,7 +31,7 @@ async function cartMutation(storeSlug: string, back: string, f: FormData, mode: 
   if (error) redirect(withError(`${base}${back}`, error));
   // "Beli sekarang" goes straight to the checkout of this cart, by the same link as the cart page.
   if (buy) redirect(`/checkout?store=${scope.storeSlug}${added.replace("?", "&")}`);
-  redirect(`${base}/cart${added}`);
+  redirect(`${base}/keranjang${added}`);
 }
 
 export async function addToCart(storeSlug: string, productPath: string, f: FormData) {
@@ -41,5 +41,5 @@ export async function addToCart(storeSlug: string, productPath: string, f: FormD
 /** One form per line, two buttons: "Hapus" (`intent=remove`) is the same guarded mutation with quantity 0. */
 export async function updateCart(storeSlug: string, f: FormData) {
   if (f.get("intent") === "remove") f.set("quantity", "0");
-  await cartMutation(storeSlug, "/cart", f, "set");
+  await cartMutation(storeSlug, "/keranjang", f, "set");
 }

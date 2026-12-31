@@ -3,6 +3,7 @@ import { EmptyState } from "@/components/empty-state";
 import { Capped } from "@/components/pager";
 import { Timeline } from "@/components/timeline";
 import { settlementLabel, storeBillingLabel, type BillingState, type SettlementSource } from "@/lib/billing";
+import { capabilityLabel } from "@/lib/console-labels";
 import { tanggalIso } from "@/lib/format";
 import { inlineLinkClass } from "@/lib/ui";
 import { SUBSCRIPTION_HISTORY_SHOWN, type ConsoleStorePanel } from "@bukalaris/db";
@@ -46,7 +47,7 @@ const lastDay = (end: string) => tanggalIso(new Date(Date.parse(`${end}T00:00:00
 export function SubscriptionHistory({ history }: { history: ConsoleStorePanel["billingHistory"] }) {
   return (
     <ConsoleSection id="riwayat-langganan" title="Riwayat langganan" data-testid="subscription-history">
-      {history.state === "hidden" ? <Nothing>Riwayat langganan butuh izin <code>billing.read</code>.</Nothing>
+      {history.state === "hidden" ? <Nothing>Riwayat langganan butuh izin {capabilityLabel("billing.read")}.</Nothing>
         : history.state === "error" ? <EmptyState kind="failed" />
           : history.data.length === 0 ? <Nothing>Belum ada riwayat.</Nothing> : (
             <Timeline

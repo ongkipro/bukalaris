@@ -1,6 +1,6 @@
 import { KeepForm } from "@/components/keep-form";
 import { Capped } from "@/components/pager";
-import { Code, ConsoleSection, KpiStrip, Nothing } from "@/components/console-section";
+import { Code, ConsoleSection, KpiStrip, Nothing, SectionNav } from "@/components/console-section";
 import { MoneyRows } from "@/components/money-rows";
 import { Disclosure } from "@/components/disclosure";
 import { Notice } from "@/components/notice";
@@ -13,7 +13,7 @@ import { buttonVariants } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { consoleGate } from "@/lib/console-gate";
-import { auditLabel, CASE_STATUS_LABEL, CASE_STATUS_TONE, reasonText } from "@/lib/console-labels";
+import { auditLabel, capabilityLabel, CASE_STATUS_LABEL, CASE_STATUS_TONE, reasonText } from "@/lib/console-labels";
 import { allowed } from "@/lib/context";
 import { billingStateTone, daysUntil, lockedLabel, storeBillingLabel } from "@/lib/billing";
 import { angka, rupiah, tanggal, tanggalIso, tanggalSaja } from "@/lib/format";
@@ -137,9 +137,22 @@ export default async function StoreDetailPage({ params, searchParams }: PageProp
         {g.caps.includes("finance.read") ? (
           <Link href={`/admin/stores/${s.id}/ledger`} className={buttonVariants({ variant: "outline", size: "sm", className: "max-sm:min-h-11" })} data-testid="ledger-link">Buku besar toko</Link>
         ) : (
-          <span className="text-muted-foreground" data-testid="ledger-denied">Buku besar toko butuh izin <code>finance.read</code>.</span>
+          <span className="text-muted-foreground" data-testid="ledger-denied">Buku besar toko butuh izin {capabilityLabel("finance.read")}.</span>
         )}
       </nav>
+
+      <SectionNav
+        items={[
+          ["anggota", "Anggota"],
+          ["kesiapan", "Kesiapan"],
+          ["identitas", "Identitas"],
+          ["catatan", "Catatan"],
+          ["kasus", "Kasus"],
+          ["riwayat", "Riwayat"],
+          ["audit", "Audit"],
+          ...(g.caps.includes("tenants.manage") ? [["status-toko", s.status === "active" ? "Tangguhkan" : "Aktifkan"] as const] : []),
+        ]}
+      />
 
       {/* The contact, then the subscription; what the team keeps; the histories last (U-09). On a phone the parts stand in this order. */}
       <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_22rem] lg:grid-rows-[auto_1fr]">
@@ -176,7 +189,7 @@ export default async function StoreDetailPage({ params, searchParams }: PageProp
                     </span>
                     <span className="flex flex-wrap items-center gap-x-4 gap-y-2">
                       {canReveal && m.role === "owner" && !ownerEmails.has(m.userId) && <ContactOwner storeId={s.id} userId={m.userId} name={m.name} panel={`hubungi-${owners.indexOf(m) + 1}`} openCases={openCases} openCaseHref={canCase && "?panel=kasus"} />}
-                      {g.caps.includes("accounts.read") && <Link href={`/admin/accounts/seller/${m.userId}`} className="inline-flex min-h-6 items-center font-medium underline underline-offset-4">Lihat akun<span className="sr-only"> {m.name}</span></Link>}
+                      {g.caps.includes("accounts.read") && <Link href={`/admin/accounts/seller/${m.userId}`} className="inline-flex min-h-6 items-center font-medium underline underline-offset-4 max-sm:min-h-11">Lihat akun<span className="sr-only"> {m.name}</span></Link>}
                     </span>
                   </li>
                 ))}
@@ -204,13 +217,13 @@ export default async function StoreDetailPage({ params, searchParams }: PageProp
               <ul className="divide-y text-sm">
                 {cases.map((c) => (
                   <li key={c.id} className="flex flex-wrap items-center justify-between gap-2 py-3">
-                    <span className="min-w-0 [overflow-wrap:anywhere]"><Link href={`/admin/cases/${c.id}`} className="inline-flex min-h-6 items-center font-mono underline underline-offset-4">{c.caseNumber}</Link> · {c.title}</span>
+                    <span className="min-w-0 [overflow-wrap:anywhere]"><Link href={`/admin/cases/${c.id}`} className="inline-flex min-h-6 items-center font-mono underline underline-offset-4 max-sm:min-h-11">{c.caseNumber}</Link> · {c.title}</span>
                     <StatusBadge label={CASE_STATUS_LABEL[c.status] ?? c.status} tone={CASE_STATUS_TONE[c.status] ?? "outline"} />
                   </li>
                 ))}
               </ul>
             ) : (
-              <Nothing>{cases === undefined ? <>Kasus butuh izin <code>cases.read</code>.</> : "Belum ada kasus."}</Nothing>
+              <Nothing>{cases === undefined ? <>Kasus butuh izin {capabilityLabel("cases.read")}.</> : "Belum ada kasus."}</Nothing>
             )}
             <Capped shown={cases?.length ?? 0} cap={20}>sisanya di <Link href={`/admin/cases?q=${encodeURIComponent(String(s.id))}`} className="underline underline-offset-4">halaman Kasus</Link></Capped>
           </ConsoleSection>
@@ -220,7 +233,7 @@ export default async function StoreDetailPage({ params, searchParams }: PageProp
       <div className="grid min-w-0 gap-6 lg:grid-cols-2">
         <ConsoleSection id="riwayat" title="Riwayat status">
           {!history || history.length === 0 ? (
-            <Nothing>{history === undefined ? <>Riwayat butuh izin <code>tenants.read</code>.</> : "Belum ada riwayat."}</Nothing>
+            <Nothing>{history === undefined ? <>Riwayat butuh izin {capabilityLabel("tenants.read")}.</> : "Belum ada riwayat."}</Nothing>
           ) : (
             <ol className="divide-y text-sm">
               {history.map((h) => (
@@ -239,9 +252,9 @@ export default async function StoreDetailPage({ params, searchParams }: PageProp
         <SubscriptionHistory history={panel.billingHistory} />
       </div>
 
-      <ConsoleSection id="audit" title="Audit terbaru" action={s.audit && <Link href={`/admin/audit?storeId=${s.id}&from=${encodeURIComponent(wibWindow(7).from.toISOString())}`} className={buttonVariants({ variant: "link", size: "sm", className: "h-6 px-0" })}>Semua audit toko ini</Link>}>
+      <ConsoleSection id="audit" title="Audit terbaru" action={s.audit && <Link href={`/admin/audit?storeId=${s.id}&from=${encodeURIComponent(wibWindow(7).from.toISOString())}`} className={buttonVariants({ variant: "link", size: "sm", className: "h-6 px-0 max-sm:min-h-11" })}>Semua audit toko ini</Link>}>
         {s.audit === null ? (
-          <Nothing>Riwayat audit butuh izin <code>audit.read</code>.</Nothing>
+          <Nothing>Riwayat audit butuh izin {capabilityLabel("audit.read")}.</Nothing>
         ) : s.audit.length === 0 ? (
           <Nothing>Belum ada catatan.</Nothing>
         ) : (

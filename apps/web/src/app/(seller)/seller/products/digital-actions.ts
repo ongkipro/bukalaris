@@ -5,8 +5,8 @@ import { sellerScope } from "@/lib/context";
 import { savedAt, userError, withError } from "@/lib/errors";
 import { addAccessLink, removeAccessLink, reorderAccessLink } from "@bukalaris/db";
 import { redirect } from "next/navigation";
-
-const text = (f: FormData, k: string) => String(f.get(k) ?? "");
+import type { KeepFormState } from "@/components/keep-form";
+import { keep, text } from "../_run";
 
 async function run(productId: number, op: () => Promise<unknown>) {
   const back = `/seller/products/${productId}`;
@@ -19,10 +19,10 @@ async function run(productId: number, op: () => Promise<unknown>) {
   redirect(error ? withError(back, error) : savedAt(back, "akses-digital"));
 }
 
-export async function addAccessLinkAction(productId: number, f: FormData) {
+export async function addAccessLinkAction(productId: number, _: KeepFormState, f: FormData): Promise<KeepFormState> {
   await requirePortalCsrf(f, `/seller/products/${productId}`);
   const scope = await sellerScope();
-  await run(productId, () => addAccessLink(scope, productId, { label: text(f, "label"), url: text(f, "url") }));
+  return keep(() => savedAt(`/seller/products/${productId}`, "akses-digital"), () => addAccessLink(scope, productId, { label: text(f, "label"), url: text(f, "url") }));
 }
 
 export async function reorderAccessLinkAction(productId: number, itemId: number, direction: "up" | "down", f: FormData) {

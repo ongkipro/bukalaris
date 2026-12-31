@@ -61,7 +61,7 @@ export function CellEdit({ field, name, productId, variantId, value, className }
           type="button"
           aria-label={`Ubah ${word.toLowerCase()} ${name}, sekarang ${shown}`}
           onClick={() => { setDraft(String(value)); setMessage(""); }}
-          className="-mr-2 inline-flex min-h-8 cursor-text items-center rounded-md px-2 tabular-nums ring-inset hover:bg-background hover:ring-1 hover:ring-input max-sm:min-h-9 noscript:pointer-events-none"
+          className="-mr-2 inline-flex min-h-8 cursor-text items-center rounded-md px-2 tabular-nums ring-inset hover:bg-background hover:ring-1 hover:ring-input max-sm:min-h-11 max-sm:min-w-11 noscript:pointer-events-none"
         >
           {shown}
         </button>
@@ -89,7 +89,7 @@ export function CellEdit({ field, name, productId, variantId, value, className }
             inputMode="numeric"
             enterKeyHint="done"
             autoComplete="off"
-            className={cn("h-8 px-2 text-right tabular-nums max-sm:h-9", field === "price" ? "w-32" : "w-20")}
+            className={cn("h-8 px-2 text-right tabular-nums max-sm:h-11", field === "price" ? "w-32" : "w-20")}
           />
           {busy && <LoaderCircleIcon aria-hidden className="absolute top-1/2 left-2 size-3.5 -translate-y-1/2 text-muted-foreground motion-safe:animate-spin" />}
         </span>

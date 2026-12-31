@@ -4,7 +4,7 @@ import { activateNoJs, chooseDestination, evidence, login, test, testPhone } fro
 // T-191: "Catatan toko" on the order and the customer, and never on the buyer's page.
 
 async function buyCod(page: Page, name: string, phone: string) {
-  await page.goto("/s/toko-a/products/kaos-katun-basic");
+  await page.goto("/s/toko-a/produk/kaos-katun-basic");
   await page.getByRole("spinbutton", { name: "Jumlah" }).fill("1");
   await page.getByRole("button", { name: "Tambah ke keranjang" }).click();
   await page.getByRole("link", { name: "Checkout" }).click();

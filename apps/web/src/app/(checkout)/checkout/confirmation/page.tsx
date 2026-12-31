@@ -119,7 +119,7 @@ export default async function ConfirmationPage({ searchParams }: PageProps<"/che
       <div className="grid gap-1">
         <p className="flex flex-wrap items-center justify-center gap-x-3 gap-y-1">
           <span>Nomor pesanan <strong data-testid="order-id" className="select-all font-mono">#{o.id}</strong></span>
-          <CopyButton value={String(o.id)} label="nomor pesanan" />
+          <CopyButton daily value={String(o.id)} label="nomor pesanan" />
         </p>
         <p className="text-sm text-muted-foreground">Simpan nomor ini untuk menanyakan status pesanan ke {o.storeName}.</p>
       </div>
@@ -149,12 +149,18 @@ export default async function ConfirmationPage({ searchParams }: PageProps<"/che
                     : "Menunggu pembayaran. Selesaikan pembayaran sebelum batas waktu di bawah."}
       </p>
       {cod && !ended && o.status !== "completed" && (
-        <div className="grid w-full gap-1 rounded-lg bg-muted/60 p-4 text-center">
-          <p className="text-xs font-medium text-muted-foreground">Siapkan uang tunai pas</p>
+        <div className="grid w-full justify-items-center gap-2 rounded-xl border border-amber-300/80 bg-amber-50/70 p-4 text-center text-amber-950">
+          <p className="text-xs font-medium text-amber-900">Siapkan uang tunai pas</p>
           <p className="text-2xl font-bold tracking-tight tabular-nums">{rupiah(o.bill?.billIdr ?? o.total)}</p>
-          <p className="text-xs text-muted-foreground">
+          <p className="text-xs text-amber-900">
             Dibayar ke kurir {o.courier} saat paket tiba.{o.bill && o.bill.codFeeIdr > 0 ? " Sudah termasuk ongkir dan biaya COD." : ""}
           </p>
+          <CopyButton
+            daily
+            text="Salin pesan untuk orang rumah"
+            label="pesan COD untuk orang rumah"
+            value={`Titip terima paket COD dari ${o.storeName}${o.courier ? ` (${o.courier})` : ""} untuk pesanan #${o.id}. Siapkan uang tunai pas ${rupiah(o.bill?.billIdr ?? o.total)}.`}
+          />
         </div>
       )}
       <Notice error={typeof error === "string" ? error : undefined} saved={savedKey} savedText={savedKey ? paymentSavedText[savedKey] : undefined} />
@@ -172,7 +178,7 @@ export default async function ConfirmationPage({ searchParams }: PageProps<"/che
         <h2 id="instruksi" className="font-semibold">Pembayaran · {o.payment.channelCode}</h2>
         <p className="flex flex-wrap items-center gap-x-3 gap-y-1">
           <span>Total tagihan <strong className="text-lg tabular-nums">{rupiah(o.payment.totalIdr)}</strong>{o.payment.adminFeeIdr > 0 && <span className="text-sm text-muted-foreground"> termasuk biaya layanan</span>}</span>
-          <CopyButton value={String(o.payment.totalIdr)} label="total tagihan" />
+          <CopyButton daily value={String(o.payment.totalIdr)} label="total tagihan" />
         </p>
         {payable && <PaymentCodes payment={o.payment} qrTestId="payment-qr" expiry={wibStamp(o.payment.instruction!.expiresAt)} />}
         <PaymentActions payment={o.payment} orderStatus={o.status} recheck={recheckPaymentAction.bind(null, o.id)} retry={retryPaymentAction.bind(null, o.id)} csrf={csrf} />

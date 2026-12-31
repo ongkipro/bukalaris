@@ -97,7 +97,7 @@ test("bank transfer: the buyer pays the seller's own account and sends a private
   // Buyer: checkout offers bank transfer; the confirmation shows the account and the exact total (no unique code).
   const buyerCtx = await browser.newContext({ baseURL: info.project.use.baseURL!, viewport: page.viewportSize()! });
   const bp = await buyerCtx.newPage();
-  await bp.goto(`/s/${store.slug}/products/${productSlug}`);
+  await bp.goto(`/s/${store.slug}/produk/${productSlug}`);
   await bp.getByRole("spinbutton", { name: "Jumlah" }).fill("1");
   await bp.getByRole("button", { name: "Tambah ke keranjang" }).click();
   await bp.getByRole("link", { name: "Checkout" }).click();

@@ -170,7 +170,7 @@ const EventTimes = () => (
 
 /** T-40: token-protected catalog feeds for Meta Commerce Manager and Google Merchant Center. */
 function FeedSection({ feeds }: { feeds: FeedSettings }) {
-  const lacking = (gap: ProductGap, n: number, what: string) => <Link href={`/seller/products?kelengkapan=${gap}`} aria-label={`${angka(n)} ${what}`} className="inline-flex min-h-6 min-w-6 items-center justify-end text-primary underline underline-offset-4">{angka(n)}</Link>;
+  const lacking = (gap: ProductGap, n: number, what: string) => <Link href={`/seller/products?kelengkapan=${gap}`} aria-label={`${angka(n)} ${what}`} className="inline-flex min-h-6 min-w-6 items-center justify-end text-primary underline underline-offset-4 max-sm:min-h-11 max-sm:min-w-11">{angka(n)}</Link>;
   return (
     <ConsoleSection
       id="feed"
@@ -178,7 +178,7 @@ function FeedSection({ feeds }: { feeds: FeedSettings }) {
       split
       data-testid="feed-section"
     >
-      <dl className="grid grid-cols-[minmax(0,1fr)_auto] gap-x-3 gap-y-1 text-sm tabular-nums" data-testid="feed-stats">
+      <dl className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1 text-sm tabular-nums" data-testid="feed-stats">
         <dt className="text-muted-foreground">Produk aktif dalam feed</dt>
         <dd className="text-right font-medium">{angka(feeds.activeProducts - feeds.withoutImage)}</dd>
         {feeds.withoutImage > 0 && (

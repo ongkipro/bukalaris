@@ -109,25 +109,38 @@ export default async function OrderStatusPage({ params, searchParams }: PageProp
     </section>
   );
   // Nothing to say about a transfer that never came; the answer to a proof sent too late still needs its place.
+  const bankShowsInstruction = !!bank && !bank.confirmed && bank.orderStatus === "awaiting_payment" && !bank.expired && !bank.proofs.some((p) => p.status === "sent");
   const transferSection = bank && (awaited || bank.confirmed || bank.proofs.length > 0 || typeof error === "string") && (
-    <section id="bank-transfer" aria-labelledby="bank-heading" className={`${CARD} scroll-mt-4`} data-testid="bank-transfer-section">
-      <h2 id="bank-heading" className="font-semibold">Pembayaran transfer bank</h2>
+    <section id="bank-transfer" aria-labelledby={bankShowsInstruction ? "bank-transfer-heading" : "bank-heading"} className={`${CARD} scroll-mt-4`} data-testid="bank-transfer-section">
+      {!bankShowsInstruction && <h2 id="bank-heading" className="font-semibold">Pembayaran transfer bank</h2>}
       {!refund && <Notice error={typeof error === "string" ? error : undefined} saved={saved === "proof" ? "proof" : undefined} savedText="Bukti transfer terkirim. Penjual akan mencocokkannya dengan mutasi rekeningnya." />}
       {bank.confirmed && <p data-testid="bank-transfer-confirmed">Pembayaran sudah dikonfirmasi penjual.</p>}
       <BankTransferInstruction bank={bank} storeName={o.storeName} />
       {bank.proofs.length > 0 && (
         <ul className="divide-y rounded-lg border" aria-label="Bukti transfer yang dikirim" data-testid="proof-list">
           {bank.proofs.map((p) => (
-            <li key={p.id} className="grid gap-1 p-3">
-              <span className="flex flex-wrap justify-between gap-x-4">
-                <span data-testid="proof-status">{PROOF_STATUS_LABEL[p.status]}</span>
-                <span className="text-muted-foreground">{dt.format(p.createdAt)} WIB</span>
+            <li key={p.id} className="grid gap-1.5 p-3">
+              <span className="flex flex-wrap items-center justify-between gap-2">
+                <span
+                  data-testid="proof-status"
+                  className={cn(
+                    "inline-flex rounded-full px-2.5 py-0.5 text-xs font-medium",
+                    p.status === "accepted"
+                      ? "bg-emerald-100 text-emerald-900"
+                      : p.status === "rejected"
+                        ? "bg-destructive/10 text-destructive"
+                        : "bg-amber-100 text-amber-950",
+                  )}
+                >
+                  {PROOF_STATUS_LABEL[p.status]}
+                </span>
+                <span className="text-xs text-muted-foreground tabular-nums">{dt.format(p.createdAt)} WIB</span>
               </span>
-              {p.status === "rejected" && <span data-testid="proof-reject-reason">Alasan penjual: {p.rejectReason}</span>}
+              {p.status === "rejected" && <span className="text-sm text-destructive" data-testid="proof-reject-reason">Alasan penjual: {p.rejectReason}</span>}
               {!p.purged && (
-                <span className="flex flex-wrap gap-3">
+                <span className="flex flex-wrap gap-x-4 gap-y-1">
                   {Array.from({ length: p.files }, (_, i) => (
-                    <a key={i} href={`/o/${token}/proof/${p.id}/${i + 1}`} className="inline-flex min-h-6 items-center underline underline-offset-4" download>Unduh foto {i + 1}</a>
+                    <a key={i} href={`/o/${token}/proof/${p.id}/${i + 1}`} className="inline-flex min-h-11 items-center underline underline-offset-4 sm:min-h-6" download>Unduh foto {i + 1}</a>
                   ))}
                 </span>
               )}
@@ -136,8 +149,8 @@ export default async function OrderStatusPage({ params, searchParams }: PageProp
         </ul>
       )}
       {bank.canUpload && (
-        <form action={uploadProofByLinkAction.bind(null, token)} className="grid grid-cols-1 gap-2 border-t pt-4" aria-label="Kirim bukti transfer">
-          {bank.proofs[0]?.status === "rejected" && <p className="font-medium" data-testid="proof-again">Bila kamu sudah mentransfer, jangan transfer lagi, cukup kirim bukti yang benar.</p>}
+        <form action={uploadProofByLinkAction.bind(null, token)} className="grid grid-cols-1 gap-2.5 border-t pt-4" aria-label="Kirim bukti transfer">
+          {bank.proofs[0]?.status === "rejected" && <p className="rounded-lg border border-amber-300/80 bg-amber-50 px-3.5 py-2.5 text-sm font-medium text-amber-950" data-testid="proof-again">Bila kamu sudah mentransfer, jangan transfer lagi, cukup kirim bukti yang benar.</p>}
           <FileField name="proof" label="Foto bukti transfer" multiple required maxFiles={PROOF_MAX_FILES} maxBytes={PROOF_MAX_BYTES} hint="Maksimal 3 foto JPG, PNG, atau WebP, 3 MB per foto." />
           <p className="text-xs text-muted-foreground">Bukti hanya dilihat oleh kamu dan penjual. Mengirim bukti tidak langsung mengubah status pesanan: penjual mencocokkannya dengan mutasi rekeningnya lalu mengonfirmasi.</p>
           <SubmitButton className="w-full sm:w-fit" pendingText="Mengirim…">Kirim bukti transfer</SubmitButton>
@@ -147,11 +160,35 @@ export default async function OrderStatusPage({ params, searchParams }: PageProp
   );
   const shop = await buyerStore(o.storeSlug);
   const codBill = own && own.codFeeIdr > 0 ? own.billIdr : o.total;
+  const showCodCash = o.paymentMethod === "cod" && o.status !== "cancelled" && o.status !== "returned" && o.status !== "completed" && trouble !== "returning";
+  const statusTone =
+    o.replacedBy || o.status === "cancelled" || o.status === "returned"
+      ? "border border-destructive/25 bg-destructive/10 text-destructive"
+      : o.status === "completed"
+        ? "border border-emerald-200 bg-emerald-50 text-emerald-950"
+        : o.status === "awaiting_payment" || o.status === "awaiting_confirmation" || o.status === "on_hold" || !!trouble
+          ? "border border-amber-300/80 bg-amber-50 text-amber-950"
+          : "border border-border bg-muted/60 text-foreground";
+  const latestCourierStatus = (tracking?.providerStatus && tracking.providerStatus !== "[dihapus]" ? providerStatusLabel(tracking.providerStatus) : null) ?? (tracking ? SHIPMENT_STATUS_LABEL[tracking.status] : `Dikirim lewat ${o.courier}`);
+  const timeline = tracking ? shipmentTimeline(tracking, o.courier ?? undefined).slice(1).reverse() : [];
   // A parcel on its way or delivered: beside the contact stands the store's own published return page if it has one. No promise of ours. Only delivered goods can be a complaint.
   const sent = o.hasPhysical && (o.status === "shipped" || o.status === "completed");
   const store = sent ? await storefrontScope(db(), o.storeSlug) : null;
   const home = await storefrontUrl(o.storeSlug);
   const policy = store && (await getPublishedPage(store, "kebijakan-pengembalian"));
+  const contactBlock = (shop.whatsapp || shop.publicEmail || policy) && (
+    <div className="grid justify-items-start gap-2">
+      {shop.whatsapp && <OrderContact whatsapp={shop.whatsapp} storeName={o.storeName} orderId={o.id} confirmIdr={o.paymentMethod === "cod" && (o.status === "awaiting_confirmation" || o.status === "on_hold") ? codBill : undefined} problem={sent && o.status === "completed"} className="w-full sm:w-fit" />}
+      {!shop.whatsapp && shop.publicEmail && <a href={`mailto:${shop.publicEmail}?subject=${encodeURIComponent(`Pesanan #${o.id}`)}`} className="inline-flex min-h-11 items-center underline underline-offset-4 sm:min-h-6" data-testid="order-email">Email penjual</a>}
+      {policy && <a href={`${home}/${policy.slug}`} className="inline-flex min-h-11 items-center underline underline-offset-4 sm:min-h-6" data-testid="return-policy">{policy.title}</a>}
+    </div>
+  );
+  const progressSection = (
+    <section className={CARD} aria-label="Progres pesanan">
+      <OrderProgress status={o.status} replacedBy={o.replacedBy} paymentMethod={o.paymentMethod} hasPhysical={o.hasPhysical} refundShown={!!refund || !!own?.refunds.length} paymentExpired={o.paymentExpired} paidAfterClose={o.paidAfterClose} tracked={!!tracking} trouble={trouble} />
+      {contactBlock}
+    </section>
+  );
   return (
     <BuyerFrame storeName={o.storeName} logo={shop.logo} narrow>
     <div className="grid grid-cols-1 divide-y" data-buyer-order>
@@ -162,29 +199,52 @@ export default async function OrderStatusPage({ params, searchParams }: PageProp
           </h1>
           <span className="text-xs text-muted-foreground">Diperbarui {dt.format(o.updatedAt)} WIB</span>
         </div>
-        <p role="status" className="rounded-lg bg-muted/60 px-3.5 py-3 text-base">
+        <p role="status" className={cn("rounded-xl px-3.5 py-3 text-base", statusTone)}>
           Status: <strong data-testid="order-status">{o.replacedBy ? `Diganti pesanan #${o.replacedBy}` : BUYER_STATUS_LABEL[o.status]}</strong>
         </p>
-        {o.paymentMethod === "cod" && o.status !== "cancelled" && o.status !== "returned" && o.status !== "completed" && trouble !== "returning" && (
-          <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 rounded-lg bg-muted/60 px-3.5 py-3">
-            <div>
-              <p className="text-xs font-medium text-muted-foreground">Siapkan uang tunai pas</p>
-              <p className="text-xs text-muted-foreground">Dibayar ke kurir saat paket tiba</p>
+        {showCodCash && (
+          <div className="grid gap-3 rounded-xl border border-amber-300/80 bg-amber-50/70 px-4 py-3.5 text-amber-950">
+            <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
+              <div>
+                <p className="text-xs font-medium text-amber-900">Siapkan uang tunai pas</p>
+                <p className="text-xs text-amber-900">Dibayar ke kurir saat paket tiba</p>
+              </div>
+              <p className="text-xl font-bold tabular-nums">{rupiah(codBill)}</p>
             </div>
-            <p className="text-lg font-bold tabular-nums">{rupiah(codBill)}</p>
+            <div className="flex flex-wrap items-center justify-between gap-2 border-t border-amber-200/80 pt-2.5">
+              <span className="text-xs text-amber-900">Beri tahu orang rumah</span>
+              <CopyButton
+                daily
+                text="Salin pesan"
+                label="pesan COD untuk orang rumah"
+                value={`Titip terima paket COD dari ${o.storeName}${o.courier ? ` (${o.courier})` : ""} untuk pesanan #${o.id}. Siapkan uang tunai pas ${rupiah(codBill)}.`}
+              />
+            </div>
           </div>
         )}
-        <OrderProgress status={o.status} replacedBy={o.replacedBy} paymentMethod={o.paymentMethod} hasPhysical={o.hasPhysical} refundShown={!!refund || !!own?.refunds.length} paymentExpired={o.paymentExpired} paidAfterClose={o.paidAfterClose} tracked={!!tracking} trouble={trouble} />
-        {(shop.whatsapp || shop.publicEmail || policy) && (
-          <div className="grid justify-items-start gap-2">
-            {shop.whatsapp && <OrderContact whatsapp={shop.whatsapp} storeName={o.storeName} orderId={o.id} confirmIdr={o.paymentMethod === "cod" && (o.status === "awaiting_confirmation" || o.status === "on_hold") ? codBill : undefined} problem={sent && o.status === "completed"} className="w-full sm:w-fit" />}
-            {!shop.whatsapp && shop.publicEmail && <a href={`mailto:${shop.publicEmail}?subject=${encodeURIComponent(`Pesanan #${o.id}`)}`} className="inline-flex min-h-11 items-center underline underline-offset-4 sm:min-h-6" data-testid="order-email">Email penjual</a>}
-            {policy && <a href={`${home}/pages/${policy.slug}`} className="inline-flex min-h-6 items-center underline underline-offset-4" data-testid="return-policy">{policy.title}</a>}
+        {o.status === "shipped" && o.hasPhysical && (tracking || o.trackingNumber) && (
+          <div className={cn("grid gap-1.5 rounded-xl border px-4 py-3", trouble ? "border-amber-300/80 bg-amber-50/70 text-amber-950" : "border-border bg-muted/40 text-foreground")}>
+            <span className={cn("text-xs font-medium", trouble ? "text-amber-900" : "text-muted-foreground")}>Posisi paket sekarang</span>
+            <p className="text-sm font-semibold">{latestCourierStatus}</p>
+            <p className={cn("text-xs", trouble ? "text-amber-900" : "text-muted-foreground")}>
+              {o.courier}
+              {o.trackingNumber && <> · <span className="font-mono">{o.trackingNumber}</span></>}
+            </p>
+            <a href="#delivery-heading" className="inline-flex min-h-11 w-fit items-center text-sm font-medium underline underline-offset-4 sm:min-h-6">
+              Lihat resi &amp; perjalanan paket
+            </a>
           </div>
+        )}
+        {!awaited && (
+          <>
+            <OrderProgress status={o.status} replacedBy={o.replacedBy} paymentMethod={o.paymentMethod} hasPhysical={o.hasPhysical} refundShown={!!refund || !!own?.refunds.length} paymentExpired={o.paymentExpired} paidAfterClose={o.paidAfterClose} tracked={!!tracking} trouble={trouble} />
+            {contactBlock}
+          </>
         )}
       </section>
       {awaited && paymentSection}
       {awaited && transferSection}
+      {awaited && progressSection}
       {digital && (digital.rateLimited || digital.storeSuspended || digital.grants.length > 0) && (
         <section id="digital-access" aria-labelledby="digital-heading" className={CARD} data-testid="digital-grants">
           <h2 id="digital-heading" className="font-semibold">Akses produk digital</h2>
@@ -219,7 +279,7 @@ export default async function OrderStatusPage({ params, searchParams }: PageProp
                                 target="_blank"
                                 rel="noopener noreferrer nofollow"
                                 referrerPolicy="no-referrer"
-                                className="inline-flex min-h-6 items-center font-medium underline underline-offset-4"
+                                className="inline-flex min-h-11 items-center font-medium underline underline-offset-4 sm:min-h-6"
                                 data-testid="access-link"
                               >
                                 Buka tautan
@@ -265,7 +325,7 @@ export default async function OrderStatusPage({ params, searchParams }: PageProp
                 <dt className="text-xs text-muted-foreground sm:text-sm">Nomor resi</dt>
                 <dd className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 sm:justify-end">
                   <span className={cn("break-all", o.trackingNumber ? "font-mono font-medium" : "text-muted-foreground")} data-testid="tracking">{o.trackingNumber ?? "Belum tersedia"}</span>
-                  {o.trackingNumber && <CopyButton value={o.trackingNumber} label="nomor resi" />}
+                  {o.trackingNumber && <CopyButton daily value={o.trackingNumber} label="nomor resi" />}
                 </dd>
               </div>
             </>
@@ -286,17 +346,30 @@ export default async function OrderStatusPage({ params, searchParams }: PageProp
               {tracking.lastTrackedAt && <span className="block text-xs text-muted-foreground">Dicek {dt.format(tracking.lastTrackedAt)} WIB</span>}
             </p>
             <ol className="ml-1.5 grid gap-4 border-l">
-              {shipmentTimeline(tracking, o.courier ?? undefined)
-                .slice(1)
-                .reverse()
-                .map((t, i) => (
-                  <li key={i} className="relative pl-5">
-                    <span aria-hidden className={cn("absolute top-1.5 -left-1.5 size-3 rounded-full border-2 border-background bg-input", i === 0 && "bg-primary")} />
-                    <span className={cn("block break-words", i === 0 && "font-medium")}>{t.text}</span>
-                    <span className="block text-xs text-muted-foreground tabular-nums">{formatTimelineAt(t.at)}</span>
-                  </li>
-                ))}
+              {timeline.slice(0, 4).map((t, i) => (
+                <li key={i} className="relative pl-5">
+                  <span aria-hidden className={cn("absolute top-1.5 -left-1.5 size-3 rounded-full border-2 border-background bg-input", i === 0 && "bg-primary")} />
+                  <span className={cn("block break-words", i === 0 && "font-medium")}>{t.text}</span>
+                  <span className="block text-xs text-muted-foreground tabular-nums">{formatTimelineAt(t.at)}</span>
+                </li>
+              ))}
             </ol>
+            {timeline.length > 4 && (
+              <details className="grid gap-3">
+                <summary className="inline-flex min-h-11 w-fit cursor-pointer items-center text-xs font-medium text-muted-foreground underline underline-offset-4 sm:min-h-6">
+                  Lihat riwayat sebelumnya ({timeline.length - 4})
+                </summary>
+                <ol className="ml-1.5 grid gap-4 border-l">
+                  {timeline.slice(4).map((t, i) => (
+                    <li key={i} className="relative pl-5">
+                      <span aria-hidden className="absolute top-1.5 -left-1.5 size-3 rounded-full border-2 border-background bg-input" />
+                      <span className="block break-words">{t.text}</span>
+                      <span className="block text-xs text-muted-foreground tabular-nums">{formatTimelineAt(t.at)}</span>
+                    </li>
+                  ))}
+                </ol>
+              </details>
+            )}
             {tracking.trackingHistory.some((h) => h.desc === "[dihapus]") && (
               <p className="text-xs text-muted-foreground" data-testid="tracking-redacted-note">
                 Keterangan bebas dari kurir telah dihapus sesuai kebijakan privasi data pembeli; waktu dan status paket tetap tercatat.

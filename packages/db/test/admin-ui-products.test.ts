@@ -122,8 +122,8 @@ describe("P-10: vouchers", () => {
   it("the button of the promo page may lead to a page of the store, never to another site", async () => {
     const s = await makeStore("toko-a");
     const hub = (bannerCtaHref: string) => savePromoHub(s.owner, { enabled: true, title: "Promo", subtitle: "", bannerMediaId: null, bannerCtaLabel: "Lihat", bannerCtaHref, freeShipEnabled: false, freeShipThresholdIdr: 0 });
-    for (const ok of ["/pages/cara-pesan", "/products/10001", "/collections/baru"]) expect(await code(hub(ok))).toBe("ok");
-    for (const bad of ["https://evil.example/pages/a", "//evil.example", "/cart", "/pages/../cart"]) expect(await code(hub(bad))).toBe("ZodError");
+    for (const ok of ["/cara-pesan", "/produk/10001", "/kategori/baru"]) expect(await code(hub(ok))).toBe("ok");
+    for (const bad of ["https://evil.example/halaman/a", "//evil.example", "/keranjang", "/tentang/../keranjang"]) expect(await code(hub(bad))).toBe("ZodError");
   });
 });
 

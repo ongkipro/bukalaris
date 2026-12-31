@@ -7,7 +7,7 @@ import { inStore } from "../platform/tenant.ts";
 import { promoHubTitle } from "../promotions/storefront.ts";
 import { auditLog, collection, landingPage, page, promoHub, storeMenu, storeMenuItem } from "../schema.ts";
 import { validateAccessUrl } from "../seller/commerce/digital.ts";
-import { listPublishedCollections, listPublishedPages } from "./content.ts";
+import { hasPublishedPosts, listPublishedCollections, listPublishedPages } from "./content.ts";
 import { MENU_TARGETS, MENUS, type MenuId, type MenuTarget } from "./schema-menus.ts";
 
 export { MENU_TARGETS, MENUS, type MenuId, type MenuTarget } from "./schema-menus.ts";
@@ -25,17 +25,17 @@ export type MenuEntry = { label: string; href: string; children: MenuEntry[] };
 /** The same entry in the editor: where it points, the target's own title, and whether buyers can open it now. */
 export type MenuItem = { label: string; target: MenuTarget; targetId: number | null; url: string | null; slug: string | null; title: string | null; live: boolean; children: MenuItem[] };
 type Published = { id: number; slug: string; title: string };
-/** What the automatic navigation is derived from; `promo` is the promo page's title while the page is on. */
-export type MenuSource = { promo: string | null; collections: Published[]; pages: Published[] };
+/** What the automatic navigation is derived from; `promo` is the promo page's title while the page is on, `blog` whether an article is published. */
+export type MenuSource = { promo: string | null; blog: boolean; collections: Published[]; pages: Published[] };
 
-const ROOTS: Partial<Record<MenuTarget, string>> = { collection: "/collections/", page: "/pages/", landing: "/lp/" };
-const hrefOf = (i: MenuItem) => (i.target === "url" ? i.url! : i.target === "promo" ? "/promo" : i.target === "products" ? "#produk" : i.target === "home" ? "" : `${ROOTS[i.target]}${i.slug}`);
+const ROOTS: Partial<Record<MenuTarget, string>> = { collection: "/kategori/", page: "/", landing: "/lp/" };
+const hrefOf = (i: MenuItem) => (i.target === "url" ? i.url! : i.target === "promo" || i.target === "blog" ? `/${i.target}` : i.target === "products" ? "#produk" : i.target === "home" ? "" : `${ROOTS[i.target]}${i.slug}`);
 /** For buyers: an item whose target is not published is left out, and so is everything under it. */
 const entries = (items: MenuItem[]): MenuEntry[] => items.filter((i) => i.live).map((i) => ({ label: i.label, href: hrefOf(i), children: entries(i.children) }));
 
 const automaticItem = (target: MenuTarget, label: string, at?: Published): MenuItem => ({ label, target, targetId: at?.id ?? null, url: null, slug: at?.slug ?? null, title: at?.title ?? null, live: true, children: [] });
-function automaticItems({ promo, collections, pages }: MenuSource): Record<MenuId, MenuItem[]> {
-  const footer = pages.map((p) => automaticItem("page", p.title, p));
+function automaticItems({ promo, blog, collections, pages }: MenuSource): Record<MenuId, MenuItem[]> {
+  const footer = [...pages.map((p) => automaticItem("page", p.title, p)), ...(blog ? [automaticItem("blog", "Blog")] : [])];
   return { header: [...(promo ? [automaticItem("promo", "Promo")] : []), ...collections.map((c) => automaticItem("collection", c.title, c)), ...footer], footer };
 }
 
@@ -59,7 +59,7 @@ async function readMenus(tx: Executor, storeId: number): Promise<Partial<Record<
       targetId: sql<number | null>`coalesce(${collection.id}, ${page.id}, ${landingPage.id})`.mapWith(Number),
       slug: sql<string | null>`coalesce(${collection.slug}, ${page.slug}, ${landingPage.slug})`,
       title: sql<string | null>`coalesce(${collection.title}, ${page.title}, ${landingPage.title})`,
-      live: sql<boolean>`case ${storeMenuItem.target} when 'collection' then ${collection.status} = 'published' when 'page' then ${page.status} = 'published' when 'landing' then ${landingPage.status} = 'published' when 'promo' then coalesce(${promoHub.enabled}, false) else true end`,
+      live: sql<boolean>`case ${storeMenuItem.target} when 'collection' then ${collection.status} = 'published' when 'page' then ${page.status} = 'published' when 'landing' then ${landingPage.status} = 'published' when 'promo' then coalesce(${promoHub.enabled}, false) when 'blog' then exists (select 1 from page post where post.store_id = ${storeMenu.storeId} and post.kind = 'post' and post.status = 'published') else true end`,
     })
     .from(storeMenu)
     .leftJoin(storeMenuItem, and(eq(storeMenuItem.storeId, storeMenu.storeId), eq(storeMenuItem.menu, storeMenu.menu)))
@@ -94,7 +94,7 @@ export async function getMenus(scope: SellerScope): Promise<Record<MenuId, Edita
   requireCap(scope, "catalog.read");
   return inStore(scope, async (scope) => {
     const own = await readMenus(scope.exec, scope.storeId);
-    const automatic = automaticItems({ promo: await promoHubTitle(scope), collections: await listPublishedCollections(scope), pages: await listPublishedPages(scope) });
+    const automatic = automaticItems({ promo: await promoHubTitle(scope), collections: await listPublishedCollections(scope), pages: await listPublishedPages(scope), blog: await hasPublishedPosts(scope) });
     const menu = (id: MenuId): EditableMenu =>
       own[id] ? { custom: true, ...own[id] } : { custom: false, updatedAt: "", items: automatic[id].map((i) => ({ ...i, label: cut(i.label) })) };
     return { header: menu("header"), footer: menu("footer") };

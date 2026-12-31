@@ -221,7 +221,7 @@ describe("C49: an order taken by chat", () => {
     expect((await getOrder(s.me, waits.orderId))!.status).toBe("cancelled");
     await runOnce(platform, { workerId: "t182", batch: 100 });
     const mails = await platform.select().from(mailOutbox);
-    const settled = (toBuyer: boolean) => mails.filter((m) => (m.toEmail === "budi@example.test") === toBuyer && m.textBody.includes("Voucher menutup"));
+    const settled = (toBuyer: boolean) => mails.filter((m) => (m.toEmail === "budi@example.test") === toBuyer && m.textBody.includes("ditutup voucher"));
     expect([settled(true).length, settled(false).length]).toEqual([2, 2]); // both orders, to the buyer and to the owner
   });
 

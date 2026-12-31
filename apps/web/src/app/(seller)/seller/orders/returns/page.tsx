@@ -105,24 +105,36 @@ export default async function OrderReturnsPage({ searchParams }: PageProps<"/sel
             <SortMenu value={sort ?? ""} options={[{ value: "", label: "Terbaru dulu", href: href({ sort: undefined }) }, { value: "oldest", label: "Terlama dulu", href: href({ sort: "oldest" }) }]} />
           </ListToolbar>
           {amount && <p className="text-sm text-muted-foreground" data-testid="returns-sum">
-            {period ? <>{amount} · dipesan {daysOf(period)}</> : <Link href={href({ period: summed })} className="underline-offset-4 hover:underline">{amount} · dipesan {daysOf(summed)}</Link>}
+            {period ? <>{amount} · dipesan {daysOf(period)}</> : <Link href={href({ period: summed })} className="inline-flex min-h-6 items-center underline-offset-4 hover:underline max-sm:min-h-11">{amount} · dipesan {daysOf(summed)}</Link>}
           </p>}
         </div>
       )}
 
       {orders.length === 0 ? (
         narrowed ? (
-          <EmptyState
-            filtered
-            title={q ? `Tidak ada pesanan batal atau retur untuk “${q}”` : tab.only ? `Tidak ada pesanan di tab “${tab.label}”` : `Tidak ada pesanan berstatus “${tab.label}”`}
-            action={
-              <Link href={LIST} className={buttonVariants({ variant: "outline" })}>
-                Lihat semua pembatalan & retur
-              </Link>
-            }
-          >
-            {q ? "Coba nomor pesanan, nama, nomor HP, resi, atau nama produk." : "Coba tab lain atau hapus filternya."}
-          </EmptyState>
+          !Object.values(narrowing).some(Boolean) && total > 0 && tab.only ? (
+            <EmptyState
+              kind="done"
+              title={`Tidak ada pesanan di tab “${tab.label}”`}
+              action={
+                <Link href={LIST} className={buttonVariants({ variant: "outline", size: "sm", className: "max-sm:h-11" })}>
+                  Lihat semua pembatalan & retur
+                </Link>
+              }
+            />
+          ) : (
+            <EmptyState
+              filtered
+              title={q ? `Tidak ada pesanan batal atau retur untuk “${q}”` : tab.only ? `Tidak ada pesanan di tab “${tab.label}”` : `Tidak ada pesanan berstatus “${tab.label}”`}
+              action={
+                <Link href={LIST} className={buttonVariants({ variant: "outline" })}>
+                  Lihat semua pembatalan & retur
+                </Link>
+              }
+            >
+              {q ? "Coba nomor pesanan, nama, nomor HP, resi, atau nama produk." : "Coba tab lain atau hapus filternya."}
+            </EmptyState>
+          )
         ) : (
           <EmptyState pose="packing"
             title="Belum ada pembatalan atau retur"

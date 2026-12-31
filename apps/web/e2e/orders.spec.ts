@@ -6,7 +6,7 @@ let phone = "";
 
 /** Buyer places a COD/transfer order for the seeded "Kaos Katun Basic" variant; returns the order id. */
 async function buyKaos(page: Page, variant: "M" | "L", qty: number, payment: "cod" | "manual_transfer") {
-  await page.goto("/s/toko-a/products/kaos-katun-basic");
+  await page.goto("/s/toko-a/produk/kaos-katun-basic");
   await page.getByRole("radio", { name: new RegExp(`^${variant}\\b`) }).check();
   await page.getByRole("spinbutton", { name: "Jumlah" }).fill(String(qty));
   await page.getByRole("button", { name: "Tambah ke keranjang" }).click();

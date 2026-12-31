@@ -28,7 +28,7 @@ export async function StoresTab({ op, params }: { op: OperatorScope; params: Rec
       <ListToolbar
         action="/admin/billing"
         keep={{ tab: "toko", sort: sort === "ends" ? undefined : sort }}
-        search={{ value: q, label: "Cari toko", placeholder: "Cari nama, slug, atau ID toko" }}
+        search={{ value: q, label: "Cari toko", placeholder: "Cari nama, alamat link, atau ID toko" }}
         filters={[{ name: "state", label: "Status", icon: <CreditCardIcon />, value: state ?? "", options: STORE_BILLING_STATES.map((s) => ({ value: s, label: storeBillingLabel[s], count: list.counts[s] })) }]}
         found={{ count: list.total, noun: "toko" }}
       >
@@ -44,7 +44,7 @@ export async function StoresTab({ op, params }: { op: OperatorScope; params: Rec
               <SortHead href={href(1, "name")} active={sort === "name" && "ascending"}>Toko</SortHead>
               <TableHead>Langganan</TableHead>
               <SortHead href={href(1, "ends")} active={sort === "ends" && "ascending"}>Aktif sampai</SortHead>
-              <TableHead>Ditangguhkan operator</TableHead>
+              <TableHead>Ditangguhkan</TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>

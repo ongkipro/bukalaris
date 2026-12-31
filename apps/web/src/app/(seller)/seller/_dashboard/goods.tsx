@@ -18,7 +18,7 @@ function Board({ id, title, action, items, falling = false, testId }: { id: stri
     <section aria-labelledby={id} className="grid min-w-0 grid-rows-[auto_auto_1fr]">
       <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 px-4 pb-4 sm:px-6">
         <h2 id={id} className="scroll-mt-24 text-base font-semibold">{title}</h2>
-        <div className="flex flex-wrap gap-x-4 text-sm font-medium text-primary [&_a]:underline-offset-4 [&_a:hover]:underline">{action}</div>
+        <div className="flex flex-wrap gap-x-4 text-sm font-medium text-primary [&_a]:inline-flex [&_a]:min-h-6 [&_a]:items-center [&_a]:underline-offset-4 [&_a:hover]:underline max-sm:[&_a]:min-h-11">{action}</div>
       </div>
       <ul data-testid={testId} className={cn("relative grid gap-x-3 px-4 sm:gap-x-4 sm:px-6", COLUMNS[items.length])}>
         <li aria-hidden className="absolute inset-x-0 top-28 h-2 bg-[#cce5ff] sm:top-40 lg:top-52" />

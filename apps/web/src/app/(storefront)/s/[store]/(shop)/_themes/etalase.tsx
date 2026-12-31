@@ -12,7 +12,7 @@ export const etalase: StoreTheme = {
         {props.collections.length > 0 && (
           <LinkTabs
             label="Koleksi"
-            items={[{ href: `${props.base || "/"}#produk`, label: "Semua", current: true }, ...props.collections.map((c) => ({ href: `${props.base}/collections/${c.slug}`, label: c.title }))]}
+            items={[{ href: `${props.base || "/"}#produk`, label: "Semua", current: true }, ...props.collections.map((c) => ({ href: `${props.base}/kategori/${c.slug}`, label: c.title }))]}
           />
         )}
         <ProductList {...props} />

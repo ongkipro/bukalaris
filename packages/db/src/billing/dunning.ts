@@ -1,8 +1,10 @@
 import { and, eq } from "drizzle-orm";
 import type { Tx } from "../client.ts";
 import { dbMailer } from "../platform/accounts.ts";
+import { rupiah } from "../ops/jobs/notify.ts";
 import { surfaceOriginsFromEnv } from "../platform/host.ts";
 import { membership, user } from "../schema.ts";
+import { lastDay } from "./period.ts";
 import { subscriptionNotice } from "./schema-billing.ts";
 
 // Automated dunning (UX-18, BILL-7): the SCHEDULE and the MESSAGE INTENTS only. A message is an intent in the durable mail outbox (`mail_enqueue`,
@@ -13,26 +15,25 @@ import { subscriptionNotice } from "./schema-billing.ts";
 export type DunningKind = (typeof subscriptionNotice.$inferInsert)["kind"];
 
 const wib = (at: Date) => new Intl.DateTimeFormat("id-ID", { timeZone: "Asia/Jakarta", day: "numeric", month: "long", year: "numeric" }).format(at);
-const rupiah = (n: number) => `Rp${n.toLocaleString("id-ID")}`;
 
 export type DunningContext = { storeName: string; trialEndsAt: Date; pastDueAt?: Date | null; graceEndsAt?: Date | null; invoice?: { number: string; totalIdr: number; periodStart: string; periodEnd: string } | null };
 
 export function dunningMessage(kind: DunningKind, c: DunningContext): { subject: string; text: string } {
   const link = `${surfaceOriginsFromEnv().appOrigin}/seller/billing`;
-  const tail = `\n\nBuka halaman Langganan untuk melihat tagihan dan membayar: ${link}\nData dan tokomu tetap aman.`;
+  const tail = `\n\nLihat tagihan dan cara bayarnya: ${link}\n\nData dan tokomu tetap aman.`;
   switch (kind) {
     case "trial_ending":
-      return { subject: `Masa coba ${c.storeName} berakhir ${wib(c.trialEndsAt)}`, text: `Masa coba toko ${c.storeName} berakhir pada ${wib(c.trialEndsAt)}. Setelah itu langganan perlu dibayar agar Seller Admin tetap bisa dipakai penuh.${tail}` };
+      return { subject: `Masa coba ${c.storeName} berakhir ${wib(c.trialEndsAt)}`, text: `Masa coba toko ${c.storeName} berakhir pada ${wib(c.trialEndsAt)}. Supaya Seller Admin tetap bisa dipakai penuh, bayar langganannya sebelum tanggal itu.${tail}` };
     case "invoice_ready":
-      return { subject: `Tagihan langganan ${c.storeName} ${c.invoice?.number ?? ""}`.trim(), text: `Tagihan ${c.invoice?.number ?? ""} untuk toko ${c.storeName}, periode ${c.invoice?.periodStart ?? ""} sampai ${c.invoice?.periodEnd ?? ""} (akhir periode tidak termasuk), sebesar ${rupiah(c.invoice?.totalIdr ?? 0)}.${tail}` };
+      return { subject: `Tagihan langganan ${c.storeName} ${c.invoice?.number ?? ""}`.trim(), text: `Tagihan langganan toko ${c.storeName} sudah bisa dibayar.\n\nNomor tagihan: ${c.invoice?.number ?? ""}\nPeriode: ${c.invoice ? `${wib(new Date(c.invoice.periodStart))} sampai ${wib(new Date(lastDay(c.invoice.periodEnd)))}` : ""}\nJumlah: ${rupiah(c.invoice?.totalIdr ?? 0)}${tail}` };
     case "past_due":
-      return { subject: `Langganan ${c.storeName} belum dibayar`, text: `Langganan toko ${c.storeName} sudah melewati masa aktif. Seller Admin masih bisa dipakai penuh sampai masa tenggang habis: ${c.graceEndsAt ? wib(c.graceEndsAt) : "-"}. Setelah itu Seller Admin hanya bisa dibaca sampai pembayaran selesai. Toko dan checkout pembeli tetap berjalan.${tail}` };
+      return { subject: `Langganan ${c.storeName} belum dibayar`, text: `Langganan toko ${c.storeName} sudah lewat masa aktifnya. Seller Admin masih bisa dipakai penuh sampai ${c.graceEndsAt ? wib(c.graceEndsAt) : "masa tenggangnya habis"}. Setelah itu cuma bisa dilihat sampai langganannya dibayar. Tokomu tetap buka dan pembeli tetap bisa belanja.${tail}` };
     case "grace_ending":
-      return { subject: `Masa tenggang ${c.storeName} segera berakhir`, text: `Masa tenggang langganan toko ${c.storeName} berakhir ${c.graceEndsAt ? wib(c.graceEndsAt) : ""}. Setelah itu Seller Admin hanya bisa dibaca sampai pembayaran selesai.${tail}` };
+      return { subject: `Masa tenggang ${c.storeName} segera berakhir`, text: `Masa tenggang langganan toko ${c.storeName} berakhir ${c.graceEndsAt ? wib(c.graceEndsAt) : ""}. Setelah itu Seller Admin cuma bisa dilihat sampai langganannya dibayar.${tail}` };
     case "suspended":
-      return { subject: `Langganan ${c.storeName} habis`, text: `Masa tenggang langganan toko ${c.storeName} sudah berakhir. Seller Admin hanya bisa dibaca; toko dan checkout pembeli tetap berjalan, dan pembayaran tetap bisa dilakukan kapan saja.${tail}` };
+      return { subject: `Langganan ${c.storeName} habis`, text: `Masa tenggang langganan toko ${c.storeName} sudah berakhir. Seller Admin sekarang cuma bisa dilihat. Tokomu tetap buka, pembeli tetap bisa belanja, dan kamu bisa bayar kapan saja.${tail}` };
     case "reminder":
-      return { subject: `Pengingat: tagihan ${c.invoice?.number ?? ""} belum dibayar`, text: `Tagihan ${c.invoice?.number ?? ""} untuk toko ${c.storeName} sebesar ${rupiah(c.invoice?.totalIdr ?? 0)} belum dibayar. Kalau kamu sudah transfer, beri tahu kami lewat halaman tagihannya.${tail}` };
+      return { subject: `Pengingat: tagihan ${c.invoice?.number ?? ""} belum dibayar`, text: `Tagihan ${c.invoice?.number ?? ""} untuk toko ${c.storeName} sebesar ${rupiah(c.invoice?.totalIdr ?? 0)} belum dibayar. Kalau sudah transfer, kabari kami lewat halaman tagihannya.${tail}` };
   }
 }
 

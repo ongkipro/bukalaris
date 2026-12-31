@@ -128,7 +128,7 @@ function statusMail(name: string, status: "active" | "suspended", message?: stri
   return {
     subject: suspended ? `Toko ${name} ditangguhkan` : `Penangguhan toko ${name} dicabut`,
     text: [
-      suspended ? `Toko ${name} ditangguhkan oleh tim Bukalaris. Selama ditangguhkan, toko dan checkout tidak bisa dibuka pembeli, dan kamu tidak bisa mengelola toko ini. Tagihan langganan baru tidak dibuat selama itu.` : `Penangguhan toko ${name} sudah dicabut oleh tim Bukalaris.`,
+      suspended ? `Toko ${name} ditangguhkan oleh tim Bukalaris. Untuk sementara pembeli tidak bisa membuka tokonya dan kamu tidak bisa mengelolanya. Selama itu tidak ada tagihan langganan baru.` : `Penangguhan toko ${name} sudah dicabut oleh tim Bukalaris.`,
       ...(suspended && message ? [`Alasan: ${message}`] : []),
       suspended ? (message ? "Keberatan? Hubungi tim Bukalaris." : "Untuk menanyakan alasannya, hubungi tim Bukalaris.") : "Ada pertanyaan? Hubungi tim Bukalaris.",
       ...contact,

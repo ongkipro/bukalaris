@@ -12,7 +12,7 @@ import { buttonVariants } from "@/components/ui/button";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { consoleGate } from "@/lib/console-gate";
 import { ACCESS_LEVEL_LABEL, auditActionsNamed, capabilityLabel, FIELD_CLASS_LABEL, PURPOSE_LABEL, TARGET_KINDS, targetLabel } from "@/lib/console-labels";
-import { dayEnd, dayStart, tanggal } from "@/lib/format";
+import { angka, dayEnd, dayStart, tanggal } from "@/lib/format";
 import { log } from "@/lib/log";
 import { consoleAccessEvents, consoleAudit, DAY_MS, DomainError, jakartaDate, PLATFORM_CAPABILITIES, staffChoices, storeChoices, type AccessEventView, type AuditEntry, type AuditPage, type OperatorScope } from "@bukalaris/db";
 import { FolderIcon, HashIcon, KeyRoundIcon, StoreIcon, TargetIcon, UserIcon } from "lucide-react";
@@ -161,7 +161,7 @@ function EntryTable({ page, fold, here }: { page: AuditPage; fold: boolean; here
           <TableRow key={e.id} href={openedAt(`/admin/audit/${e.id}`, here)} data-testid="audit-row" data-action={e.action}>
             <TableCell place="name" className="align-top whitespace-normal [overflow-wrap:anywhere]">
               <span className="font-medium"><Open e={e} here={here}>{auditSentence(e, page.names)}</Open></span>
-              {(ofStore(e) || e.reason || Object.keys(e.fields).length > 0) && <span className="line-clamp-2 text-xs text-muted-foreground">{[ofStore(e), ...Object.entries(e.fields).map(([k, v]) => `${k}=${v}`), e.reason].filter(Boolean).join(" · ")}</span>}
+              {(ofStore(e) || e.reason || Object.keys(e.fields).length > 0) && <span className="line-clamp-2 text-xs text-muted-foreground">{[ofStore(e), ...Object.entries(e.fields).map(([k, v]) => (k === "count" && /^\d+$/.test(String(v)) ? `${angka(Number(v))} baris` : `${k}=${v}`)), e.reason].filter(Boolean).join(" · ")}</span>}
               {more.length > 0 && (
                 <details className="text-xs">
                   <summary className="min-h-6 w-fit cursor-pointer py-1 font-medium text-primary underline-offset-4 hover:underline">{more.length + 1} kali</summary>
@@ -198,7 +198,7 @@ async function PersonalData({ op, cursor }: { op: OperatorScope; cursor: string 
               <TableRow key={e.id} data-testid="access-row">
                 <TableCell place="name" className="align-top whitespace-normal [overflow-wrap:anywhere]">
                   <span className="font-medium">{FIELD_CLASS_LABEL[e.fieldClass] ?? e.fieldClass}, {(ACCESS_LEVEL_LABEL[e.accessLevel] ?? e.accessLevel).toLowerCase()}</span>
-                  <span className="block text-xs text-muted-foreground">{targetLabel(e.targetKind)} <Code>{e.targetId}</Code></span>
+                  <span className="block text-xs text-muted-foreground">{targetLabel(e.targetKind)} {e.targetId === "queue" ? "Antrean" : e.targetId === "all" ? "Semua" : <Code>{e.targetId}</Code>}</span>
                 </TableCell>
                 <TableCell place="fact" className="align-top whitespace-normal">{PURPOSE_LABEL[e.purposeCode] ?? e.purposeCode}{e.caseId && /^[1-9]\d{0,14}$/.test(e.caseId) ? <>, <Link href={`/admin/cases/${e.caseId}`} className="underline underline-offset-4">kasus {e.caseId}</Link></> : e.caseId && `, kasus ${e.caseId}`}</TableCell>
                 <TableCell place="amount" className="align-top whitespace-normal [overflow-wrap:anywhere]">{e.actorName ?? <Code>{e.actorUserId}</Code>}</TableCell>

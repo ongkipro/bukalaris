@@ -36,7 +36,7 @@ export async function GET(req: NextRequest, ctx: RouteContext<"/r/[token]">) {
   const { storeSlug, productPath } = outcome.target;
   const res = new NextResponse(null, {
     status: 302,
-    headers: { Location: `${await storefrontHome(storeSlug)}${productPath ? `/products/${encodeURIComponent(productPath)}` : ""}`, "Referrer-Policy": "no-referrer", "Cache-Control": "no-store" },
+    headers: { Location: `${await storefrontHome(storeSlug)}${productPath ? `/produk/${encodeURIComponent(productPath)}` : ""}`, "Referrer-Policy": "no-referrer", "Cache-Control": "no-store" },
   });
   if (outcome.clickId && outcome.expiresAt) {
     const name = surfaceCookieNames().referralClick;

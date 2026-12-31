@@ -149,7 +149,7 @@ export default async function SellerAffiliateDetailPage({
                   "Nomor rekening",
                   <span key="a" className="flex flex-wrap items-center gap-2 font-mono" data-testid="payee-bank-account">
                     <span>{payeeBank.account}</span>
-                    {payeeBank.revealed && <CopyButton value={payeeBank.account} label="nomor rekening penerima" />}
+                    {payeeBank.revealed && <CopyButton value={payeeBank.account} label="nomor rekening penerima" daily />}
                   </span>,
                 ],
                 ["Nama pemilik", payeeBank.holderName],

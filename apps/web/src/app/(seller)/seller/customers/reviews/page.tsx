@@ -93,7 +93,13 @@ export default async function ReviewsPage({ searchParams }: PageProps<"/seller/c
         </div>
       )}
       {reviews.length === 0 ? (
-        total > 0 || narrowed ? (
+        total > 0 && !q && !rating && status === "waiting" ? (
+          <EmptyState
+            kind="done"
+            title="Tidak ada ulasan yang menunggu"
+            action={<Link href={LIST} className={buttonVariants({ variant: "outline", size: "sm", className: "max-sm:h-11" })}>Lihat semua ulasan</Link>}
+          />
+        ) : total > 0 || narrowed ? (
           <EmptyState filtered title={q ? `Tidak ada ulasan yang cocok dengan “${q}”` : status === "waiting" ? "Tidak ada ulasan yang menunggu" : "Tidak ada ulasan di sini"} action={<Link href={LIST} className={buttonVariants({ variant: "outline" })}>Lihat semua ulasan</Link>} />
         ) : (
           <EmptyState pose="people" title="Belum ada ulasan">Pembeli bisa menulis ulasan setelah pesanannya selesai.</EmptyState>
@@ -132,7 +138,7 @@ export default async function ReviewsPage({ searchParams }: PageProps<"/seller/c
                   </TableCell>
                   <TableCell place="state" className="align-top"><StatusBadge {...STATUS[r.status]} data-testid="review-status" /></TableCell>
                   <TableCell place="step" className="text-right align-top">
-                    {write && <div className="flex flex-wrap justify-end gap-2 max-sm:*:flex-1">
+                    {write && <div className="flex flex-wrap justify-end gap-2 max-sm:*:flex-1 md:flex-nowrap">
                     {r.status === "waiting" && (
                       <form action={decide("shown")}>
                         <CsrfField />

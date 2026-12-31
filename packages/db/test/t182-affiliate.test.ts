@@ -97,7 +97,7 @@ describe("C60 and C61: a decision reaches the affiliate", () => {
     const [{ email }] = (await platform.select({ email: user.email }).from(user).where(eq(user.id, a.userId))) as [{ email: string }];
     const sent = await mails();
     expect(sent.map((m) => m.to)).toEqual([email, email, email]);
-    expect(sent.map((m) => m.subject)).toEqual(["Pengajuan afiliasi ke Toko Ayu ditolak", "Keanggotaan afiliasi di Toko Ayu aktif", "Keanggotaan afiliasi di Toko Ayu ditangguhkan"]);
+    expect(sent.map((m) => m.subject)).toEqual(["Pengajuan afiliasi ke Toko Ayu ditolak", "Kamu sudah jadi afiliator di Toko Ayu", "Keanggotaan afiliasi di Toko Ayu ditangguhkan"]);
     expect(sent[0]!.text).toContain(`/affiliate?panel=toko-${membershipId}\n`);
     expect(JSON.stringify(sent)).not.toMatch(/Kanal belum cocok|Promosi menyesatkan/);
   });

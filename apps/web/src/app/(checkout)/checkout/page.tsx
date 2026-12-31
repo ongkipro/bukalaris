@@ -181,7 +181,7 @@ export default async function CheckoutPage({ searchParams }: PageProps<"/checkou
   const priceOf = (l: { variantId: number; price: number }) => Math.min(flash.get(l.variantId)?.salePrice ?? l.price, l.price); // the lowest price holds, as in the order (T-213)
   // A cart with more units than the sale has left is refused, by the total below and by the order; no saving is claimed for it here.
   const flashOff = totalsError ? 0 : summary.lines.reduce((n, l) => n + (l.price - priceOf(l)) * l.quantity, 0);
-  const cartHref = home === undefined || /^https?:/.test(home) ? undefined : `${home.replace(/\/$/, "")}/cart`;
+  const cartHref = home === undefined || /^https?:/.test(home) ? undefined : `${home.replace(/\/$/, "")}/keranjang`;
   const count = summary.lines.reduce((n, l) => n + l.quantity, 0);
   const contact = (
     <div className="grid gap-3.5 @md:grid-cols-2">

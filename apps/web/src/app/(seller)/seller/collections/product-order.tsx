@@ -18,9 +18,12 @@ const FOUND = 8;
 export function ProductOrder({ initial, products, write }: { initial: number[]; products: CollectionProduct[]; write: boolean }) {
   const field = useRef<HTMLInputElement>(null);
   const search = useRef<HTMLInputElement>(null);
+  const pressed = useRef<HTMLButtonElement>(null);
   const [ids, setIds] = useState(initial);
   const [q, setQ] = useState("");
   const [said, setSaid] = useState("");
+  // A row that moved may have taken the focus off its button.
+  useEffect(() => { pressed.current?.focus(); pressed.current = null; }, [ids]);
   useEffect(() => {
     const form = field.current?.form;
     const back = () => { setIds(initial); setQ(""); };
@@ -36,10 +39,11 @@ export function ProductOrder({ initial, products, write }: { initial: number[]; 
     field.current.value = next.join(",");
     field.current.dispatchEvent(new Event("input", { bubbles: true })); // the save bar listens to it
   };
-  const move = (e: MouseEvent, at: number, by: -1 | 1) => {
+  const move = (e: MouseEvent<HTMLButtonElement>, at: number, by: -1 | 1) => {
     const next = [...ids];
     const other = next[at + by];
     if (other === undefined) return e.preventDefault();
+    pressed.current = e.currentTarget;
     [next[at], next[at + by]] = [other, next[at]!];
     change(e, next, `${byId.get(ids[at]!)?.title} sekarang urutan ${at + by + 1} dari ${ids.length}.`);
   };
@@ -92,27 +96,35 @@ export function ProductOrder({ initial, products, write }: { initial: number[]; 
           </div>
         </div>
       )}
-      {ids.length === 0 ? <Nothing>Belum ada produk.</Nothing> : (
-        <ol aria-label="Produk dalam koleksi" className="divide-y">
-          {ids.map((id, at) => {
-            const p = byId.get(id);
-            if (!p) return null;
-            return (
-              <li key={id} data-testid="collection-product" className="flex items-center gap-3 py-2">
-                <Thumb seed={id} src={p.cover} />
-                {title(p)}
-                {write && (
-                  <span className="flex shrink-0 items-center text-muted-foreground">
-                    {/* aria-disabled, not disabled: the button keeps the focus when its product reaches the end of the list. */}
-                    <Button type="submit" name="change" value={`up:${id}`} variant="ghost" size="icon" aria-label={`Naikkan ${p.title}`} aria-disabled={at === 0 || undefined} onClick={(e) => move(e, at, -1)} className="aria-disabled:opacity-35 max-md:size-11"><ArrowUpIcon aria-hidden /></Button>
-                    <Button type="submit" name="change" value={`down:${id}`} variant="ghost" size="icon" aria-label={`Turunkan ${p.title}`} aria-disabled={at === ids.length - 1 || undefined} onClick={(e) => move(e, at, 1)} className="aria-disabled:opacity-35 max-md:size-11"><ArrowDownIcon aria-hidden /></Button>
-                    <Button type="submit" name="change" value={`out:${id}`} variant="ghost" size="icon" aria-label={`Keluarkan ${p.title}`} onClick={(e) => { change(e, ids.filter((i) => i !== id), `${p.title} dikeluarkan.`); search.current?.focus(); }} className="max-md:size-11"><XIcon aria-hidden /></Button>
-                  </span>
-                )}
-              </li>
-            );
-          })}
-        </ol>
+      {ids.length === 0 ? (
+        <Nothing>{write && rest.length > 0 ? "Belum ada produk. Cari di atas untuk menambah." : "Belum ada produk."}</Nothing>
+      ) : (
+        <div className="grid gap-2">
+          <p className="text-xs text-muted-foreground tabular-nums">{ids.length} produk dalam koleksi</p>
+          <ol aria-label="Produk dalam koleksi" className="divide-y">
+            {ids.map((id, at) => {
+              const p = byId.get(id);
+              if (!p) return null;
+              return (
+                <li key={id} data-testid="collection-product" className="flex flex-wrap items-center gap-x-2 gap-y-1 py-2 sm:flex-nowrap sm:gap-3">
+                  <div className="flex min-w-0 flex-1 items-center gap-2 max-sm:basis-full sm:gap-3">
+                    <span className="w-5 shrink-0 text-right text-xs text-muted-foreground tabular-nums">{at + 1}.</span>
+                    <Thumb seed={id} src={p.cover} />
+                    {title(p)}
+                  </div>
+                  {write && (
+                    <span className="flex shrink-0 items-center text-muted-foreground max-sm:ml-auto">
+                      {/* aria-disabled, not disabled: the button keeps the focus when its product reaches the end of the list. */}
+                      <Button type="submit" name="change" value={`up:${id}`} variant="ghost" size="icon" aria-label={`Naikkan ${p.title}`} aria-disabled={at === 0 || undefined} onClick={(e) => move(e, at, -1)} className="aria-disabled:opacity-35 max-md:size-11"><ArrowUpIcon aria-hidden /></Button>
+                      <Button type="submit" name="change" value={`down:${id}`} variant="ghost" size="icon" aria-label={`Turunkan ${p.title}`} aria-disabled={at === ids.length - 1 || undefined} onClick={(e) => move(e, at, 1)} className="aria-disabled:opacity-35 max-md:size-11"><ArrowDownIcon aria-hidden /></Button>
+                      <Button type="submit" name="change" value={`out:${id}`} variant="ghost" size="icon" aria-label={`Keluarkan ${p.title}`} onClick={(e) => { change(e, ids.filter((i) => i !== id), `${p.title} dikeluarkan.`); search.current?.focus(); }} className="max-md:size-11"><XIcon aria-hidden /></Button>
+                    </span>
+                  )}
+                </li>
+              );
+            })}
+          </ol>
+        </div>
       )}
       <p className="sr-only" aria-live="polite">{said}</p>
     </div>

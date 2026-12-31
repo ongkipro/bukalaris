@@ -34,7 +34,7 @@ const LOCK_LABEL: Record<SetupLock, string> = {
   digital: "produk digital",
 };
 const CAN_LABEL = { physical: "produk fisik", digital: "produk digital", cod: "COD", qrisVa: "QRIS/VA", bankTransfer: "transfer bank" } as const;
-const TEXT_LINK = "inline-flex min-h-6 items-center font-medium text-foreground underline underline-offset-4";
+const TEXT_LINK = "inline-flex min-h-6 items-center font-medium text-foreground underline underline-offset-4 max-sm:min-h-11";
 
 export function SetupChecklistCard({ checklist }: { checklist: SetupChecklist }) {
   const webhookStep = checklist.steps.find((s) => s.id === "webhook")!;

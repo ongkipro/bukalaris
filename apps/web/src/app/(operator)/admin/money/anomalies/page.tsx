@@ -36,7 +36,7 @@ function NextStep({ row, caps }: { row: PaymentAnomalyRow; caps: readonly Platfo
     if (row.confirmedByHand) return "Penjual mengonfirmasi manual. Cocokkan nominalnya bila perlu.";
     return row.moneyMode === "seller_owned"
       ? "Belum lunas. Penjual perlu mencocokkan mutasi, lalu mengonfirmasi dengan bukti."
-      : <>Belum lunas. Cocokkan dengan mutasi penyedia{can(caps, "providers.read") && <>; lihat <Link href="/admin/settings/providers" className={link}>Kesehatan provider</Link></>}.</>;
+      : <>Belum lunas. Cocokkan dengan mutasi penyedia{can(caps, "providers.read") && <>; lihat <Link href="/admin/settings/providers" className={link}>Saklar penyedia</Link></>}.</>;
   }
   if (row.sellerRefundedIdr > 0) return `Penjual mencatat refund ${rupiah(row.sellerRefundedIdr)} dari tagihan ${rupiah(row.totalIdr)}.`;
   // Says where a recorded refund shows, not which orders accept one: `recordSellerRefund` and its database guard own that rule.

@@ -68,7 +68,7 @@ docs/*
 | `apps/web/src/*` | 6 |
 | `apps/web/src/lib/*` | 40 |
 | `apps/web/src/components/*` | 86 |
-| `apps/web/src/app/(seller)/seller/*` | 40 |
+| `apps/web/src/app/(seller)/seller/*` | 41 |
 | `apps/web/src/app/(operator)/admin/*` | 29 |
 | `apps/web/src/app/(affiliate-portal)/affiliate/*` | 7 |
 | `apps/web/src/app/(affiliate-portal)/affiliate/(portal)/*` | 11 |
@@ -78,14 +78,14 @@ docs/*
 | `apps/web/src/app/(public-services)/*` | 5 |
 | `apps/web/src/app/(public-services)/api/*` | 2 |
 | `apps/web/src/app/(storefront)/s/*/*` | 6 |
-| `apps/web/src/app/(storefront)/s/*/(shop)/*` | 13 |
+| `apps/web/src/app/(storefront)/s/*/(shop)/*` | 14 |
 | `apps/web/src/app/api/*` | 6 |
 | `apps/web/src/app/(platform)/*` | 13 |
 | `packages/*` | 1 |
 | `packages/db/*` | 9 |
 | `packages/db/src/*` | 26 |
-| `packages/db/src/*/*` | 208 |
-| `packages/db/src/*/*/*.ts` | 58 |
+| `packages/db/src/*/*` | 210 |
+| `packages/db/src/*/*/*.ts` | 59 |
 | `packages/db/docker/*` | 3 |
 | `scripts/*` | 21 |
 | `docs/*` | 33 |
@@ -151,6 +151,7 @@ docs/*
 - Connect a seller's own custom domain (domain sendiri toko, CNAME, domain utama), its certificate and primary address: [packages/db/src/platform/domains.ts](packages/db/src/platform/domains.ts) — the seller's claim (`(seller)/seller/settings/domains`) queues `domain.sync`; only the worker speaks to the provider (`platform/domain-provider.ts`, off in production until configured).
 - Build a public store link or redirect to the primary host: [packages/db/src/platform/custom-host.ts](packages/db/src/platform/custom-host.ts) — `primaryStoreLinks` is the one way to make a store link; web pages use `storefrontHome` in `apps/web/src/lib/storefront.ts`.
 - Add or change a public marketing page of bukalaris.com (halaman publik, beranda, fitur, tentang, kontak, header, menu, footer): [apps/web/src/components/site](apps/web/src/components/site) — shell, navigation, contacts and metadata; pages live in `apps/web/src/app/(platform)`, and a new path must be added to `APEX_PUBLIC_PATHS` in `platform/host.ts` or it answers 404.
+- Change the simulation on the home page (simulasi landing page, karakter Rani Dito Sinta): [apps/web/src/components/site/home-playground.tsx](apps/web/src/components/site/home-playground.tsx) — example products and step texts are in `home-data.ts` beside it.
 - Change the Bukalaris logo, slogan or browser icon (logo, favicon, ikon, gambar share): [apps/web/src/components/brand/logo.tsx](apps/web/src/components/brand/logo.tsx) — one drawing for every Bukalaris surface, never on a page of a store; icons and share picture lie beside it, `public/favicon.ico` and `docs/brand/` are made from the same paths.
 - Edit the public legal pages, terms and privacy policy (syarat ketentuan, kebijakan privasi, syarat afiliasi): [apps/web/src/components/legal-shell.tsx](apps/web/src/components/legal-shell.tsx) — shared frame, version and effective date; texts live in `apps/web/src/app/(platform)`, claims are checked in `docs/legal`, and accepted seller terms are separate in `platform/terms.ts`.
 - Correct a store's name or address (ganti nama atau alamat toko, slug): [packages/db/src/storefront/content.ts](packages/db/src/storefront/content.ts) — `updateStoreIdentity` needs `tenants.manage` and a reason; the address changes only while the store has no order.
@@ -164,7 +165,10 @@ docs/*
 - Enqueue, claim, schedule, or recover outbox background jobs: [packages/db/src/ops/jobs/jobs.ts](packages/db/src/ops/jobs/jobs.ts) — priority-ordered `FOR UPDATE SKIP LOCKED` claims with leases and dispatch fencing run by `packages/db/src/worker.ts` and `ops/jobs/scheduler.ts`.
 - Add a scheduled job (cron job, tambah job terjadwal): [packages/db/src/ops/jobs/scheduler.ts](packages/db/src/ops/jobs/scheduler.ts) — `registerSchedule` in the job's module, its import in `worker.ts`, and a `platform_job_kind` row by migration: without that row the whole tick fails and no schedule runs.
 - Send transactional email or inspect the local mail outbox: [packages/db/src/ops/jobs/mail.ts](packages/db/src/ops/jobs/mail.ts) — writes durable mail intent in-transaction; worker delivers via Cloudflare Email Sending (`platform/mail-cloudflare.ts`) or local `/dev/outbox`.
+- Change how a mail looks (tampilan email, template email, desain email): [packages/db/src/ops/jobs/mail-html.ts](packages/db/src/ops/jobs/mail-html.ts) — made from the stored text when it is sent; look at one in `/dev/outbox/<id>`.
 - Upload, resize, strip metadata, and serve product media or logos: [packages/db/src/storefront/media-variants.ts](packages/db/src/storefront/media-variants.ts) — libvips re-encodes fixed sRGB widths without EXIF; stored and served with sandboxing CSP by `apps/web/src/lib/media.ts`.
+- Write or change a blog article of a store (blog, artikel, kategori artikel, sampul): [packages/db/src/storefront/content.ts](packages/db/src/storefront/content.ts) — `createPage`, `updatePage` with kind `post`, `listPublishedPosts`; screens in `apps/web/src/app/(seller)/seller/pages`.
+- Change a store address or add a word at its root (URL toko, alamat halaman, redirect lama): [packages/db/src/platform/host.ts](packages/db/src/platform/host.ts) — `RENAMED_STORE_PATHS`, `currentStorePath`, `RESERVED_PAGE_SLUGS` (D-121, D-122).
 - Choose or set up a storefront theme (tema toko, ganti tema, pilih tema, warna, logo toko): [packages/db/src/storefront/theme.ts](packages/db/src/storefront/theme.ts) — what each theme offers and how a saved look is checked; `content.ts` saves it, `(seller)/seller/theme` is the screen.
 - Draw a storefront theme or add a new one (tambah tema baru, desain tema): [apps/web/src/app/(storefront)/s/[store]/(shop)/_themes](apps/web/src/app/%28storefront%29/s/%5Bstore%5D/%28shop%29/_themes) — one file and stylesheet per theme; a new name also needs `TEMPLATES` in `schema.ts`, its database check, `THEMES` and `templateLabel`. Custom A and B (tema custom, tema khusus satu toko): `CUSTOM_TEMPLATES` in schema.ts, `setStoreCustomTheme` in content.ts, `custom-theme.tsx` on the store page of the Owner console (D-120).
 - Header, footer and menu of a store (navigasi toko, menu toko): [packages/db/src/storefront/menus.ts](packages/db/src/storefront/menus.ts) — without a saved menu the navigation comes from published collections and pages.
@@ -210,7 +214,7 @@ docs/*
 - [docs/CONTEXT-RECORD.md](docs/CONTEXT-RECORD.md): engineering context record and candidate regulatory applicability notes; explicitly not legal, tax, or compliance advice.
 - [docs/context.json](docs/context.json): machine-readable context facts (`CTX-*`) used by documentation traceability checks.
 - [docs/DECISIONS.md](docs/DECISIONS.md): repository-level implementation decisions (`D-1` onward), deliberate ceilings, and gated review dispositions.
-- [docs/DEMO.md](docs/DEMO.md): local demo-store seed guide documenting the four fictional Indonesian merchants and test credentials.
+- [docs/DEMO.md](docs/DEMO.md): local demo-store seed guide the six fictional Indonesian stores, their logins and what each one shows.
 - [docs/DEPLOY-COOLIFY.md](docs/DEPLOY-COOLIFY.md): deployment of the site on Vultr, Coolify v4 and Cloudflare. The server is prepared since 2026-12-24, the first public deploy has not happened: its steps, the gates before it, what the real server showed, and how to switch seller domains on.
 - [docs/RUNBOOK.md](docs/RUNBOOK.md): local operations runbook covering database roles, console bootstrap, backups, restore drills, container smoke tests, and the upgrade to migration 0051, before which every old worker must be stopped or returned goods are counted into stock twice.
 - [docs/TASKS.md](docs/TASKS.md): sole execution queue tracking numbered tasks with scoped status lines and verification evidence.
@@ -255,7 +259,7 @@ docs/*
 - [packages/db/src/platform/tenant.ts](packages/db/src/platform/tenant.ts): transaction-local RLS wrappers (`withStore`, `inStore`, `withBuyer`, `withAffiliate`) binding `app_*_id()` settings safely on pooled connections.
 - [packages/db/src/platform/zod-messages.ts](packages/db/src/platform/zod-messages.ts): Bahasa Indonesia for every validation check without a message of its own, set once for all schemas; `scoped.ts` loads it.
 - [packages/db/src/platform/resolvers.ts](packages/db/src/platform/resolvers.ts): app-pool wrappers calling `bukalaris_resolver` `SECURITY DEFINER` functions to resolve slugs, tokens, orders, and attempts without `BYPASSRLS`.
-- [packages/db/src/platform/host.ts](packages/db/src/platform/host.ts): a public page must be in `APEX_PUBLIC_PATHS` or it answers 404: the apex serves only those pages, `/r` and the provider callbacks. Pure, no database: which surface a host, path and method reach (DOM-5), the two roots, reserved labels, origins and cookies per surface. Storefront reads go 308 to the store's primary host, except cart, media, logo, checkout and order-status paths.
+- [packages/db/src/platform/host.ts](packages/db/src/platform/host.ts): a public page must be in `APEX_PUBLIC_PATHS` or it answers 404: the apex serves only those pages, `/r` and the provider callbacks. Pure, no database: which surface a host, path and method reach (DOM-5), the two roots, reserved labels, origins and cookies per surface. Storefront reads go 308 to the store's primary host, except cart, media, logo, checkout and order-status paths. `currentStorePath` maps the English store addresses of before to today's (D-121).
 - [packages/db/src/platform/domains.ts](packages/db/src/platform/domains.ts): a store's own domains (T-15): add, check, make primary and remove for the seller (`domains.manage`, at most 5), the read-only Owner console list, and the worker's `syncDomain` / `sweepDomains`. The seller's half only writes the wish and queues `domain.sync`; `syncDomain` alone speaks to the provider and marks a domain active, with a lease and no open transaction during the call. A claim that waits 7 days gives the host back.
 - [packages/db/src/platform/custom-host.ts](packages/db/src/platform/custom-host.ts): every public store link outside `host.ts` must use `primaryStoreLinks`, so it carries the store's primary domain. Also the proxy's lookup of the store behind a host outside both roots, cached per process for 5 seconds; a failed lookup throws and is never remembered as "no such host".
 - [packages/db/src/platform/domain-name.ts](packages/db/src/platform/domain-name.ts): which host a seller may claim, without database or DNS: subdomains only (the record is a CNAME), at most 64 ASCII characters, no punycode, no local name, nothing under a platform root. `customHostCandidate` is the cheap test before any lookup; the apex test is a short rule, not the Public Suffix List.
@@ -637,7 +641,7 @@ docs/*
 - [packages/db/src/seller/commerce/schema-abandoned.ts](packages/db/src/seller/commerce/schema-abandoned.ts): store-scoped `checkout_session` table recording debounced buyer contact capture and abandoned-cart states.
 - [packages/db/src/seller/commerce/schema-abuse.ts](packages/db/src/seller/commerce/schema-abuse.ts): Postgres-backed fixed-window `rate_limit` counter table keyed by scope, dimension, and opaque/fingerprinted value.
 - [packages/db/src/seller/commerce/schema-privacy.ts](packages/db/src/seller/commerce/schema-privacy.ts): irreversible per-order `order_redaction` record written atomically alongside buyer contact erasure.
-- [packages/db/src/storefront/schema-content.ts](packages/db/src/storefront/schema-content.ts): store-scoped `collection`, `collection_product`, CMS `page`, and `media` tables with compound `(store_id, parent_id)` foreign keys.
+- [packages/db/src/storefront/schema-content.ts](packages/db/src/storefront/schema-content.ts): store-scoped `collection`, `collection_product`, `page` (pages and blog articles by `kind`), and `media` tables with compound `(store_id, parent_id)` foreign keys.
 - [packages/db/src/storefront/schema-landing.ts](packages/db/src/storefront/schema-landing.ts): `landing_page` and immutable `landing_page_revision` tables carrying draft and published pointers.
 - [packages/db/src/storefront/schema-channels.ts](packages/db/src/storefront/schema-channels.ts): `storefront_channel`, one-use `checkout_handoff`, and 24-hour `storefront_idempotency` tables for headless storefronts.
 - [packages/db/src/storefront/schema-feeds.ts](packages/db/src/storefront/schema-feeds.ts): `feed_token` table storing SHA-256 hashes of per-store catalog feed secrets.
@@ -668,12 +672,14 @@ docs/*
 - [packages/db/data](packages/db/data): static reference datasets committed to the repository, currently the Google Product Taxonomy text list.
 - [packages/db/src/local-roles.ts](packages/db/src/local-roles.ts): local-dev and test-only helper deriving role URLs and preparing/wiping disposable local databases; never used in production.
 - [packages/db/src/seed.ts](packages/db/src/seed.ts): idempotent local dev/E2E seed creating two demo stores, operator, owners, and staff with documented dev password.
-- [packages/db/src/demo](packages/db/src/demo): optional fictional four-merchant local presentation seed (`pnpm db:seed:demo`) separate from the E2E fixture.
+- [packages/db/src/demo](packages/db/src/demo): optional local presentation seed of six fictional stores (`pnpm db:seed:demo`) separate from the E2E fixture.
 - [packages/db/src/demo/seed-demo.ts](packages/db/src/demo/seed-demo.ts): a new store-owned table that no login role may delete from needs an owner-side delete here and its name in `OWNER_CLEARED_TABLES` (or in the `reset_demo_*` function and table list of its area); every other table with a `store_id` is cleared by itself. Fills four fictional stores with generated images, collections, pages, ad pixels, and orders over 112 days with 120 days of visit totals (`history.ts`).
 - [packages/db/src/demo/history.ts](packages/db/src/demo/history.ts): plans the past orders and visits of a demo store; pure, seeded random.
-- [packages/db/src/demo/affiliate.ts](packages/db/src/demo/affiliate.ts): the one affiliate of the demo: programme, membership, commissions and payments through the real services.
-- [packages/db/src/demo/images](packages/db/src/demo/images): generated WebP pictures of the four fictional demo stores; no real brand or person.
+- [packages/db/src/demo/affiliate.ts](packages/db/src/demo/affiliate.ts): the four affiliates of the demo: programmes, memberships, commissions in every state and payments through the real services.
+- [packages/db/src/demo/platform.ts](packages/db/src/demo/platform.ts): the Bukalaris side of the demo: subscriptions, invoices, approvals, support cases, notes and notices; it moves dates as the tables' owner, for `demo-*` stores only.
+- [packages/db/src/demo/images](packages/db/src/demo/images): generated WebP pictures of the six fictional demo stores; no real brand or person.
 - [packages/db/src/demo/data.ts](packages/db/src/demo/data.ts): fictional Indonesian merchant catalog, customer, and order seed definitions using synthetic test phone and email ranges.
+- [packages/db/src/demo/demo-login.ts](packages/db/src/demo/demo-login.ts): easy logins of a staging: `demo@`, `demo1@` and so on, and `owner@bukalaris.com`.
 - [packages/db/src/demo/png.ts](packages/db/src/demo/png.ts): dependency-free placeholder PNG generator whose output passes through `validateImage` like real seller uploads.
 
 ## API and routes
@@ -682,7 +688,7 @@ Route-by-route inventory, service links, capabilities, and status live in the co
 
 ### Platform and core API
 
-- [apps/web/src/app/(platform)/page.tsx](apps/web/src/app/%28platform%29/page.tsx): public home page of bukalaris.com: what Bukalaris is, demo-store pictures, the daily flow and a price summary from `components/site/plan.ts`. Main action is asking for an invitation; the sign-in link uses `APP_ORIGIN`.
+- [apps/web/src/app/(platform)/page.tsx](apps/web/src/app/%28platform%29/page.tsx): public home page of bukalaris.com (T-230): shop name simulator, one COD order in steps, three themes, way of the money, prices from `components/site/plan.ts`. Its parts are `components/site/home-playground.tsx` (interactive), `home-sections.tsx` and `home-data.ts` (example data and texts).
 - [apps/web/src/app/(platform)/layout.tsx](apps/web/src/app/%28platform%29/layout.tsx): wraps every public platform page in `SiteShell`; `force-dynamic`, because sign-in links and canonicals read the configured origins per request. A new page also needs its exact path in `APEX_PUBLIC_PATHS` (`packages/db/src/platform/host.ts`).
 - [apps/web/src/app/(platform)/robots.txt](apps/web/src/app/%28platform%29/robots.txt): what crawlers leave alone on bukalaris.com, and where its sitemap is.
 - [apps/web/src/app/(platform)/sitemap.xml](apps/web/src/app/%28platform%29/sitemap.xml): the public pages of bukalaris.com, taken from `APEX_PUBLIC_PATHS`.
@@ -711,13 +717,16 @@ Route-by-route inventory, service links, capabilities, and status live in the co
 - [apps/web/src/app/(storefront)/s/<store>/(shop)/actions.ts](apps/web/src/app/%28storefront%29/s/%5Bstore%5D/%28shop%29/actions.ts): storefront cart mutations (`setCartLine`) enforcing per-store cart cookies, CSRF, and cart rate limits.
 - [apps/web/src/app/(storefront)/s/<store>/(shop)/_lib.ts](apps/web/src/app/%28storefront%29/s/%5Bstore%5D/%28shop%29/_lib.ts): server-only storefront loader helpers resolving store scope, published navigation, collections, pages, and cart state.
 - [apps/web/src/app/(storefront)/s/<store>/(shop)/_components](apps/web/src/app/%28storefront%29/s/%5Bstore%5D/%28shop%29/_components): storefront-only presentation components (home view, product grid, markdown renderer, search/sort forms, shell, responsive images).
+- [apps/web/src/app/(storefront)/s/<store>/(shop)/_components/breadcrumb-json-ld.tsx](apps/web/src/app/%28storefront%29/s/%5Bstore%5D/%28shop%29/_components/breadcrumb-json-ld.tsx): breadcrumb data of product and category pages for search engines (D-121).
 - [apps/web/src/app/(storefront)/s/<store>/(shop)/not-found.tsx](apps/web/src/app/%28storefront%29/s/%5Bstore%5D/%28shop%29/not-found.tsx): storefront 404 view for missing products, collections, pages, or inactive stores.
-- [apps/web/src/app/(storefront)/s/<store>/(shop)/cart](apps/web/src/app/%28storefront%29/s/%5Bstore%5D/%28shop%29/cart): server-backed shopping cart page (`SF-06`) showing line quantities, totals, and checkout handoff for the resolved store.
-- [apps/web/src/app/(storefront)/s/<store>/(shop)/products](apps/web/src/app/%28storefront%29/s/%5Bstore%5D/%28shop%29/products): product detail page (`SF-04`) resolving active products, 308 slug aliases, variants, and add-to-cart actions.
-- [apps/web/src/app/(storefront)/s/<store>/(shop)/collections](apps/web/src/app/%28storefront%29/s/%5Bstore%5D/%28shop%29/collections): published collection listing page (`SF-02`) displaying ordered products for one store collection slug.
-- [apps/web/src/app/(storefront)/s/<store>/(shop)/pages](apps/web/src/app/%28storefront%29/s/%5Bstore%5D/%28shop%29/pages): published store CMS content pages (`SF-05`) rendered with safe markdown and no raw HTML injection.
+- [apps/web/src/app/(storefront)/s/<store>/(shop)/keranjang](apps/web/src/app/%28storefront%29/s/%5Bstore%5D/%28shop%29/keranjang): server-backed shopping cart page (`SF-06`) showing line quantities, totals, and checkout handoff for the resolved store.
+- [apps/web/src/app/(storefront)/s/<store>/(shop)/produk](apps/web/src/app/%28storefront%29/s/%5Bstore%5D/%28shop%29/produk): product detail page (`SF-04`) resolving active products, 308 slug aliases, variants, and add-to-cart actions.
+- [apps/web/src/app/(storefront)/s/<store>/(shop)/kategori](apps/web/src/app/%28storefront%29/s/%5Bstore%5D/%28shop%29/kategori): published collection listing page (`SF-02`) displaying ordered products for one store collection slug.
+- [apps/web/src/app/(storefront)/s/<store>/(shop)/<slug>](apps/web/src/app/%28storefront%29/s/%5Bstore%5D/%28shop%29/%5Bslug%5D): a published page of the store at its root (`SF-05`, D-122), safe markdown and no raw HTML.
+- [apps/web/src/app/(storefront)/s/<store>/(shop)/blog](apps/web/src/app/%28storefront%29/s/%5Bstore%5D/%28shop%29/blog): the store blog: list with categories (`SF-14`) and one article with its data for search engines (`SF-15`).
+- [apps/web/src/app/(storefront)/s/<store>/(shop)/_components/post-list.tsx](apps/web/src/app/%28storefront%29/s/%5Bstore%5D/%28shop%29/_components/post-list.tsx): the articles of a blog as a list, and the line with date and category.
 - [apps/web/src/app/(storefront)/s/<store>/(shop)/promo](apps/web/src/app/%28storefront%29/s/%5Bstore%5D/%28shop%29/promo): public promo hub showing active store vouchers, flash-sale countdowns, and featured collections when enabled.
-- [apps/web/src/app/(storefront)/s/<store>/(shop)/search](apps/web/src/app/%28storefront%29/s/%5Bstore%5D/%28shop%29/search): bounded store-scoped product search page (`SF-03`) with sort options and cursor pagination.
+- [apps/web/src/app/(storefront)/s/<store>/(shop)/cari](apps/web/src/app/%28storefront%29/s/%5Bstore%5D/%28shop%29/cari): bounded store-scoped product search page (`SF-03`) with sort options and cursor pagination.
 - [apps/web/src/app/(storefront)/s/<store>/sitemap.xml](apps/web/src/app/%28storefront%29/s/%5Bstore%5D/sitemap.xml): the published addresses of one store, on its own origin.
 - [apps/web/src/app/(storefront)/s/<store>/robots.txt](apps/web/src/app/%28storefront%29/s/%5Bstore%5D/robots.txt): what crawlers leave alone on a store host.
 - [apps/web/src/app/(storefront)/s/<store>/lp](apps/web/src/app/%28storefront%29/s/%5Bstore%5D/lp): published independent landing pages (`/s/<store>/lp/<slug>`) routing order sections into the store cart and hosted checkout.
@@ -768,7 +777,8 @@ Route-by-route inventory, service links, capabilities, and status live in the co
 - [apps/web/src/app/(seller)/seller/inventory](apps/web/src/app/%28seller%29/seller/inventory): variant stock table, manual adjustment and stock count writing `stock_adjustment` entries, and the CSV (`export`). A count is refused when the stock moved since the seller looked; `filter.ts` reads the filter for page and CSV alike.
 - [apps/web/src/app/(seller)/seller/orders](apps/web/src/app/%28seller%29/seller/orders): order list, board (dragging in `board-drag.tsx`) and detail (`[id]`) with every order action, from COD confirmation to own-waybill endings, returned-goods checks and store notes; also chat orders (`new`), the shipping queue (`ship`), cancelled and returned orders (`returns`), packing slips (`print`), the CSV (`export`) and a printable note (`[id]/receipt`, cetak nota). `narrowing.ts` is the one reader of the list filter.
 - [apps/web/src/app/(seller)/seller/collections](apps/web/src/app/%28seller%29/seller/collections): store collection list, create, and edit screens managing ordered product assignments.
-- [apps/web/src/app/(seller)/seller/pages](apps/web/src/app/%28seller%29/seller/pages): store-scoped CMS page list and draft, publish, unpublish, and discard editor.
+- [apps/web/src/app/(seller)/seller/pages](apps/web/src/app/%28seller%29/seller/pages): list, new and edit screens of pages with draft, publish, unpublish and discard; `kind.ts` holds what differs for an article, so the blog uses the same screens.
+- [apps/web/src/app/(seller)/seller/blog](apps/web/src/app/%28seller%29/seller/blog): the articles of the store (`SC-54`, `SC-55`), thin routes over the screens in `seller/pages`.
 - [apps/web/src/app/(seller)/seller/landing-pages](apps/web/src/app/%28seller%29/seller/landing-pages): typed-block landing page list with results per page (`sellerLandingResults`), draft revision editor, preview, and publish workflow (`SC-14`/`SC-15`).
 - [apps/web/src/app/(seller)/seller/media](apps/web/src/app/%28seller%29/seller/media): the store's own images (`SC-49`) and the image picker used by the banner and landing editors.
 - [apps/web/src/app/(seller)/seller/promotions](apps/web/src/app/%28seller%29/seller/promotions): seller vouchers, flash sales, and promo-hub configuration showing live effective buyer availability.
@@ -864,6 +874,7 @@ Route-by-route inventory, service links, capabilities, and status live in the co
 - [packages/db/src/ops/jobs/manage.ts](packages/db/src/ops/jobs/manage.ts): `ops.jobs.manage`-gated dead-letter requeue, unknown-job reconciliation, and projection rebuild services writing audit rows atomically.
 - [packages/db/src/ops/jobs/observability.ts](packages/db/src/ops/jobs/observability.ts): platform-role query helpers returning per-kind job lag, dead-letter rows, and replay audit history for Owner console health views.
 - [packages/db/src/ops/jobs/mail.ts](packages/db/src/ops/jobs/mail.ts): `mail.deliver` worker handler, body-free delivery/bounce outcome recorder, and expired mail-body purge job preserving redaction placeholders.
+- [packages/db/src/ops/jobs/mail-html.ts](packages/db/src/ops/jobs/mail-html.ts): the look of every mail (D-123): plain text to blocks, one frame, one button, only our own addresses as links; `renderMail` in `notify.ts` uses the same frame.
 - [packages/db/src/ops/jobs/notify.ts](packages/db/src/ops/jobs/notify.ts): order and refund email enqueuing, Indonesian email rendering, plain mails to store owners (`notifyOwners`), and HMAC-signed `/o/<token>` buyer order links; links in buyer mails use the store's primary address (`platform/custom-host.ts`).
 - [packages/db/src/ops/jobs/late-orders.ts](packages/db/src/ops/jobs/late-orders.ts): hourly `order.late_sweep` that mails store owners about late orders (pesanan telat) at 48 and 72 hours: at most one mail per store, level and day, no buyer data, demo and inactive stores skipped. The `job` rows are the only record of what was mailed, so a `job` retention period under 72 hours could repeat a mail.
 - [packages/db/src/ops/jobs/sold-out.ts](packages/db/src/ops/jobs/sold-out.ts): `landing.sold_out_check` (queued by checkout when it took the last piece of a variant) and `landing.sold_out`, the mail to store owners when a product on a published landing page sold out: once per product and WIB day.

@@ -72,7 +72,7 @@ describe("Log System sink (PR-11, OBS-5)", () => {
     expect(e).toMatchObject({ level: "error", module: "unknown", pageId: "SF-07", environment: "development" });
     expect(e.message).toHaveLength(500);
     expect(scrubText(undefined)).toBe("");
-    expect(moduleForRoute("/app/s/[store]/products/[slug]/page")).toBe("storefront.product");
+    expect(moduleForRoute("/app/s/[store]/produk/[slug]/page")).toBe("storefront.product");
     expect(moduleForRoute("/app/seller/page")).toBe("seller.overview");
     expect(moduleForRoute("/app/seller/inventory/page")).toBe("seller.inventory");
     expect(moduleForRoute("/app/api/storefront/v1/carts/[cartId]/route")).toBe("api.storefront");
@@ -290,6 +290,7 @@ describe("page/module map covers every route (ARCH-5)", () => {
     const exempt: Record<string, true> = {
       "/app/(platform)/page": true,
       "/app/(public-services)/dev/outbox/page": true,
+      "/app/(public-services)/dev/outbox/[id]/route": true,
     };
     const unmapped = routes.filter((r) => !exempt[r] && moduleForRoute(r) === "unknown");
     expect(routes.length).toBeGreaterThan(40);

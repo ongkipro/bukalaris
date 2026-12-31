@@ -47,7 +47,7 @@ const ALERT_TEXT: Record<ShipmentAlert, { title: string; next: string }> = {
   booking_failed: { title: "booking kurir gagal", next: "Belum ada resi. Lihat alasannya, lalu coba lagi." },
   booking_unknown: { title: "hasil booking kurir belum pasti", next: "Jangan booking ulang dulu. Ikuti petunjuk di halaman pesanan supaya resinya tidak terbit dua kali." },
   awaiting_balance: { title: "order kurir belum dibayar", next: "Cek saldo akun kurirmu, lalu klik Coba lagi." },
-  parcel_problem: { title: "paket bermasalah", next: "Cek status kurirnya dan hubungi pembeli bila perlu." },
+  parcel_problem: { title: "paket bermasalah", next: "Cek status kurirnya dan hubungi pembeli kalau perlu." },
   returning: { title: "paket sedang kembali ke toko", next: "Hubungi pembeli untuk mencari tahu sebabnya." },
   returned: { title: "paket sudah dikembalikan ke toko", next: "Cek barangnya, lalu catat kondisinya di pesanan." },
 };

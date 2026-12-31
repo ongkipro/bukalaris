@@ -74,7 +74,7 @@ export async function setPayoutDestination(scope: SellerScope, input: { proofId:
       await dbMailer(tx).send({
         to,
         subject: "Rekening penarikan dana tokomu diubah",
-        text: `Tujuan penarikan dana toko ${scope.storeName} diganti ke rekening ${bank.bankCode.toUpperCase()} ${maskAccount(bank.accountNumber)}. Rekening baru ditahan ${holdHours} jam sebelum bisa dipakai. Jika bukan kamu, segera amankan akunmu.`,
+        text: `Tujuan penarikan dana toko ${scope.storeName} diganti ke rekening ${bank.bankCode.toUpperCase()} ${maskAccount(bank.accountNumber)}. Rekening baru ditahan ${holdHours} jam sebelum bisa dipakai. Bukan kamu? Segera ganti kata sandi akunmu.`,
       });
     }
     return { destinationId: row!.id, holdUntil: String(row!.holdUntil) };

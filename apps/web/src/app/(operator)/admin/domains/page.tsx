@@ -47,7 +47,7 @@ export default async function DomainsPage({ searchParams }: PageProps<"/admin/do
               <TableHead>Domain</TableHead>
               <TableHead>Toko</TableHead>
               <TableHead>Status</TableHead>
-              <TableHead>Provider</TableHead>
+              <TableHead>Penyedia</TableHead>
               <TableHead>Terakhir dicek</TableHead>
             </TableRow>
           </TableHeader>

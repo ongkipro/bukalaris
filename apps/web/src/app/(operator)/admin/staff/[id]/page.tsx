@@ -1,7 +1,7 @@
 import { KeepForm, type KeepFormState } from "@/components/keep-form";
 import { ApprovalStep } from "@/components/approval-step";
 import { ConfirmSubmit } from "@/components/confirm-submit";
-import { Code, ConsoleSection, SettingRow } from "@/components/console-section";
+import { Code, ConsoleSection, SectionNav, SettingRow } from "@/components/console-section";
 import { Notice } from "@/components/notice";
 import { PageHeader } from "@/components/page-header";
 import { Capped } from "@/components/pager";
@@ -82,6 +82,14 @@ export default async function StaffDetailPage({ params, searchParams }: PageProp
         )}
       />
       <Notice error={error} saved={saved} savedText={savedText(saved)} />
+      <SectionNav
+        items={[
+          ...(requests.length > 0 ? [["permintaan", "Permintaan"] as const] : []),
+          ...(change ? [["status", "Akun staf"] as const] : []),
+          ["izin", `Izin (${d.grants.length})`],
+          ["riwayat", "Riwayat"],
+        ]}
+      />
       <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_20rem]">
         <div className="grid min-w-0 gap-6">
           {requests.length > 0 && (
@@ -133,7 +141,7 @@ export default async function StaffDetailPage({ params, searchParams }: PageProp
           )}
 
           <ConsoleSection id="izin" title={`Izin (${d.grants.length})`} empty={d.grants.length === 0 && "Belum punya izin."}>
-            <form action={revokeAction.bind(null, d.userId)} className="grid gap-5 text-sm" aria-label="Izin staf">
+            <form action={revokeAction.bind(null, d.userId)} className="group/izin grid gap-5 text-sm" aria-label="Izin staf">
               <CsrfField />
               {byArea(d.grants).map(({ area, items }) => (
                 <fieldset key={area} className="grid gap-1">
@@ -142,7 +150,7 @@ export default async function StaffDetailPage({ params, searchParams }: PageProp
                 </fieldset>
               ))}
               {change && (
-                <div className="sticky bottom-0 flex flex-wrap items-end gap-3 border-t bg-card py-3">
+                <div className="flex flex-wrap items-end gap-3 border-t bg-card pt-3 group-has-[input[name=capabilities]:checked]/izin:sticky group-has-[input[name=capabilities]:checked]/izin:bottom-0 group-has-[input[name=capabilities]:checked]/izin:z-10 group-has-[input[name=capabilities]:checked]/izin:-mx-4 group-has-[input[name=capabilities]:checked]/izin:rounded-b-xl group-has-[input[name=capabilities]:checked]/izin:px-4 group-has-[input[name=capabilities]:checked]/izin:py-3 group-has-[input[name=capabilities]:checked]/izin:shadow-[0_-6px_16px_-6px_rgba(24,27,52,0.12)] sm:group-has-[input[name=capabilities]:checked]/izin:-mx-6 sm:group-has-[input[name=capabilities]:checked]/izin:px-6">
                   <div className="grid min-w-0 flex-1 basis-56 gap-1.5"><Label htmlFor="cabut-alasan">Alasan mencabut</Label><Input id="cabut-alasan" name="reason" required minLength={5} maxLength={500} /></div>
                   <ConfirmSubmit variant="outline" title="Cabut izin yang dicentang?" message="Semua sesi staf ini berakhir.">Cabut<TickedCount name="capabilities" /></ConfirmSubmit>
                 </div>

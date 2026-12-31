@@ -88,7 +88,7 @@ test("digital-only and mixed checkout flows at 320 px and desktop", async ({ pag
   // 2. Buyer: digital-only PDP -> cart -> checkout (no area search, no courier, no address, no COD, email required).
   const buyerCtx = await browser.newContext({ baseURL: info.project.use.baseURL!, viewport: page.viewportSize()! });
   const bp = await buyerCtx.newPage();
-  await bp.goto(`/s/${store.slug}/products/${digitalSlug}`);
+  await bp.goto(`/s/${store.slug}/produk/${digitalSlug}`);
   await expect(bp.getByTestId("pdp-digital-badge")).toContainText("Produk digital");
   await expect(bp.getByTestId("pdp-digital-delivery")).toBeVisible();
   await bp.getByRole("button", { name: "Tambah ke keranjang" }).click();
@@ -128,12 +128,12 @@ test("digital-only and mixed checkout flows at 320 px and desktop", async ({ pag
   await expect(bp.getByTestId("courier")).toHaveCount(0);
 
   // 4. Mixed cart (digital + physical): shipping step appears, COD is removed.
-  await bp.goto(`/s/${store.slug}/products/${digitalSlug}`);
+  await bp.goto(`/s/${store.slug}/produk/${digitalSlug}`);
   await bp.getByRole("button", { name: "Tambah ke keranjang" }).click();
-  await expect(bp).toHaveURL(/\/cart/);
-  await bp.goto(`/s/${store.slug}/products/${physSlug}`);
+  await expect(bp).toHaveURL(/\/keranjang/);
+  await bp.goto(`/s/${store.slug}/produk/${physSlug}`);
   await bp.getByRole("button", { name: "Tambah ke keranjang" }).click();
-  await expect(bp).toHaveURL(/\/cart/);
+  await expect(bp).toHaveURL(/\/keranjang/);
   await bp.getByRole("link", { name: "Checkout" }).click();
   await expect(bp.getByLabel("Kecamatan tujuan")).toBeVisible();
   await chooseDestination(bp);

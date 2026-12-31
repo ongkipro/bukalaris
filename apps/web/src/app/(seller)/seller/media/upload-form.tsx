@@ -45,7 +45,7 @@ export function UploadForm({ count, max }: { count: number; max: number }) {
         <Label htmlFor="alt">Teks alternatif</Label>
         <Input id="alt" name="alt" maxLength={300} placeholder="Apa yang terlihat di gambar" />
       </div>
-      <Button type="submit" variant="outline" className="justify-self-start" disabled={busy} aria-busy={busy || undefined}>{busy ? "Mengunggah…" : "Unggah gambar"}</Button>
+      <Button type="submit" variant="outline" className="justify-self-start max-sm:h-11" disabled={busy} aria-busy={busy || undefined}>{busy ? "Mengunggah…" : "Unggah gambar"}</Button>
     </form>
   );
 }

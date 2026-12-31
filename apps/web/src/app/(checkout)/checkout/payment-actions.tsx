@@ -54,7 +54,7 @@ export function PaymentCodes({ payment, qrTestId, expiry }: { payment: OrderPaym
           <p className="text-muted-foreground">Nomor virtual account</p>
           <p className="flex flex-wrap items-center gap-x-3 gap-y-1">
             <strong className="select-all break-all font-mono text-lg" data-testid="payment-va">{i.virtualAccount}</strong>
-            <CopyButton value={i.virtualAccount} label="nomor virtual account" />
+            <CopyButton daily value={i.virtualAccount} label="nomor virtual account" />
           </p>
         </div>
       )}
@@ -63,7 +63,7 @@ export function PaymentCodes({ payment, qrTestId, expiry }: { payment: OrderPaym
           <p className="text-muted-foreground">Kode pembayaran</p>
           <p className="flex flex-wrap items-center gap-x-3 gap-y-1">
             <strong className="select-all break-all font-mono text-lg" data-testid="payment-code">{i.paymentCode}</strong>
-            <CopyButton value={i.paymentCode} label="kode pembayaran" />
+            <CopyButton daily value={i.paymentCode} label="kode pembayaran" />
           </p>
         </div>
       )}

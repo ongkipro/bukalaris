@@ -119,7 +119,7 @@ test("seller publishes image, collection, page and theme; storefront shows them 
   await expect(page.getByRole("link", { name: /Kaos Katun Basic/ })).toBeVisible();
   await evidence(page, info, "35-storefront-collection");
 
-  await page.goto(`/s/toko-a/pages/tentang-${tag}`);
+  await page.goto(`/s/toko-a/tentang-${tag}`);
   await expect(page.getByRole("heading", { name: `Tentang Kami ${tag}` })).toBeVisible();
   await expect(page.locator(".prose-lite strong")).toHaveText("kaos lokal");
   await expect(page.locator(".prose-lite li")).toHaveCount(2);
@@ -127,16 +127,16 @@ test("seller publishes image, collection, page and theme; storefront shows them 
   expect(await page.evaluate(() => (window as unknown as { __pwned?: number }).__pwned)).toBeUndefined();
   await evidence(page, info, "36-storefront-page");
 
-  await page.goto("/s/toko-a/search?q=kaos");
+  await page.goto("/s/toko-a/cari?q=kaos");
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Hasil untuk kaos"); // the quotes come from <q>
   await expect(page.getByRole("status")).toHaveText(/^\d+\+? produk$/);
   await expect(page.getByRole("link", { name: /Kaos Katun Basic/ })).toBeVisible();
   await evidence(page, info, "37-storefront-search");
-  await page.goto("/s/toko-a/search?q=zzzz-tidak-ada");
+  await page.goto("/s/toko-a/cari?q=zzzz-tidak-ada");
   await expect(page.getByText("Produk tidak ditemukan.")).toBeVisible();
 
   // Product page shows the gallery image; the media id is not served under another store.
-  await page.goto("/s/toko-a/products/kaos-katun-basic");
+  await page.goto("/s/toko-a/produk/kaos-katun-basic");
   const src = await page.getByRole("img", { name: alt }).first().getAttribute("src");
   expect(src).toMatch(/\/media\/[0-9]+$/);
   expect((await page.request.get(src!)).status()).toBe(200);
@@ -153,7 +153,7 @@ test("seller publishes image, collection, page and theme; storefront shows them 
   await evidence(page, info, "39-storefront-home-responsive-theme");
 
   // Keyboard path to purchase still works from the product page.
-  await page.goto("/s/toko-a/products/kaos-katun-basic");
+  await page.goto("/s/toko-a/produk/kaos-katun-basic");
   await page.getByRole("spinbutton", { name: "Jumlah" }).focus();
   await page.keyboard.press("Tab");
   await expect(page.getByRole("button", { name: "Tambah jumlah" })).toBeFocused(); // the plus button of the quantity field
@@ -218,8 +218,8 @@ test("staff cannot change settings; another store never sees the content", async
   await expect(page.getByText(/Pilihan Ayu/)).toHaveCount(0);
   await page.goto("/seller/pages");
   await expect(page.getByText(/Tentang Kami/)).toHaveCount(0);
-  expect((await page.request.get("/s/toko-b/search?q=kaos")).status()).toBe(200);
-  await page.goto("/s/toko-b/search?q=kaos");
+  expect((await page.request.get("/s/toko-b/cari?q=kaos")).status()).toBe(200);
+  await page.goto("/s/toko-b/cari?q=kaos");
   await expect(page.getByText("Produk tidak ditemukan.")).toBeVisible();
 });
 

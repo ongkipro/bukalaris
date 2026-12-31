@@ -11,7 +11,7 @@ export function GalleryChips({ base, collections, current }: { base: string; col
     <LinkTabs
       label="Koleksi"
       className="sf-chips"
-      items={[{ href: current ? all : `${all}#produk`, label: "Semua", current: !current }, ...collections.map((c) => ({ href: `${base}/collections/${c.slug}`, label: c.title, current: c.slug === current }))]}
+      items={[{ href: current ? all : `${all}#produk`, label: "Semua", current: !current }, ...collections.map((c) => ({ href: `${base}/kategori/${c.slug}`, label: c.title, current: c.slug === current }))]}
     />
   );
 }

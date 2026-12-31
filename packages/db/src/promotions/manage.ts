@@ -3,10 +3,13 @@ import { and, asc, desc, eq, ne, notInArray, sql } from "drizzle-orm";
 import { z } from "zod";
 import { auditLog, collection, order, product, variant } from "../schema.ts";
 import { DomainError, requireCap, type SellerScope } from "../platform/scoped.ts";
+import { RESERVED_PAGE_SLUGS } from "../platform/host.ts";
 import { withStore } from "../platform/tenant.ts";
 import type { Executor } from "../client.ts";
 import { discount, discountRedemption, flashSale, flashSaleItem, promoHub, promoHubCollection, PROMOTION_KINDS, PROMOTION_SCOPES } from "./schema-promotions.ts";
 
+/** A product, a category or a page of the store (D-121): a page stands at the root, where the words of the other addresses are taken. */
+const isStoreLink = (href: string) => /^\/(?:produk|kategori)\/[a-z0-9-]+$/.test(href) || (/^\/[a-z0-9-]+$/.test(href) && !RESERVED_PAGE_SLUGS.has(href.slice(1)));
 const amount = z.number().int().min(0).max(Number.MAX_SAFE_INTEGER);
 const ident = z.number().int().positive().safe();
 const nullableId = ident.nullable().default(null);
@@ -37,7 +40,7 @@ export const hubInput = z.strictObject({
   freeShipEnabled: z.boolean(), freeShipThresholdIdr: amount, percentRounding: z.enum(["floor", "half_up", "ceil"]).default("floor"),
   featuredCollectionIds: z.array(ident).max(20).default([]),
 }).superRefine((v, c) => {
-  if (v.bannerCtaHref && !/^\/(?:products|collections|pages)\/[a-z0-9-]+$/.test(v.bannerCtaHref)) c.addIssue({ code: "custom", path: ["bannerCtaHref"], message: "Pilih produk, koleksi, atau halaman toko ini." });
+  if (v.bannerCtaHref && !isStoreLink(v.bannerCtaHref)) c.addIssue({ code: "custom", path: ["bannerCtaHref"], message: "Pilih produk, koleksi, atau halaman toko ini." });
   if (Boolean(v.bannerCtaHref) !== Boolean(v.bannerCtaLabel)) c.addIssue({ code: "custom", path: ["bannerCtaLabel"], message: "Label dan tujuan tombol harus diisi bersama." });
 });
 

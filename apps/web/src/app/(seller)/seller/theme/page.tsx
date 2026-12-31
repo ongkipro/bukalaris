@@ -67,11 +67,11 @@ export default async function ThemesPage({ searchParams }: PageProps<"/seller/th
                       <form action={applyThemeAction}>
                         <CsrfField />
                         <input type="hidden" name="template" value={t} />
-                        <SubmitButton variant="outline" pendingText="Mengganti…">Pakai tema ini{name}</SubmitButton>
+                        <SubmitButton variant="outline" className="max-sm:min-h-11" pendingText="Mengganti…">Pakai tema ini{name}</SubmitButton>
                       </form>
                     )}
-                    <Link href={`/seller/theme/atur?tema=${t}`} className={buttonVariants({ variant: used ? "default" : "ghost" })}>Atur{name}</Link>
-                    <Link href={`/seller/settings/preview?template=${t}`} className={buttonVariants({ variant: "ghost" })}>Pratinjau{name}</Link>
+                    <Link href={`/seller/theme/atur?tema=${t}`} className={buttonVariants({ variant: used ? "default" : "ghost", className: "max-sm:min-h-11" })}>Atur{name}</Link>
+                    <Link href={`/seller/settings/preview?template=${t}`} className={buttonVariants({ variant: "ghost", className: "max-sm:min-h-11" })}>Pratinjau{name}</Link>
                   </div>
                 )}
               </Panel>

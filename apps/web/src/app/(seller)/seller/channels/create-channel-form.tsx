@@ -29,7 +29,7 @@ export function CreateChannelForm() {
     );
   }
   return (
-    <form action={action} className={panelFormClass}>
+    <form action={action} onReset={(e) => e.preventDefault()} className={panelFormClass}> {/* React empties a form after its action, refused or not */}
       <CsrfField />
       <PanelBody>
       {state?.error && (

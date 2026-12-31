@@ -145,7 +145,7 @@ test("the store's own menu: sub-menu by click, keyboard and without scripts, clo
   await page.keyboard.press("Enter");
   await expect(sub).toBeVisible();
   await sub.click();
-  await expect(page).toHaveURL(new RegExp(`/s/${shop.slug}/collections/kaos-polos$`));
+  await expect(page).toHaveURL(new RegExp(`/s/${shop.slug}/kategori/kaos-polos$`));
   await expect(nav.getByRole("link", { name: "Polos" })).toBeHidden();
   // The footer was never edited: it still follows the published pages.
   await expect(page.getByRole("contentinfo").getByRole("link", { name: "Cara pesan" })).toBeVisible();
@@ -165,7 +165,7 @@ test("a buyer reviews a delivered order; the product page shows it once the sell
   const title = `Kaos Ulasan ${info.project.name} ${Date.now().toString(36)}`;
   const slug = `ulasan-${info.project.name}-${Date.now().toString(36)}`;
   runDb(OWNER, `return createProduct(scope, { title: ${JSON.stringify(title)}, slug: ${JSON.stringify(slug)}, status: "active", variant: { title: "M", price: 50000, stock: 5, weightGrams: 200 } });`);
-  const product = `/s/toko-a/products/${slug}`;
+  const product = `/s/toko-a/produk/${slug}`;
 
   await page.goto(product);
   await expect(page.getByTestId("rating-link")).toHaveCount(0);
