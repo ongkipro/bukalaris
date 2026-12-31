@@ -29,3 +29,7 @@ that curated sections define the ceiling of landing-page design.
 - **Negative:** broader layout freedom requires stronger responsive editing
   and rendering verification.
 - **Neutral:** component compatibility and protected form contracts are platform work.
+
+## Change history
+
+- 2026-12-31 (checked against the code, T-86): The code follows the boundary: a store chooses one of three themes with settings (D-116) or a custom theme made for it by Bukalaris (D-120), and no seller can add HTML or scripts. Landing pages are built from fixed block types (T-42, D-115), not from the free layouts described above; those wait with T-11. The status stays Proposed: the owner has not accepted or replaced this record (T-86).

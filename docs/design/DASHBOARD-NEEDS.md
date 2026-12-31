@@ -118,6 +118,8 @@ Each stage ends with its own tests, a look at 390 and 1440 px, and one review.
 
 ## 6. Defects found
 
+Defect 1 was fixed in T-193, defects 2 to 23 in T-189. The table says what was found.
+
 | # | Where | Defect |
 |---|---|---|
 | 1 | Seller, order | Fixed (T-193): an order shipped with an own waybill could not reach "Selesai" in a store with its own courier account; section 8, decision 1 |
@@ -154,12 +156,14 @@ Each stage ends with its own tests, a look at 390 and 1440 px, and one review.
 | Automatic WhatsApp messages | A paid official channel and a consent rule |
 | Message texts edited by the seller | Fixed texts that prove too stiff |
 | COD refused per phone number, limit per order value | A store that reports repeated abuse |
-| Damaged or lost on return; return requests by buyers | The return terms (T-182) and decision 2 |
-| Ad spend, UTM, profit per campaign | Cost price in use (stage 6) |
-| Purchases from suppliers, stock value | Cost price in use |
-| Recurring revenue and what moved it, invoice age, promised dates | Stores that pay (gateway, D-79) |
-| Case thread with the seller, staff invitations, own domain, sign-up of new stores, blog, AI access | More stores than a chat group can serve |
-| Backup age on the console | The deployment; until then the server's own check warns |
+| Return requests by buyers (sellable or damaged on arrival is built, T-194) | The return terms (T-182) |
+| Ad spend, UTM, profit per campaign (cost price is built, T-191) | Stores that fill in cost prices, and a privacy decision |
+| Purchases from suppliers, stock value | Stores that fill in cost prices |
+| Recurring revenue and what moved it, invoice age, promised dates | Stores that pay; a bank transfer already extends the period (T-195) and income counts per month (D-118) |
+| Case thread with the seller, sign-up of new stores (T-93), AI access (T-11, T-20) | More stores than a chat group can serve |
+| Staff invitations | The separate operator identity (T-59b) |
+| Own domain of a store | Built and switched off (T-15): the worker's token, the second proxy rule and the owner's approval |
+| Backup age on the console | A choice how the web app learns it; the server's own check runs since the deployment of 2026-12-31 |
 
 **Compared with other shops on 2026-12-29** (T-212, T-213): public pages of [OrderOnline](https://orderonline.id/features/), [Scalev](https://tutorial.scalev.com/order-shield/), [Berdu](https://berdu.id/fitur) and [Shopify](https://help.shopify.com/en/manual/discounts/discount-types/buy-x-get-y). These are claims of the makers; none was tried with an account, and none shows that a feature sells more.
 
@@ -182,8 +186,8 @@ Refusing COD per phone and results per campaign stay in the table above: both ne
 |---|---|---|
 | 1 | Who may finish an order sent with an own waybill? It marks COD as paid and starts the affiliate's waiting time | The store owner, with date and reason, written to the audit. Approved and built (T-193) |
 | 2 | Do returned goods go back on sale by themselves? Before T-194 yes, damaged ones too | Ask "Layak jual" or "Rusak" when the parcel arrives. Approved and built (T-194) |
-| 3 | May a subscription paid by bank transfer extend the period? Today the console records the money or gives the period, not both | Yes, with a second person. While no gateway is set it is the only way a store can pay |
-| 4 | May a seller download customers with phone numbers? | Owner of the store only, with 2FA and an audit row |
+| 3 | May a subscription paid by bank transfer extend the period? Today the console records the money or gives the period, not both | Yes, with a second person. While no gateway is set it is the only way a store can pay. Approved and built (T-195) |
+| 4 | May a seller download customers with phone numbers? | Owner of the store only, with 2FA and an audit row. Approved and built (T-196) |
 
 ## 9. Sources
 

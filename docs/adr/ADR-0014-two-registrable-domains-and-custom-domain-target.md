@@ -1,6 +1,6 @@
 ## ADR-0014: Platform on `bukalaris.com`, native storefronts on `bukalaris.id`, custom-domain target `cname.bukalaris.id`
 
-- **Status:** Accepted (owner, 2026-11-14, DECISIONS D-28; accepted as a decision, not implementation evidence). Implemented locally on `main` (T-102..T-117, two roots in `packages/db/src/platform/host.ts`); both domains are registered and their zones are in Cloudflare (checked 2026-12-24); no record points at the server yet.
+- **Status:** Accepted (owner, 2026-11-14, DECISIONS D-28; accepted as a decision, not implementation evidence). Implemented (T-102, T-103, two roots in `packages/db/src/platform/host.ts`) and live on both domains since 2026-12-31.
 - **Date:** 2026-11-14
 - **Author:** Architecture planning
 - **Deciders:** Paduka Ongki (product owner)
@@ -89,3 +89,4 @@ The document alignment of 2026-11-15 found questions this ADR did not answer. Ea
 - 2026-11-14: owner accepted the recommended defaults (D-31).
 - 2026-11-15: one clarification proposed (referral click on the store host; D-32, awaiting owner confirmation).
 - 2026-11-15: owner accepted C-D1 (D-32).
+- 2026-12-31 (checked against the code, T-86): Live since 2026-12-31: both zones point at the server and `cname.bukalaris.id` is the active fallback origin on Cloudflare. Own domains of sellers are built and switched off (T-15). The paths on a store host changed with D-121 and D-122 (on `main`, not yet in production).

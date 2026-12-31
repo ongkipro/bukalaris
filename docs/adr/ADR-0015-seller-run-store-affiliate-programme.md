@@ -1,6 +1,6 @@
 ## ADR-0015: Store affiliate programme run by the seller — platform identity and attribution, seller-paid commission
 
-- **Status:** Accepted (owner, 2026-11-14, DECISIONS D-29; accepted as a decision, not implementation evidence)
+- **Status:** Accepted (owner, 2026-11-14, DECISIONS D-29). Implemented (T-108..T-110) and live in production since 2026-12-31. Decision 3 changed in part by D-113.
 - **Date:** 2026-11-14
 - **Author:** Architecture + finance planning
 - **Deciders:** Paduka Ongki (product + finance owner)
@@ -103,3 +103,4 @@ The document alignment of 2026-11-15 found questions this ADR did not answer. Ea
 - 2026-11-15: eight clarifications proposed (D-32, awaiting owner confirmation).
 - 2026-11-15: owner decided C-A2. Decision 5 now asks for typed bank transaction data instead of a proof file; proof upload moves to a later complaint or ticket flow.
 - 2026-11-15: owner accepted the clarification table (D-32).
+- 2026-12-31 (checked against the code, T-86): Built by T-108 to T-110 and live in production since 2026-12-31. The first sentence of decision 3 ("a valid typed code wins") no longer holds: D-113 removed codes, the last eligible click decides. D-38 and D-39 settle what this record left open. The affiliate terms are still a draft that the owner must approve (D-39 E).

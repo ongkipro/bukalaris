@@ -715,6 +715,8 @@ Revisit when: sellers ask to copy collections or access links, or variant edits 
 
 Revisit when: the buyer portal (T-58) is built, or a store-less app-role audit write becomes necessary.
 
+Changes or refines: [ADR-0005](adr/ADR-0005-database-tenant-isolation-rls.md) (noted there on 2026-12-31).
+
 ## D-46 — Seller overview custom range and storefront sort (2026-12-15, T-3 SC-01/SF-03/SF-04, engineering decisions)
 
 1. **Custom range.** `/seller?from=YYYY-MM-DD&to=YYYY-MM-DD` takes inclusive Asia/Jakarta calendar days (`customRange` in `seller/commerce/dashboard.ts`), at most 366 days, never after today; a malformed, impossible (`2026-02-30`), reversed or future range falls back to today with a visible reason. Plain GET form with native date inputs: no date-picker dependency.
@@ -749,6 +751,8 @@ Revisit when: sellers ask to restore an older version (then add an append-only r
 4. **Not decided here.** Blocking or suspending an affiliate and the other duties BILL-7 still refuses (fulfilment, confirming a transfer, payouts) are the owner's call (backlog B4).
 
 Revisit when: a new owner-only screen is added (its read uses `requireRead`), or the owner decides which duties stay usable while unpaid.
+
+Changes or refines: [ADR-0013](adr/ADR-0013-seller-owned-shipping-and-payment-accounts.md) (noted there on 2026-12-31).
 
 ## D-50 — One attribution decision per order transaction (2026-12-15, T-52 deferred review P3s, engineering decisions)
 
@@ -930,6 +934,8 @@ Ceiling: the refusal reads the parsed body, so it covers `/two-factor/verify-tot
 
 Renewal (independent review, 2026-12-16): at sign-in Better Auth also renews an existing trust cookie without reading the body (`plugins/two-factor/index.mjs`), and skips the code while the cookie's `trust-device-*` row in `verification` exists. No such row can be created any more. Migration 0037 deletes any row a database already holds, and an older dump that is restored runs 0037 again at its next migration.
 
+Changes or refines: [ADR-0004](adr/ADR-0004-operator-auth-better-auth.md) (noted there on 2026-12-31).
+
 ## D-60 — Second-factor codes on a signed-in session: one budget per user over HTTP; enrolment ends the other sessions on the server (2026-12-16, AU-05, IAM-9, T-128, engineering decision)
 
 Decision:
@@ -960,6 +966,8 @@ Ceiling:
 - A double submit of the enrolment code can end the session the browser keeps: each request deletes the other's new session. The user then signs in again.
 
 Revisit when: Better Auth adds an attempt limit for codes on a signed-in session, a step-up flow moves to the HTTP routes, or the server actions' code checks should share this budget (count them in the same hook).
+
+Changes or refines: [ADR-0004](adr/ADR-0004-operator-auth-better-auth.md) (noted there on 2026-12-31).
 
 ## D-61 — Production boot guard for secrets: required per process, one secret per purpose, no placeholders outside loopback (2026-12-16, SEC-22, T-131, engineering decision)
 
@@ -1545,6 +1553,8 @@ Ceiling: a database that hangs still waits for the driver timeout.
 4. **An invited owner starts in Seller Admin.** When the automatic sign-in after creating the account is throttled, the sign-in page says that the account exists.
 5. **A free period needs three console people.** `billing.manage` is given with four eyes, and the two starting holders cannot give it to each other, so a third person receives it.
 
+Changes or refines: [ADR-0013](adr/ADR-0013-seller-owned-shipping-and-payment-accounts.md) (noted there on 2026-12-31).
+
 ## D-86 — Input errors are Indonesian, and a voucher percent is typed as a percent (2026-12-23, T-46)
 
 1. The seller types `10` or `2,5`. The stored value stays in basis points, so no saved voucher changes.
@@ -1560,6 +1570,8 @@ Ceiling: a database that hangs still waits for the driver timeout.
 5. **JT and SiCepat pause after an unknown outcome**, because they number waybills per account.
 6. **The courier's label is fetched on request and stored nowhere.** Its address goes to the seller who asked.
 7. Every write in a check runs against the local fake, whose answers come from the reference. Nothing was created, paid or cancelled on production (D-80, item 3).
+
+Changes or refines: [ADR-0013](adr/ADR-0013-seller-owned-shipping-and-payment-accounts.md) (noted there on 2026-12-31).
 
 ## D-88 — The consoles use one white surface, and work happens in the list (2026-12-23, owner; replaces the framed cards of D-76 and D-77; its item 1 is replaced by D-92)
 
@@ -1583,6 +1595,8 @@ The owner asked for the checkout of Tokophi, a product of the same owner, instea
 5. From the fourth courier on, the chosen and the cheapest one lead and the rest open on demand.
 
 ## D-90 — Two storefront themes, and a Plugin page without plugins (2026-12-23, owner)
+
+Superseded in part (2026-12-29): the two themes are replaced by the three of D-116; the Plugin page stands.
 
 The owner asked for two themes a seller can pick and a Plugin page marked as coming soon, in the manner of Tokophi.
 
@@ -1705,6 +1719,8 @@ Offers first, true numbers only and a composed desktop of D-93 stay. Changed aft
 5. Starter pages hold questions, never answers. A page that still contains `[ISI: …]` cannot be published.
 6. An affiliate's ledger is its own page with a cursor. The recruiting link and the verification mail lead only to a programme that is open at that moment.
 
+Changes or refines: [ADR-0004](adr/ADR-0004-operator-auth-better-auth.md) (noted there on 2026-12-31).
+
 ## D-101 — Cancelling a booking, chat orders and exports (2026-12-23, T-182)
 
 1. A cancel request blocks the shipment before anything is sent. Only the courier account's own answer or a later tracking read ends that; until then no new
@@ -1769,6 +1785,8 @@ The owner chose the direction from mockups: the way of an order plus the goods o
 4. A route opened without anybody using a right (the badge counts, an unknown address) is `passive`: it leaves no last use for the access review.
 5. Withdrawing a permission writes its own audit row with the reason; one reason may cover several permissions of one person.
 6. The form token is bound to the session and to the chosen store. A form opened for one store cannot save into another after switching.
+
+Changes or refines: [ADR-0011](adr/ADR-0011-owner-console-scope-and-account-governance.md) (noted there on 2026-12-31).
 
 ## D-106 — Mail goes through Cloudflare Email Sending (2026-12-24, owner; replaces D-78 item 1, T-185)
 
@@ -1890,6 +1908,8 @@ The owner asked for a "Tema" menu with exactly three themes and settings inside 
 4. The home part "Ulasan pembeli" shows the newest reviews whatever their rating (D-93).
 5. The public shop reads the saved theme only. A draft shows in the seller's preview and nowhere else (D-56).
 
+Changes or refines: [ADR-0003](adr/ADR-0003-curated-store-builder-boundary.md) (noted there on 2026-12-31).
+
 ## D-117 — Changing an open order replaces it (2026-12-30, T-222; confirmed by the owner)
 
 "Ubah pesanan" lets a store member change the area, courier, quantity, items or payment of an order nobody has confirmed, paid or booked. The amounts of an existing order stay frozen; the change ends that order and places a new one in one transaction, and the new one names the old one (`order.replaces_order_id`, migration `0070`).
@@ -1910,6 +1930,8 @@ A replacement parcel after delivery (FEAT-8) is not built; it waits for the retu
 2. The printed invoice shows the newest company name and registered address, read at that moment, so a reprint of an old invoice shows them too. It never shows the NPWP. Where nothing is filled in, the fixed text of the site stands.
 3. The seller's invoice CSV carries the amounts of the invoice page under the column names of the faktur CSV. Its headers are now Indonesian.
 
+Changes or refines: [ADR-0012](adr/ADR-0012-platform-tax-workflows.md) (noted there on 2026-12-31).
+
 ## D-119 — The Bukalaris logo: the name, with one awning scallop, and BL as its icon (owner, 2026-12-31, T-223)
 
 1. The logo stays the word "Bukalaris" (D-57 §3), now drawn from the outlined letters of Geist Bold, so it looks the same without the font. The dot of the "i" is one scallop of the shop awning. One colour at a time: blue, white or ink.
@@ -1929,6 +1951,8 @@ Revisit when: the owner commissions another logo, or the name is registered as a
 
 Revisit when: a store orders a design, or more than two different designs are in use at once.
 
+Changes or refines: [ADR-0003](adr/ADR-0003-curated-store-builder-boundary.md) (noted there on 2026-12-31).
+
 ## D-121 — The store's addresses are Indonesian (owner, 2026-12-31, T-227)
 
 1. A store page is `/produk/<slug>`, `/kategori/<slug>`, `/cari` or `/keranjang`; pages stand at the root (D-122). `/promo`, `/checkout`, `/lp/<slug>`, `/o/<token>` and `/r/<token>` stay: the first two are the words buyers use, the others are short links in ads, mails and chats. Consoles, feeds and the Storefront API keep their paths.
@@ -1938,6 +1962,8 @@ Revisit when: a store orders a design, or more than two different designs are in
 
 Ceiling: a renamed product reached through an old English address takes two redirects.
 
+Changes or refines: [ADR-0008](adr/ADR-0008-platform-architecture-and-routing.md), [ADR-0014](adr/ADR-0014-two-registrable-domains-and-custom-domain-target.md) (noted there on 2026-12-31).
+
 ## D-122 — Pages at the root of the store, and a blog (owner, 2026-12-31, T-228)
 
 1. A page of a store is `/<slug>`, without a word before it. `/pages/<slug>` answers one 308 to it. A page may not take the first word of another address (`RESERVED_PAGE_SLUGS` in `packages/db/src/platform/host.ts`: the reserved roots, `produk`, `kategori`, `cari`, `keranjang`, `promo`, `blog`, `logo`). A new word at the root of a store has to be checked against the pages that exist before it is added.
@@ -1946,6 +1972,8 @@ Ceiling: a renamed product reached through an old English address takes two redi
 4. The blog appears in the automatic footer and in the sitemap once an article is live. An empty blog is a 404. Articles carry `BlogPosting` data with the store as author; there is no author field, because naming a person is the seller's choice and nothing asks for it yet.
 
 Ceiling: no comments, no feed, no scheduled publishing, no product block inside an article.
+
+Changes or refines: [ADR-0008](adr/ADR-0008-platform-architecture-and-routing.md), [ADR-0014](adr/ADR-0014-two-registrable-domains-and-custom-domain-target.md) (noted there on 2026-12-31).
 
 ## D-123 — How the mails look and speak (owner, 2026-12-31, T-229)
 

@@ -3499,6 +3499,7 @@ the one failure was the sign-in limit above. Screens were read at 320 px and des
 - T-227 (D-121): Indonesian addresses with one 308 from the English ones; a product address made from its name; breadcrumb data and `id_ID`.
 - T-228 (D-122): a page of a store stands at its root; a blog with one category for each article and a cover. Migration `0073` adds `kind`, `cover_media_id`, `category` and `first_published_at` to `page`; on a copy of the local staging data (six stores, 12 live pages) it filled the first day of every page and left all checks valid.
 - T-230: the home page of bukalaris.com is a thing to play with, built by AGY in two rounds after a study of geraiexpress.com. The first round was sent back: the shop was a table, one photo stood for three products, and a "Gratis ongkir" promo stood beside a paid shipping line. In review the arrow on phones, the first price column and stiff sentences were corrected.
+- #100 merged as `81154b38` with all eight CI checks green (315 + 2 tests of the 320 px project ran locally as well). Installed on `stag-on.bukalaris.com` with fresh demo data; all eight demo logins and the new addresses answer behind the gate. Production is unchanged.
 - Easy logins for staging (`packages/db/src/demo/demo-login.ts`, docs/DEMO.md), made at once on the server's staging and the local one.
 - U6 (buyer pages, sign-in, Affiliate Portal) by AGY, reviewed.
 - U5 (Owner console) by AGY, reviewed; a note that promised regular backup checks was taken out, because nothing proves them.

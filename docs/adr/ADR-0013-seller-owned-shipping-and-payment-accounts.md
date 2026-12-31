@@ -1,6 +1,6 @@
 ## ADR-0013: Seller-owned Mengantar and AutoLaris accounts — the seller's money never passes through Bukalaris
 
-- **Status:** Accepted (owner, 2026-11-14, DECISIONS D-27; accepted as a decision, not implementation evidence). Implemented locally on `main` (T-102..T-117) on fake adapters; nothing deployed.
+- **Status:** Accepted (owner, 2026-11-14, DECISIONS D-27; accepted as a decision, not implementation evidence). Implemented (T-102..T-117) and live in production since 2026-12-31, tested on fake adapters only. AutoLaris parts paused by [ADR-0017](ADR-0017-payment-gateway-slot.md) (D-79).
 - **Date:** 2026-11-14
 - **Author:** Architecture + finance planning
 - **Deciders:** Paduka Ongki (product + finance owner)
@@ -207,3 +207,4 @@ Decided, not implemented.
 - 2026-11-15: owner accepted the clarification table (D-32) and chose proof upload for bank transfer: the buyer uploads a proof of transfer, stored privately; the seller still confirms by hand (section 10).
 - 2026-11-15: owner stated that AutoLaris needs no IP allow-list and accepted the recommendations for proof retention (90 days), the privacy working position and the starting rate limits (D-33).
 - 2026-12-15: engineering decision D-49 (T-50 BILL-7): removing a bank account (decision 36) or the Mengantar Webhook Secret (decision 6) uses the owner-only `integrations.revoke`, still with a fresh step-up and audited, so it works while billing is read-only; entering or replacing a key, the secret or an account, and removing a provider key, stay on `integrations.manage`.
+- 2026-12-31 (checked against the code, T-86): Live in production since 2026-12-31, with no store yet. Changed since: the gateway parts are on hold (D-79, [ADR-0017](ADR-0017-payment-gateway-slot.md)); a store can open on COD alone (D-85); an unpaid order expires only on proof (D-84); shipping and its writes follow D-80 and D-87; public pages for sellers may name Mengantar (D-109); D-70 and D-71 refine decisions 30 and 42. No booking was made on a real Mengantar account yet (T-6).

@@ -1,6 +1,6 @@
 ## ADR-0017: One payment gateway slot — none at launch, the next one not chosen
 
-- **Status:** Accepted (owner, 2026-12-23, DECISIONS D-79). The switch is implemented locally; no new gateway is.
+- **Status:** Accepted (owner, 2026-12-23, DECISIONS D-79). The switch is implemented and live in production since 2026-12-31; no new gateway is chosen.
 - **Date:** 2026-12-23
 - **Deciders:** Paduka Ongki (product owner)
 - **Supersedes:** None. Pauses the AutoLaris parts of [ADR-0013](ADR-0013-seller-owned-shipping-and-payment-accounts.md) (sections 3 to 6); its account, money and evidence rules stay.
@@ -51,3 +51,7 @@ Two mistakes are easy here: leaving screens that ask a seller for a gateway nobo
 - **Delete AutoLaris now.** It loses tested code for attempts, evidence and late payments that any gateway needs.
 - **A generic provider framework with a stub for the next one.** A stub with invented fields looks finished and is wrong; one more abstraction has no second user yet.
 - **Hide the buttons only.** The jobs, the callback and the required secrets would stay and could still fail or be attacked.
+
+## Change history
+
+- 2026-12-31 (checked against the code, T-86): Live in production since 2026-12-31 with no gateway. "Subscriptions are granted by an operator" changed with T-195: a bank transfer recorded by one person and approved by a second extends the period (note in [ADR-0011](ADR-0011-owner-console-scope-and-account-governance.md)). This record pauses parts of [ADR-0013](ADR-0013-seller-owned-shipping-and-payment-accounts.md) and limits digital sales in [ADR-0016](ADR-0016-digital-products.md).
