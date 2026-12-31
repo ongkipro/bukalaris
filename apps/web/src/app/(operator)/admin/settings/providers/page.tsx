@@ -16,6 +16,7 @@ import { NativeSelect } from "@/components/ui/native-select";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { CsrfField } from "@/lib/auth-csrf-form";
 import { consoleGate } from "@/lib/console-gate";
+import { capabilityLabel } from "@/lib/console-labels";
 import { rupiah, tanggal } from "@/lib/format";
 import { consoleLiveGates, gatewayEnabled, paymentPlatformSettings } from "@bukalaris/db";
 import { LockOpenIcon } from "lucide-react";
@@ -174,7 +175,7 @@ export default async function ProvidersPage({ searchParams }: PageProps<"/admin/
               </div>
             ) : (
               <p className="text-xs text-muted-foreground" data-testid="providers-readonly-note">
-                Hanya baca. Untuk mengubah, perlu izin <span className="font-mono">providers.manage</span>.
+                Hanya baca. Untuk mengubah, perlu izin {capabilityLabel("providers.manage")}.
               </p>
             )}
           </ConsoleSection>

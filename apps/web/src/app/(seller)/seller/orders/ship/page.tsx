@@ -74,7 +74,7 @@ export default async function ShipQueuePage({ searchParams }: PageProps<"/seller
   // Read with the rest, not after it: a part that arrives late holds up the whole page's first response to a tap.
   const [chats, balance] = await Promise.all([buyerChats(scope, rows.map((r) => r.orderId)), rows.length > 0 ? CourierBalance({ scope }) : null]);
   const picks = rows.filter((r) => r.selectable);
-  const leadId = rows.find((r) => r.queueState === "problem" || r.queueState === "returning" || r.queueState === "stuck" || (r.queueState === "needs_booking" && r.selectable))?.orderId;
+  const leadId = rows.find((r) => r.queueState === "problem" || r.queueState === "returning" || r.queueState === "stuck" || (r.queueState === "needs_booking" && r.selectable) || (r.queueState === "awaiting_pickup" && jobsOf(r.orderStatus, r).includes("labels")))?.orderId;
   const handOverCouriers = [...new Set(picks.flatMap((r) => r.handOverCourier ?? []))];
   const hasQueue = counts.all > 0 || couriers.length > 0 || !!courier || !!q;
   const narrowed = !!(state || courier || q || page > 1);
@@ -125,24 +125,36 @@ export default async function ShipQueuePage({ searchParams }: PageProps<"/seller
 
       {rows.length === 0 ? (
         narrowed ? (
-          <EmptyState
-            filtered
-            title={
-              q ? `Tidak ada paket yang cocok dengan “${q}”`
-                : state
-                ? `Tidak ada paket di tab “${SHIP_QUEUE_STATE_LABEL[state]}”`
-                : courier
-                  ? `Tidak ada paket dengan kurir ${COURIER_LABELS[courier] ?? courier}`
-                  : "Halaman antrean ini kosong"
-            }
-            action={
-              <Link href="/seller/orders/ship?state=all" className={buttonVariants({ variant: "outline" })}>
-                Lihat semua antrean
-              </Link>
-            }
-          >
-            {q ? "Coba nomor pesanan, nama, nomor HP, atau nama produk." : "Coba tab lain atau hapus filter kurir."}
-          </EmptyState>
+          !q && !courier && page === 1 && state && counts.all > 0 ? (
+            <EmptyState
+              kind="done"
+              title={`Tidak ada paket di tab “${SHIP_QUEUE_STATE_LABEL[state]}”`}
+              action={
+                <Link href="/seller/orders/ship?state=all" className={buttonVariants({ variant: "outline", size: "sm", className: "max-sm:h-11" })}>
+                  Lihat semua antrean
+                </Link>
+              }
+            />
+          ) : (
+            <EmptyState
+              filtered
+              title={
+                q ? `Tidak ada paket yang cocok dengan “${q}”`
+                  : state
+                  ? `Tidak ada paket di tab “${SHIP_QUEUE_STATE_LABEL[state]}”`
+                  : courier
+                    ? `Tidak ada paket dengan kurir ${COURIER_LABELS[courier] ?? courier}`
+                    : "Halaman antrean ini kosong"
+              }
+              action={
+                <Link href="/seller/orders/ship?state=all" className={buttonVariants({ variant: "outline" })}>
+                  Lihat semua antrean
+                </Link>
+              }
+            >
+              {q ? "Coba nomor pesanan, nama, nomor HP, atau nama produk." : courier ? "Coba tab lain atau hapus filter kurir." : "Coba buka halaman sebelumnya atau lihat semua antrean."}
+            </EmptyState>
+          )
         ) : (
           <EmptyState pose="packing"
             title="Tidak ada paket yang menunggu dikirim"
@@ -193,8 +205,8 @@ function ShipRow({ row: r, now, here, chat, hasPicks, isLead }: { row: ShipQueue
   const since = r.queueState === "returning" || r.queueState === "stuck" ? (r.lastUpdateAt ?? r.bookedAt) : null;
   const jobs = jobsOf(r.orderStatus, r);
   const quiet = "block text-xs text-muted-foreground";
-  const step = (label: string, book?: number) => (
-    <Link href={orderHref(r.orderId, here, "shipment")} data-row-book={book} className={buttonVariants({ variant: isLead ? "default" : "outline", size: "sm", className: "max-sm:h-11" })}>
+  const step = (label: string, extra?: { book?: number; label?: number; hash?: string }) => (
+    <Link href={orderHref(r.orderId, here, extra?.hash ?? "shipment")} data-row-book={extra?.book} data-row-label={extra?.label} className={buttonVariants({ variant: isLead ? "default" : "outline", size: "sm", className: "max-sm:h-11" })}>
       {label}<span className="sr-only"> pesanan #{r.orderId}</span>
     </Link>
   );
@@ -242,7 +254,11 @@ function ShipRow({ row: r, now, here, chat, hasPicks, isLead }: { row: ShipQueue
         </span>
       </TableCell>
       <TableCell place="step" className="text-right">
-        {r.queueState === "problem" || r.queueState === "returning" || r.queueState === "stuck" ? step("Periksa") : r.queueState === "needs_booking" && r.selectable && step("Booking", jobs.includes("book") ? r.orderId : undefined)}
+        {r.queueState === "problem" || r.queueState === "returning" || r.queueState === "stuck"
+          ? step("Periksa")
+          : r.queueState === "needs_booking" && r.selectable
+            ? step("Booking", jobs.includes("book") ? { book: r.orderId } : undefined)
+            : r.queueState === "awaiting_pickup" && jobs.includes("labels") && step("Cetak label", { label: r.orderId, hash: "label" })}
       </TableCell>
       <TableCell place="menu" className="pl-0 text-right">
         <RowMenu

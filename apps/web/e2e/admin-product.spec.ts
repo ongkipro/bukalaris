@@ -27,7 +27,7 @@ test("seller creates a product with a variant and it appears on the storefront",
   const editor = page.url();
   await evidence(page, info, "03-seller-product-detail");
 
-  await page.goto(`/s/toko-a/products/${id}`);
+  await page.goto(`/s/toko-a/produk/${id}`);
   await expect(page.getByRole("heading", { name: title })).toBeVisible();
   await expect(page.getByText("Rp 175.000").first()).toBeVisible();
 

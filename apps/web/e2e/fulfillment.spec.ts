@@ -14,7 +14,7 @@ test.afterAll(() => sql.end());
 const OWNER = "owner-a@bukalaris.local";
 
 async function buy(page: Page, payment: "cod" | "manual_transfer", email?: string) {
-  await page.goto("/s/toko-a/products/kaos-katun-basic");
+  await page.goto("/s/toko-a/produk/kaos-katun-basic");
   await page.getByRole("spinbutton", { name: "Jumlah" }).fill("1");
   await page.getByRole("button", { name: "Tambah ke keranjang" }).click();
   await page.getByRole("link", { name: "Checkout" }).click();

@@ -325,7 +325,7 @@ test("a payout in processing is rejected only with a second person's approval of
 
 /** A prepaid order bought through the real checkout, its payment VERIFIED by the (fake) provider inquiry. */
 async function paidOrder(page: Page): Promise<{ orderId: number; storeId: number }> {
-  await page.goto("/s/toko-a/products/kaos-katun-basic");
+  await page.goto("/s/toko-a/produk/kaos-katun-basic");
   await page.getByRole("spinbutton", { name: "Jumlah" }).fill("1");
   await page.getByRole("button", { name: "Tambah ke keranjang" }).click();
   await page.getByRole("link", { name: "Checkout" }).click();
@@ -409,7 +409,7 @@ test("COD reconciliation: a break blocks the batch, the preparer cannot approve,
   seedStaff(reqr, ["payouts.reconcile"]);
   seedStaff(appr, ["payouts.reconcile"]);
   const buyCod = async () => {
-    await page.goto("/s/toko-a/products/kaos-katun-basic");
+    await page.goto("/s/toko-a/produk/kaos-katun-basic");
     await page.getByRole("spinbutton", { name: "Jumlah" }).fill("1");
     await page.getByRole("button", { name: "Tambah ke keranjang" }).click();
     await page.getByRole("link", { name: "Checkout" }).click();

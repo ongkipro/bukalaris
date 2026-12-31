@@ -1,7 +1,7 @@
 import { Pager } from "@/components/pager";
 import { listPages } from "@/lib/paging";
 import { ConfirmSubmit } from "@/components/confirm-submit";
-import { ConsoleSection, Nothing } from "@/components/console-section";
+import { ConsoleSection } from "@/components/console-section";
 import { CopyButton } from "@/components/copy-button";
 import { EmptyState } from "@/components/empty-state";
 import { FilterTabs } from "@/components/filter-tabs";
@@ -119,40 +119,43 @@ export default async function AffiliateLinksPage({ searchParams }: PageProps<"/a
   const origins = new Map(await Promise.all(memberships.map(async (m) => [m.storeId, (await primaryStoreLinks(db(), m.storeSlug)).origin] as const)));
   const linkUrl = (l: (typeof links)[number]) => `${origins.get(l.storeId) ?? ""}/r/${l.token}`;
   const renaming = links.find((l) => sp.panel === `tautan-${l.id}`);
+  const canCreate = affiliate.status === "active" && activeMemberships.length > 0;
+  const showEmptyCreate = links.length === 0 && !unlinked && canCreate;
+  const createPanel = canCreate && (
+    <SidePanel name="baru" title="Buat tautan" trigger={<><PlusIcon data-icon="inline-start" aria-hidden />Buat tautan</>}>
+      <KeepForm action={createLinkAction} className={keepPanelClass} aria-label="Buat tautan" data-testid="create-link-form">
+        <PanelBody>
+          <div className="grid min-w-0 gap-2">
+            <Label htmlFor="link-target">Tujuan</Label>
+            <NativeSelect id="link-target" name="target">
+              {activeMemberships.map((m) => {
+                const options = (
+                  <>
+                    <option value={m.storeId}>Beranda toko</option>
+                    {productsByStore.get(m.storeId)!.map((p) => <option key={p.productId} value={`${m.storeId}-${p.productId}`}>{p.productTitle} ({rateLabel(p.rateBps)})</option>)}
+                  </>
+                );
+                // The store is named only where there is a choice.
+                return activeMemberships.length > 1 ? <optgroup key={m.storeId} label={m.storeName}>{options}</optgroup> : <Fragment key={m.storeId}>{options}</Fragment>;
+              })}
+            </NativeSelect>
+          </div>
+          <div className="grid min-w-0 gap-2">
+            <Label htmlFor="link-label">Nama tautan (opsional)</Label>
+            <Input id="link-label" name="label" maxLength={60} placeholder="Misal Bio Instagram" autoComplete="off" />
+          </div>
+        </PanelBody>
+        <PanelFooter><SubmitButton pendingText="Membuat…">Buat tautan</SubmitButton></PanelFooter>
+      </KeepForm>
+    </SidePanel>
+  );
 
   return (
     <section className="grid max-w-5xl gap-6">
       <PageHeader
         title="Tautan"
         description={affiliate.status !== "active" && "Akun sedang tidak aktif. Tautan baru belum bisa dibuat."}
-        action={affiliate.status === "active" && activeMemberships.length > 0 && (
-          <SidePanel name="baru" title="Buat tautan" trigger={<><PlusIcon data-icon="inline-start" aria-hidden />Buat tautan</>}>
-            <KeepForm action={createLinkAction} className={keepPanelClass} aria-label="Buat tautan" data-testid="create-link-form">
-              <PanelBody>
-                <div className="grid min-w-0 gap-2">
-                  <Label htmlFor="link-target">Tujuan</Label>
-                  <NativeSelect id="link-target" name="target">
-                    {activeMemberships.map((m) => {
-                      const options = (
-                        <>
-                          <option value={m.storeId}>Beranda toko</option>
-                          {productsByStore.get(m.storeId)!.map((p) => <option key={p.productId} value={`${m.storeId}-${p.productId}`}>{p.productTitle} ({rateLabel(p.rateBps)})</option>)}
-                        </>
-                      );
-                      // The store is named only where there is a choice.
-                      return activeMemberships.length > 1 ? <optgroup key={m.storeId} label={m.storeName}>{options}</optgroup> : <Fragment key={m.storeId}>{options}</Fragment>;
-                    })}
-                  </NativeSelect>
-                </div>
-                <div className="grid min-w-0 gap-2">
-                  <Label htmlFor="link-label">Nama tautan (opsional)</Label>
-                  <Input id="link-label" name="label" maxLength={60} placeholder="Misal Bio Instagram" autoComplete="off" />
-                </div>
-              </PanelBody>
-              <PanelFooter><SubmitButton pendingText="Membuat…">Buat tautan</SubmitButton></PanelFooter>
-            </KeepForm>
-          </SidePanel>
-        )}
+        action={showEmptyCreate ? undefined : createPanel}
       />
       <Notice error={error} saved={savedKey} savedText={savedKey ? SAVED_LABEL[savedKey] : undefined} />
 
@@ -174,8 +177,16 @@ export default async function AffiliateLinksPage({ searchParams }: PageProps<"/a
         ) : links.length === 0 && affiliate.status === "active" && activeMemberships.length === 0 && !unlinked ? (
           <EmptyState title="Belum ada toko yang menyetujui" action={<Link href="/affiliate?panel=ajukan" className={buttonVariants({ variant: "outline" })}>Ajukan ke toko</Link>} />
         ) : links.length === 0 && !unlinked ? (
-          <Nothing>Belum ada tautan.</Nothing>
+          <EmptyState title="Belum ada tautan" action={canCreate ? createPanel : undefined}>
+            Buat tautan lalu bagikan ke bio atau WhatsApp untuk mulai mencatat klik.
+          </EmptyState>
         ) : (
+          <>
+          {links.length > 0 && !filtering && total.clicks === 0 && total.orders === 0 && (
+            <p className="rounded-lg bg-muted/60 px-3.5 py-2.5 text-sm text-muted-foreground">
+              Belum ada klik. Salin atau bagikan tautan di bawah ke bio atau WhatsApp.
+            </p>
+          )}
           <Table cards aria-label="Tautan dan hasilnya">
             <TableHeader>
               <TableRow>
@@ -238,6 +249,7 @@ export default async function AffiliateLinksPage({ searchParams }: PageProps<"/a
               </TableRow>
             </TableFooter>
           </Table>
+          </>
         )}
         <Pager page={linkPage.page} pages={linkPage.pages} total={linkPage.total} noun="tautan" href={linkPage.href} />
       </ConsoleSection>

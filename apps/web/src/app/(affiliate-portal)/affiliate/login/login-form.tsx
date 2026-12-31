@@ -77,13 +77,13 @@ export function AffiliateLoginForm({ next }: { next: string }) {
             <Label htmlFor="aff-password">Kata sandi</Label>
             <PasswordInput id="aff-password" name="password" autoComplete="current-password" required aria-invalid={wrong} aria-describedby={error ? "aff-login-error" : undefined} />
           </div>
-          <Button type="submit" className="h-11 w-full" disabled={pending}>{pending ? "Memproses…" : "Masuk"}</Button>
-          <Link href="/affiliate/recovery" className="inline-flex min-h-6 w-fit items-center text-sm font-medium underline underline-offset-4">
+          <Button type="submit" className="h-11 w-full font-semibold" disabled={pending}>{pending ? "Memproses…" : "Masuk"}</Button>
+          <Link href="/affiliate/recovery" className="inline-flex min-h-11 w-fit items-center rounded-sm text-sm text-primary underline underline-offset-4 outline-none hover:decoration-2 focus-visible:ring-3 focus-visible:ring-ring/50 sm:min-h-6">
             Lupa kata sandi?
           </Link>
           <p className="text-sm text-muted-foreground">
             Belum punya akun afiliasi?{" "}
-            <Link href={withNext("/affiliate/apply", next)} className="inline-flex min-h-6 items-center font-medium text-foreground underline underline-offset-4">
+            <Link href={withNext("/affiliate/apply", next)} className="inline-flex min-h-11 items-center rounded-sm font-medium text-primary underline underline-offset-4 outline-none hover:decoration-2 focus-visible:ring-3 focus-visible:ring-ring/50 sm:min-h-6">
               Daftar sekali di sini
             </Link>
           </p>
@@ -110,10 +110,10 @@ export function AffiliateLoginForm({ next }: { next: string }) {
               aria-describedby={error ? "aff-login-error" : undefined}
             />
           </div>
-          <Button type="submit" className="h-11 w-full" disabled={pending}>{pending ? "Memeriksa…" : "Verifikasi"}</Button>
+          <Button type="submit" className="h-11 w-full font-semibold" disabled={pending}>{pending ? "Memeriksa…" : "Verifikasi"}</Button>
           <button
             type="button"
-            className="inline-flex min-h-6 w-fit items-center rounded-sm py-1 text-left text-sm text-primary underline underline-offset-4 outline-none hover:decoration-2 focus-visible:ring-3 focus-visible:ring-ring/50"
+            className="inline-flex min-h-11 w-fit items-center rounded-sm py-1 text-left text-sm text-primary underline underline-offset-4 outline-none hover:decoration-2 focus-visible:ring-3 focus-visible:ring-ring/50 sm:min-h-6"
             onClick={() => {
               setError(null);
               setStep(step === "totp" ? "backup" : "totp");

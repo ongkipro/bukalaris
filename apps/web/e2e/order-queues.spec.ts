@@ -56,7 +56,7 @@ const noSideScroll = async (page: Page) => expect(await page.evaluate(() => docu
 async function buy(browser: Browser, page: Page, info: TestInfo, slug: string, productSlug: string, method: "cod" | "bank_transfer") {
   const ctx = await browser.newContext({ baseURL: info.project.use.baseURL!, viewport: page.viewportSize()! });
   const bp = await ctx.newPage();
-  await bp.goto(`/s/${slug}/products/${productSlug}`);
+  await bp.goto(`/s/${slug}/produk/${productSlug}`);
   await bp.getByRole("spinbutton", { name: "Jumlah" }).fill("1");
   await bp.getByRole("button", { name: "Tambah ke keranjang" }).click();
   await bp.getByRole("link", { name: "Checkout" }).click();

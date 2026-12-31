@@ -20,10 +20,10 @@ export function Heatmap({ cells, ...props }: { cells: readonly Cell[]; "data-tes
     <div className="@container min-w-0" {...props}>
       <Grid cells={cells} top={top} span={3} className="@xl:hidden" />
       <Grid cells={cells} top={top} span={1} className="hidden @xl:grid" />
-      <div className="sr-only">
-        <table>
-          <caption>Pesanan per hari dan jam (WIB)</caption>
-          <thead><tr><th scope="col">Hari</th>{Array.from({ length: 24 }, (_, h) => <th key={h} scope="col">{pad(h)}.00</th>)}</tr></thead>
+      <div className="sr-only" data-chart-table>
+        <table className="w-full text-xs tabular-nums [&_td]:px-2 [&_td]:py-1.5 [&_td]:text-right [&_th]:px-2 [&_th]:py-1.5 [&_th]:font-medium [&_th]:text-left [&_th[scope=col]:not(:first-child)]:text-right [&_tr]:border-b">
+          <caption className="sr-only">Pesanan per hari dan jam (WIB)</caption>
+          <thead className="text-muted-foreground"><tr><th scope="col">Hari</th>{Array.from({ length: 24 }, (_, h) => <th key={h} scope="col">{pad(h)}.00</th>)}</tr></thead>
           <tbody>{DAYS.map((day, d) => <tr key={day}><th scope="row">{day}</th>{Array.from({ length: 24 }, (_, h) => <td key={h}>{cells.find((c) => c.weekday === d + 1 && c.hour === h)?.orders ?? 0}</td>)}</tr>)}</tbody>
         </table>
       </div>

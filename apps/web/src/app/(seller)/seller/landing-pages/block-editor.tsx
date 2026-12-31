@@ -1,5 +1,6 @@
 import { ConfirmSubmit } from "@/components/confirm-submit";
-import { PanelBody, PanelFooter, panelFormClass } from "@/components/panel-form";
+import { KeepForm } from "@/components/keep-form";
+import { keepPanelClass, PanelBody, PanelFooter } from "@/components/panel-form";
 import { SubmitButton } from "@/components/submit-button";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -50,33 +51,33 @@ function summary(b: LandingBlock, ctx: Ctx): string {
 export function BlockRow({ block: b, index, count, ctx }: { block: LandingBlock; index: number; count: number; ctx: Ctx }) {
   const text = summary(b, ctx);
   return (
-    <article id={`blok-${b.id}`} aria-labelledby={`blok-h-${b.id}`} className="flex min-w-0 scroll-mt-24 flex-wrap items-center justify-between gap-x-4 gap-y-2 py-3" data-testid={`block-${b.type}`}>
+    <article id={`blok-${b.id}`} aria-labelledby={`blok-h-${b.id}`} className="relative -mx-2 flex min-w-0 scroll-mt-24 flex-wrap items-center justify-between gap-x-4 gap-y-2 rounded-lg px-2 py-3 transition-colors hover:bg-muted/60" data-testid={`block-${b.type}`}>
       <div className="min-w-0 flex-1 basis-48">
         <h3 id={`blok-h-${b.id}`} className="text-sm font-semibold">
           <span className="text-muted-foreground tabular-nums">{index + 1}.</span>{" "}
-          <Link href={`/seller/landing-pages/${ctx.pageId}?panel=blok-${b.id}`} scroll={false} aria-label={`${ctx.write ? "Ubah" : "Buka"} blok ${index + 1}, ${blockLabel[b.type]}`} className="underline-offset-4 hover:underline">{blockLabel[b.type]}</Link>
+          <Link href={`/seller/landing-pages/${ctx.pageId}?panel=blok-${b.id}`} scroll={false} aria-label={`${ctx.write ? "Ubah" : "Buka"} blok ${index + 1}, ${blockLabel[b.type]}`} className="underline-offset-4 after:absolute after:inset-0 after:rounded-lg hover:underline">{blockLabel[b.type]}</Link>
         </h3>
         {text && <p className="truncate text-sm text-muted-foreground">{text}</p>}
       </div>
-      <div className="flex flex-wrap items-center gap-1.5">
+      <div className="relative z-10 flex flex-wrap items-center gap-1">
         {ctx.write && (
           <>
             <form action={moveBlockAction.bind(null, ctx.pageId)}>
               <CsrfField />
               <Hidden block={b} ctx={ctx} />
               <input type="hidden" name="dir" value="up" />
-              <Button type="submit" variant="ghost" size="icon-sm" disabled={index === 0} aria-label={`Naikkan blok ${index + 1}`}><ArrowUpIcon aria-hidden /></Button>
+              <Button type="submit" variant="ghost" size="icon-sm" disabled={index === 0} aria-label={`Naikkan blok ${index + 1}`} className="max-md:size-11"><ArrowUpIcon aria-hidden /></Button>
             </form>
             <form action={moveBlockAction.bind(null, ctx.pageId)}>
               <CsrfField />
               <Hidden block={b} ctx={ctx} />
               <input type="hidden" name="dir" value="down" />
-              <Button type="submit" variant="ghost" size="icon-sm" disabled={index === count - 1} aria-label={`Turunkan blok ${index + 1}`}><ArrowDownIcon aria-hidden /></Button>
+              <Button type="submit" variant="ghost" size="icon-sm" disabled={index === count - 1} aria-label={`Turunkan blok ${index + 1}`} className="max-md:size-11"><ArrowDownIcon aria-hidden /></Button>
             </form>
             <form action={removeBlockAction.bind(null, ctx.pageId)}>
               <CsrfField />
               <Hidden block={b} ctx={ctx} />
-              <ConfirmSubmit variant="ghost" size="icon-sm" message={`Hapus blok ${index + 1} (${blockLabel[b.type]})?`} aria-label={`Hapus blok ${index + 1}`}><Trash2Icon aria-hidden /></ConfirmSubmit>
+              <ConfirmSubmit variant="ghost" size="icon-sm" message={`Hapus blok ${index + 1} (${blockLabel[b.type]})?`} aria-label={`Hapus blok ${index + 1}`} className="max-md:size-11"><Trash2Icon aria-hidden /></ConfirmSubmit>
             </form>
           </>
         )}
@@ -88,8 +89,7 @@ export function BlockRow({ block: b, index, count, ctx }: { block: LandingBlock;
 /** The fields of one block, inside its side panel. */
 export function BlockForm({ block: b, index, ctx }: { block: LandingBlock; index: number; ctx: Ctx }) {
   return (
-    <form action={saveBlockAction.bind(null, ctx.pageId)} className={panelFormClass}>
-      <CsrfField />
+    <KeepForm action={saveBlockAction.bind(null, ctx.pageId)} className={keepPanelClass}>
       <Hidden block={b} ctx={ctx} />
       <PanelBody>
         <fieldset disabled={!ctx.write} className="grid min-w-0 gap-4">
@@ -101,7 +101,7 @@ export function BlockForm({ block: b, index, ctx }: { block: LandingBlock; index
           <SubmitButton>Simpan blok {index + 1}</SubmitButton>
         </PanelFooter>
       )}
-    </form>
+    </KeepForm>
   );
 }
 

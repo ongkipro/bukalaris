@@ -5,7 +5,7 @@ import { ResetForm } from "./reset/reset-form";
 
 /** The recovery pages of AU-02 and of the affiliate host (C14): the same two forms, with the paths of the surface they are on. */
 type Paths = { recoveryPath: RecoveryPath; loginPath: "/login" | "/affiliate/login" };
-const linkClass = "inline-flex min-h-6 w-fit items-center rounded-sm py-1 text-sm text-primary underline underline-offset-4 outline-none hover:decoration-2 focus-visible:ring-3 focus-visible:ring-ring/50";
+const linkClass = "inline-flex min-h-11 w-fit items-center rounded-sm py-1 text-sm text-primary underline underline-offset-4 outline-none hover:decoration-2 focus-visible:ring-3 focus-visible:ring-ring/50 sm:min-h-6";
 
 export function RecoveryView({ recoveryPath, loginPath }: Paths) {
   return (

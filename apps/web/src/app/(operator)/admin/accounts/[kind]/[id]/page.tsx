@@ -2,7 +2,7 @@ import { ApprovalStep } from "@/components/approval-step";
 import { Capped } from "@/components/pager";
 import { CaseReasonFields, CaseSelect } from "@/components/case-reason-fields";
 import { ConfirmSubmit } from "@/components/confirm-submit";
-import { Code, ConsoleSection, Panel } from "@/components/console-section";
+import { Code, ConsoleSection, Panel, SectionNav } from "@/components/console-section";
 import { Notice } from "@/components/notice";
 import { PageHeader } from "@/components/page-header";
 import { StatusBadge } from "@/components/status-badge";
@@ -83,13 +83,24 @@ export default async function AccountDetailPage({ params, searchParams }: PagePr
           </p>
         )}
       </Panel>
+      <SectionNav
+        items={[
+          ["kasus", "Kasus"],
+          ...(reset ? [["menunggu", "Reset MFA"] as const] : []),
+          ...(canSupport || canReveal || grants.length > 0 ? [["tindakan", "Tindakan"] as const] : []),
+          ["email", "Email"],
+          ["toko", "Toko"],
+          ["riwayat", "Riwayat"],
+          ...(canSuspend ? [["tangguh", d.status === "suspended" ? "Pulihkan" : "Tangguhkan"] as const] : []),
+        ]}
+      />
       <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_20rem]">
         <div className="grid min-w-0 gap-6">
           <ConsoleSection id="kasus" title="Kasus terbuka" action={canCase && <OpenCasePanel label="Buka kasus untuk akun ini" subjectKind="user" subjectId={d.id} back={here} />} empty={d.openCases.length === 0 && "Belum ada. Buka kasus dulu untuk menjalankan tindakan."}>
             <ul className="divide-y text-sm">
               {d.openCases.map((c) => (
                 <li key={c.id} className="py-2.5 [overflow-wrap:anywhere]">
-                  <Link href={`/admin/cases/${c.id}`} className="inline-flex min-h-6 items-center font-mono underline underline-offset-4">{c.caseNumber}</Link> · {c.title}
+                  <Link href={`/admin/cases/${c.id}`} className="inline-flex min-h-6 items-center font-mono underline underline-offset-4 max-sm:min-h-11">{c.caseNumber}</Link> · {c.title}
                 </li>
               ))}
             </ul>
@@ -155,30 +166,6 @@ export default async function AccountDetailPage({ params, searchParams }: PagePr
               ))}
             </ul>
           </ConsoleSection>
-
-          {canSuspend && (
-            <ConsoleSection
-              id="tangguh"
-              danger={d.status !== "suspended"}
-              title={d.status === "suspended" ? "Pulihkan akun" : "Tangguhkan akun"}
-              description={d.status === "suspended" ? "Akun bisa masuk lagi; sesi lama tidak kembali." : "Semua sesinya berakhir dan akun tidak bisa masuk."}
-              action={
-                <AccountStep
-                  name="tangguh"
-                  title={d.status === "suspended" ? "Pulihkan akun" : "Tangguhkan akun"}
-                  trigger={d.status === "suspended" ? "Pulihkan akun" : "Tangguhkan akun"}
-                  action={suspendAction.bind(null, d.id, d.status !== "suspended")}
-                  submit={d.status === "suspended" ? (
-                    <SubmitButton pendingText="Memulihkan…">Pulihkan akun</SubmitButton>
-                  ) : (
-                    <ConfirmSubmit variant="destructive" title="Tangguhkan akun ini?" message="Semua sesinya berakhir dan akun tidak bisa masuk. Keanggotaan toko tidak berubah.">Tangguhkan akun</ConfirmSubmit>
-                  )}
-                >
-                  <CaseReasonFields openCases={d.openCases} openCaseHref={canCase && "?panel=kasus"} prefix="tangguh" />
-                </AccountStep>
-              }
-            />
-          )}
         </div>
 
         <div className="grid min-w-0 gap-6">
@@ -186,7 +173,7 @@ export default async function AccountDetailPage({ params, searchParams }: PagePr
             <ul className="divide-y text-sm">
               {d.memberships.map((m) => (
                 <li key={m.storeId} className="flex flex-wrap items-center justify-between gap-2 py-3">
-                  <Link href={`/admin/stores/${m.storeId}`} className="inline-flex min-h-6 items-center font-medium [overflow-wrap:anywhere] underline underline-offset-4">{m.storeName}</Link>
+                  <Link href={`/admin/stores/${m.storeId}`} className="inline-flex min-h-6 items-center font-medium [overflow-wrap:anywhere] underline underline-offset-4 max-sm:min-h-11">{m.storeName}</Link>
                   <span className="text-muted-foreground">{m.role === "owner" ? "Pemilik" : "Staf"} · {m.storeStatus === "active" ? "aktif" : "ditangguhkan"}</span>
                 </li>
               ))}
@@ -206,6 +193,30 @@ export default async function AccountDetailPage({ params, searchParams }: PagePr
           </ConsoleSection>
         </div>
       </div>
+
+      {canSuspend && (
+        <ConsoleSection
+          id="tangguh"
+          danger={d.status !== "suspended"}
+          title={d.status === "suspended" ? "Pulihkan akun" : "Tangguhkan akun"}
+          description={d.status === "suspended" ? "Akun bisa masuk lagi; sesi lama tidak kembali." : "Semua sesinya berakhir dan akun tidak bisa masuk."}
+          action={
+            <AccountStep
+              name="tangguh"
+              title={d.status === "suspended" ? "Pulihkan akun" : "Tangguhkan akun"}
+              trigger={d.status === "suspended" ? "Pulihkan akun" : "Tangguhkan akun"}
+              action={suspendAction.bind(null, d.id, d.status !== "suspended")}
+              submit={d.status === "suspended" ? (
+                <SubmitButton pendingText="Memulihkan…">Pulihkan akun</SubmitButton>
+              ) : (
+                <ConfirmSubmit variant="destructive" title="Tangguhkan akun ini?" message="Semua sesinya berakhir dan akun tidak bisa masuk. Keanggotaan toko tidak berubah.">Tangguhkan akun</ConfirmSubmit>
+              )}
+            >
+              <CaseReasonFields openCases={d.openCases} openCaseHref={canCase && "?panel=kasus"} prefix="tangguh" />
+            </AccountStep>
+          }
+        />
+      )}
     </section>
   );
 }

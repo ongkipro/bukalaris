@@ -85,7 +85,7 @@ export default async function ProductPage({ params, searchParams }: PageProps<"/
     listProductCollections(scope, p.id),
     can(scope, "finance.read") ? variantCosts(scope, p.id) : Promise.resolve(null),
   ]);
-  const url = `${await storefrontHome(scope.storeSlug)}/products/${canonicalSlug(p)}`;
+  const url = `${await storefrontHome(scope.storeSlug)}/produk/${canonicalSlug(p)}`;
   // Shown as a path; the link and the copy button carry the absolute URL (host mode or path mode, DOM-3).
   const path = new URL(url).pathname;
   const editingVariant = write && typeof panel === "string" ? p.variants.find((v) => `varian-${v.id}` === panel) : undefined;
@@ -209,7 +209,7 @@ export default async function ProductPage({ params, searchParams }: PageProps<"/
                         </TableCell>
                         <TableCell place="amount" numeric>{write ? <CellEdit field="price" name={name} productId={p.id} variantId={v.id} value={v.price} /> : rupiah(v.price)}</TableCell>
                         {costs && <TableCell place="step" numeric><CostField key={costs.get(v.id) ?? "none"} variantId={v.id} name={name} price={v.price} cost={costs.get(v.id) ?? null} disabled={!write} /></TableCell>}
-                        <TableCell place="state" numeric className={soldOut ? "text-destructive" : undefined}>
+                        <TableCell place="state" numeric className={soldOut ? "text-destructive max-sm:text-left" : "max-sm:text-left"}>
                           <span className="text-xs text-muted-foreground sm:hidden">Stok </span>
                           <span data-testid="variant-stock">{!v.trackStock ? "Tak terbatas" : write && stockWrite ? <CellEdit field="stock" name={name} productId={p.id} variantId={v.id} value={v.stock} /> : angka(v.stock)}</span>
                           {soldOut && <StatusBadge label="Habis" tone="destructive" className="ml-1.5" />}
@@ -256,7 +256,7 @@ export default async function ProductPage({ params, searchParams }: PageProps<"/
             />
             <div className="grid gap-2">
               <Label htmlFor="slug">Alamat link</Label>
-              <Input id="slug" name="slug" placeholder={p.catalogId} defaultValue={p.slug ?? ""} disabled={!write} aria-describedby="slug-help" />
+              <Input id="slug" name="slug" placeholder="Otomatis dari nama produk" defaultValue={p.slug ?? ""} disabled={!write} aria-describedby="slug-help" />
               <div id="slug-help" className="flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground">
                 {p.status === "active" ? (
                   <a href={url} className="min-w-0 break-all underline underline-offset-4" data-testid="product-url">{path}</a>
@@ -382,8 +382,7 @@ export default async function ProductPage({ params, searchParams }: PageProps<"/
             </div>
           )}
           {write && access.items.length < ACCESS_LINKS_MAX && (
-            <form action={addAccessLinkAction.bind(null, p.id)} className="grid gap-3" aria-label="Tambah tautan akses">
-              <CsrfField />
+            <KeepForm action={addAccessLinkAction.bind(null, p.id)} className="grid gap-3" aria-label="Tambah tautan akses">
               <div className="grid gap-3 sm:grid-cols-2">
                 <div className="grid gap-1.5">
                   <Label htmlFor="access-label">Label tautan</Label>
@@ -395,7 +394,7 @@ export default async function ProductPage({ params, searchParams }: PageProps<"/
                 </div>
               </div>
               <SubmitButton variant="outline" size="sm" className="justify-self-start" pendingText="Menambahkan…">Tambah tautan</SubmitButton>
-            </form>
+            </KeepForm>
           )}
         </ConsoleSection>
       )}

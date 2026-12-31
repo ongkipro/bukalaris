@@ -92,8 +92,8 @@ export default async function CustomerDetailPage({ params, searchParams }: PageP
         <div className="grid min-w-0 gap-4 sm:gap-6 lg:col-start-2">
           <ConsoleSection id="kontak" title="Kontak" className="gap-2 text-sm" data-testid="customer-facts">
             <p className="flex flex-wrap items-center gap-x-2">
-              <a href={telHref(customer.phone)} className="inline-flex min-h-6 items-center tabular-nums underline-offset-4 hover:underline" data-testid="customer-phone-link">{customer.phone}</a>
-              <CopyButton value={customer.phone} label="nomor HP" />
+              <a href={telHref(customer.phone)} className="inline-flex min-h-6 items-center tabular-nums underline-offset-4 hover:underline max-sm:min-h-11" data-testid="customer-phone-link">{customer.phone}</a>
+              <CopyButton daily value={customer.phone} label="nomor HP" />
             </p>
             {customer.email && <p className="[overflow-wrap:anywhere]">{customer.email}</p>}
             {areas.length <= 1 && customer.area && <p className="text-muted-foreground" data-testid="customer-area">{customer.area}</p>}

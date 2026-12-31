@@ -16,6 +16,7 @@ export default function NotFound() {
         ["/seller/promotions", "daftar voucher"],
         ["/seller/landing-pages", "daftar landing page"],
         ["/seller/pages", "daftar halaman"],
+        ["/seller/blog", "daftar artikel"],
         ["/seller/finance", "keuangan"],
         ["/seller/billing", "langganan"],
         ["/seller/settings", "pengaturan"],

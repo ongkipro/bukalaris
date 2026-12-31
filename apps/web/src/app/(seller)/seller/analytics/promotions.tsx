@@ -42,7 +42,7 @@ export async function Promotions({ scope, shown, now }: PartProps) {
   );
 }
 
-const More = ({ href, children }: { href: string; children: ReactNode }) => <Link href={href} className="inline-flex min-h-6 items-center text-sm font-medium text-primary underline-offset-4 hover:underline">{children}</Link>;
+const More = ({ href, children }: { href: string; children: ReactNode }) => <Link href={href} className="inline-flex min-h-6 items-center text-sm font-medium text-primary underline-offset-4 hover:underline max-sm:min-h-11">{children}</Link>;
 
 /** A kind of promotion without a result takes one line, not a panel of its own height. */
 const Unused = ({ id, title, text, href, testId }: { id: string; title: string; text: string; href: string; testId: string }) => (

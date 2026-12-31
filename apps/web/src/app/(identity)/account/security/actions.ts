@@ -78,7 +78,7 @@ async function recordDisable(userId: string, email: string) {
     subject: "Verifikasi dua langkah Bukalaris dinonaktifkan",
     text: [
       "Verifikasi dua langkah untuk akun Bukalaris kamu baru saja dinonaktifkan.",
-      "Jika bukan kamu yang melakukannya, segera atur ulang kata sandi lewat halaman Lupa kata sandi dan aktifkan lagi verifikasi dua langkah.",
+      "Bukan kamu? Segera buat kata sandi baru lewat Lupa kata sandi, lalu nyalakan lagi verifikasi dua langkah.",
     ].join("\n"),
   });
 }

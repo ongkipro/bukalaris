@@ -18,12 +18,12 @@ export function StoreStatusStep({ store, cases }: { store: { id: number; name: s
       id="status-toko"
       danger={suspend}
       title={suspend ? "Tangguhkan toko" : "Aktifkan kembali toko"}
-      description={suspend ? "Seller Admin dan storefront tertutup sampai diaktifkan lagi." : "Toko terbuka lagi. Utang yang tercatat tidak berubah."}
+      description={suspend ? "Seller Admin dan toko online tertutup sampai diaktifkan lagi." : "Toko terbuka lagi. Utang yang tercatat tidak berubah."}
       action={
         <AccountStep
           name={suspend ? "tangguhkan" : "aktifkan"}
           title={`${label}${suspend ? "" : " toko"}?`}
-          note={suspend ? `Seller Admin dan storefront /${store.slug} tertutup sampai diaktifkan lagi. Tagihan langganan baru berhenti selama itu. Utang tidak terhapus, dan membayar tidak mencabut penangguhan.` : `Seller Admin dan storefront /${store.slug} terbuka lagi. Utang tidak berubah.`}
+          note={suspend ? `Seller Admin dan toko online /${store.slug} tertutup sampai diaktifkan lagi. Tagihan langganan baru berhenti selama itu. Utang tidak terhapus, dan membayar tidak mencabut penangguhan.` : `Seller Admin dan toko online /${store.slug} terbuka lagi. Utang tidak berubah.`}
           trigger={label}
           action={setStoreStatusDetailAction.bind(null, store.id, suspend ? "suspended" : "active")}
           submit={<SubmitButton variant={suspend ? "destructive" : "default"} pendingText={suspend ? "Menangguhkan…" : "Mengaktifkan…"}>{label}</SubmitButton>}

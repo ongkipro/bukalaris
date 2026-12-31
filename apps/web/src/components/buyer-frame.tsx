@@ -20,7 +20,7 @@ export function BuyerFrame({ storeName, home, logo, narrow = false, children }: 
         <header className="border-b bg-background">
           <div className={`${wrap} flex min-h-14 items-center py-2.5`}>
             {home ? (
-              <a href={home} className={`${name} inline-flex min-h-9 items-center rounded-sm`} data-testid="buyer-store">{identity}</a>
+              <a href={home} className={`${name} inline-flex min-h-11 items-center rounded-sm sm:min-h-9`} data-testid="buyer-store">{identity}</a>
             ) : (
               <p className={name} data-testid="buyer-store">{identity}</p>
             )}

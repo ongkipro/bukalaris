@@ -74,7 +74,7 @@ export function MarkdownField({ name, defaultValue, note }: { name: string; defa
                   onChange={(e) => setAddress(e.target.value)}
                   onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); link(); } }}
                   aria-label="Alamat tujuan"
-                  placeholder="contoh.com atau /pages/faq"
+                  placeholder="contoh.com atau /cara-pesan"
                   inputMode="url"
                   autoComplete="off"
                 />
@@ -84,7 +84,7 @@ export function MarkdownField({ name, defaultValue, note }: { name: string; defa
           </Popover>
         </div>
       </div>
-      <Textarea ref={area} id={name} name={name} rows={16} maxLength={50000} defaultValue={defaultValue} aria-describedby={`${name}-help`} className="text-sm leading-relaxed" />
+      <Textarea ref={area} id={name} name={name} rows={16} maxLength={50000} defaultValue={defaultValue} aria-describedby={`${name}-help`} className="min-h-56 text-sm leading-relaxed" />
       <p id={`${name}-help`} className="text-xs text-muted-foreground">
         <span className="hidden noscript:inline">Format: <code># Judul</code>, <code>- daftar</code>, <code>**tebal**</code>, <code>[tautan](https://…)</code> </span>
         {note && <span className="font-medium text-foreground">{note}</span>}

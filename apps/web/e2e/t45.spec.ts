@@ -30,7 +30,7 @@ const cleanup = () => execFileSync("node", ["src/cleanup.ts"], { cwd: DB_CWD, en
 const percent = (n: number, d: number) => (d === 0 ? "—" : `${(Math.round((n * 10_000) / d) / 100).toLocaleString("id-ID", { maximumFractionDigits: 1 })}%`);
 
 async function toCheckout(page: Page) {
-  await page.goto("/s/toko-a/products/kaos-katun-basic");
+  await page.goto("/s/toko-a/produk/kaos-katun-basic");
   await page.getByRole("spinbutton", { name: "Jumlah" }).fill("2");
   await page.getByRole("button", { name: "Tambah ke keranjang" }).click();
   await page.getByRole("link", { name: "Checkout" }).click();

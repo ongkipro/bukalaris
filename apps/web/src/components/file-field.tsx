@@ -27,7 +27,7 @@ export function FileField({ name, label, button = "Pilih foto", accept = "image/
   return (
     <div className="grid grid-cols-[minmax(0,1fr)] justify-items-start gap-2 text-sm">
       <span id={id} className="font-medium">{label}</span>
-      <label className={cn(buttonVariants({ variant: "outline" }), "relative max-w-full cursor-pointer has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-ring noscript:h-auto")}>
+      <label className={cn(buttonVariants({ variant: "outline" }), "relative max-w-full cursor-pointer max-sm:min-h-11 max-sm:w-full has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-ring noscript:h-auto")}>
         <input ref={input} type="file" name={name} form={form} accept={accept} multiple={multiple} required={required} aria-labelledby={`${id} ${id}button`} aria-describedby={[hint && `${id}hint`, problem && `${id}problem`].filter(Boolean).join(" ") || undefined} aria-invalid={!!problem || undefined} onChange={(e) => { const chosen = [...(e.target.files ?? [])]; e.target.setCustomValidity(refusal(chosen)); setFiles(chosen); }} className="sr-only noscript:not-sr-only noscript:min-w-0" />
         <UploadIcon data-icon="inline-start" aria-hidden className="noscript:hidden" />
         <span id={`${id}button`} className="noscript:hidden">{files.length ? "Ganti pilihan" : button}</span>
@@ -37,7 +37,7 @@ export function FileField({ name, label, button = "Pilih foto", accept = "image/
       {files.length > 0 && (
         <ul aria-label="File dipilih" className="grid w-full gap-2">
           {files.map((f, i) => (
-            <li key={`${i}${f.name}${f.lastModified}`} className="flex min-w-0 items-center gap-3">
+            <li key={`${i}${f.name}${f.lastModified}`} className="flex min-w-0 items-center gap-3 rounded-lg border border-border/70 bg-muted/30 px-3 py-2">
               <Picture file={f} />
               <span className="min-w-0 flex-1 truncate" title={f.name}>{f.name}</span>
               <span className="shrink-0 text-xs text-muted-foreground tabular-nums">{size(f.size)}</span>

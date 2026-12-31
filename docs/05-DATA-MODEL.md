@@ -127,7 +127,7 @@ a separate LP asset service or form-submission database before form scope exists
 
 Proposal: Default the product slug to its numeric ID, for example `1042`;
 allow a seller to replace it with a readable slug such as `kemeja-linen`.
-The canonical path is `/products/<slug>`; numeric and readable slugs use the
+The canonical path is `/produk/<slug>` (D-121); numeric and readable slugs use the
 same lookup, not an ambiguous ID-first fallback. Reserve numeric-only slugs
 for the owning product's generated ID. Slugs and historical aliases are unique
 within a store. Renaming creates a redirect from the old slug without changing
@@ -259,8 +259,8 @@ transitions. Order uniqueness survives token/session expiration and retries.
 |---|---|---|
 | Category | Hierarchical store classification with stable ID, name, slug, parent, status and revision | Parent belongs to same store; cycles forbidden; products may belong to several categories with at most one primary category |
 | Collection | Seller-curated merchandising group with title, slug, description, media, ordered product memberships and publication state | Membership products belong to same store; collection order does not change category taxonomy |
-| Article | Editorial/blog content with title, slug, excerpt, versioned body, cover media, author display, SEO fields and publication timestamps | Media and links remain store-owned; author display is content, not authorization identity |
-| CMS Page | Static informational content with title, slug, versioned body, SEO fields and publication state | Reserved commerce/platform routes cannot be claimed |
+| Article (built as `page.kind = 'post'` with `cover_media_id`, `category` and `first_published_at`, migration `0073`, D-122; no excerpt, author or SEO field) | Editorial/blog content with title, slug, excerpt, versioned body, cover media, author display, SEO fields and publication timestamps | Media and links remain store-owned; author display is content, not authorization identity |
+| CMS Page | Static informational content with title, slug, versioned body, SEO fields and publication state | Reserved commerce/platform routes cannot be claimed (`RESERVED_PAGE_SLUGS`); pages and articles share one set of slugs per store |
 | Menu | Ordered links to current store-owned routes or validated external URLs | Broken, foreign-store and unsafe-scheme links fail validation |
 | Media | Store ownership, safe type/size metadata, object reference, alternative text and lifecycle | MCP receives metadata/approved references, not storage credentials or arbitrary server file paths |
 | Content Revision | Object type/ID, store, revision number, schema version, draft document, actor and timestamp | Immutable revision; published pointer references a validated revision of the same object/store |

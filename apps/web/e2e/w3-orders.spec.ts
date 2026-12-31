@@ -11,7 +11,7 @@ const sql = postgres(url, { max: 1, onnotice: () => {} });
 test.afterAll(() => sql.end());
 
 async function buyCod(page: Page, buyerName: string) {
-  await page.goto("/s/toko-a/products/kaos-katun-basic");
+  await page.goto("/s/toko-a/produk/kaos-katun-basic");
   await page.getByRole("button", { name: "Tambah ke keranjang" }).click();
   await page.getByRole("link", { name: "Checkout" }).click();
   await chooseDestination(page);

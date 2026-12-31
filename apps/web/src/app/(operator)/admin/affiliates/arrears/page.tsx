@@ -89,7 +89,7 @@ export default async function AdminAffiliateArrearsPage({ searchParams }: PagePr
           {stores.length > 0 && (
             <div className="grid gap-3">
               {queue && <FilterTabs label="Status program" current={status} items={[{ value: "", label: "Semua", href: href(1, ""), count: found.length }, { value: "owed", label: "Menunggak", href: href(1, "owed"), count: tabs.owed.length }, { value: "frozen", label: "Dibekukan", href: href(1, "frozen"), count: tabs.frozen.length }]} />}
-              <ListToolbar action="/admin/affiliates/arrears" keep={{ status: status || undefined }} search={{ value: q, label: "Cari toko", placeholder: "Nama, slug, atau ID toko" }} />
+              <ListToolbar action="/admin/affiliates/arrears" keep={{ status: status || undefined }} search={{ value: q, label: "Cari toko", placeholder: "Nama, alamat link, atau ID toko" }} />
             </div>
           )}
           {list.rows.length === 0 ? (

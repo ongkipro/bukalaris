@@ -12,7 +12,7 @@ const periods = (page: Page) => page.getByRole("navigation", { name: "Periode" }
 
 /** One COD order for Toko A through the hosted checkout, as a buyer would. */
 async function placeCodOrder(page: Page) {
-  await page.goto("/s/toko-a/products/kaos-katun-basic");
+  await page.goto("/s/toko-a/produk/kaos-katun-basic");
   await page.getByRole("button", { name: "Tambah ke keranjang" }).click();
   await page.getByRole("link", { name: "Checkout" }).click();
   await chooseDestination(page);

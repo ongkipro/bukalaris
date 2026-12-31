@@ -112,6 +112,7 @@ export default async function SellerIncomePage({ searchParams }: PageProps<"/sel
   const paid = filter.basis === "paid";
   const when = periodWords(resolved);
   const basisText = paid ? `dibayar ${when}` : `dari pesanan ${when}`;
+  const basisSentence = `${basisText.charAt(0).toUpperCase()}${basisText.slice(1)}.`;
   const stateName = state && (state === "open" ? "Belum dibayar pembeli" : MONEY_STATE_LABEL[state]);
   const cursor = typeof sp.cursor === "string" ? parseId(sp.cursor) : NaN;
   const paged = Number.isSafeInteger(cursor);
@@ -192,9 +193,9 @@ export default async function SellerIncomePage({ searchParams }: PageProps<"/sel
       <KpiStrip
         label="Ringkasan penghasilan periode ini"
         items={[
-          { label: "Bersih toko", value: rupiah(totals.netIdr), note: totals.withCourierOrders > 0 ? "termasuk COD yang masih di kurir" : basisText },
+          { label: "Bersih toko", value: rupiah(totals.netIdr), note: totals.withCourierOrders > 0 ? `${basisText}, termasuk COD di kurir` : basisText },
           { label: "Sudah masuk", value: rupiah(totals.collectedIdr - totals.withCourierIdr), note: paid ? basisText : `${angka(totals.collectedOrders - totals.withCourierOrders)} dari ${angka(totals.orders)} pesanan ${when}`, testId: "income-received" },
-          totals.withCourierOrders > 0 && { label: "COD ditagih kurir", value: rupiah(totals.withCourierIdr), note: `${angka(totals.withCourierOrders)} pesanan, belum masuk ke toko`, testId: "income-with-courier", ...(!state && !stage && { href: href({ state: "cod_collected", cursor: undefined }) }) },
+          totals.withCourierOrders > 0 && { label: "COD ditagih kurir", value: rupiah(totals.withCourierIdr), note: `${angka(totals.withCourierOrders)} pesanan, ${basisText}, belum masuk ke toko`, testId: "income-with-courier", ...(!state && !stage && { href: href({ state: "cod_collected", cursor: undefined }) }) },
           !paid && { label: "Belum dibayar pembeli", value: rupiah(totals.expectedNetIdr), note: `perkiraan bersih, ${basisText}`, testId: "income-expected", ...(!state && !stage && totals.expectedNetIdr > 0 && { href: href({ state: "open", cursor: undefined }) }) },
           { label: "Refund dicatat", value: rupiah(totals.refundedIdr), note: basisText },
         ].filter((i) => !!i)}
@@ -326,6 +327,7 @@ export default async function SellerIncomePage({ searchParams }: PageProps<"/sel
             <ConsoleSection
               id="metode"
               title="Per metode bayar"
+              description={basisSentence}
               action={method && <Link href={href({ method: undefined, cursor: undefined })} scroll={false} className={buttonVariants({ variant: "ghost", size: "sm" })}>Semua metode</Link>}
             >
               <Table cards data-testid="income-methods">
@@ -357,7 +359,7 @@ export default async function SellerIncomePage({ searchParams }: PageProps<"/sel
             </ConsoleSection>
           )}
           {rows.length > 0 && (
-            <ConsoleSection id="rincian" title="Dari nilai barang ke bersih toko" data-testid="income-lines">
+            <ConsoleSection id="rincian" title="Dari nilai barang ke bersih toko" description={basisSentence} data-testid="income-lines">
               <MoneyRows
                 rows={[
                     ...incomeLines(totals).map((l) => ({ key: l.key, label: LINE_LABEL[l.key], value: signed(l.idr), testId: `income-line-${l.key}` })),

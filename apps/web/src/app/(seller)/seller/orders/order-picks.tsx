@@ -66,19 +66,21 @@ export function OrderPicks({ max, handOver, labelFormats, toBook = [], children 
     <div
       {...listProps}
       onClickCapture={(e) => {
-        const id = (e.target as Element).closest<HTMLElement>("[data-row-book]")?.dataset.rowBook;
-        if (!id || e.metaKey || e.ctrlKey || e.shiftKey) return listProps.onClickCapture(e);
+        const target = e.target as Element;
+        const bookId = target.closest<HTMLElement>("[data-row-book]")?.dataset.rowBook;
+        const labelId = target.closest<HTMLElement>("[data-row-label]")?.dataset.rowLabel;
+        if ((!bookId && !labelId) || e.metaKey || e.ctrlKey || e.shiftKey) return listProps.onClickCapture(e);
         e.preventDefault();
         e.stopPropagation(); // the link is the way without this panel
-        setPanel({ open: true, job: "book", ids: [id] });
+        setPanel(bookId ? { open: true, job: "book", ids: [bookId] } : { open: true, job: "labels", ids: [labelId!] });
       }}
-      className="[&_tr[data-href]]:scroll-mt-28 [&_tr[data-href]]:scroll-mb-24 [&_tr[data-href]]:hover:bg-accent/70 [&_tr[data-href]:has(a:focus-visible)]:bg-accent"
+      className="[&_tr[data-href]]:hover:bg-accent/70"
     >
       {toBook.length > 0 && <Button variant="outline" className="mb-3 noscript:hidden max-sm:h-11 max-sm:w-full" onClick={() => keep(toBook.slice(0, max).map(String))}><CheckIcon data-icon="inline-start" aria-hidden />Pilih semua yang perlu booking</Button>}
       {children}
       <BulkBar noun="pesanan" count={ids.length} max={max} every={every} onAll={() => setAll(true)} onClear={() => setAll(false)}>
-        {offers.map(({ job, title, icon: Icon, ids }) => (
-          <BulkAction key={job} disabled={ids.length > max} onClick={() => (job === "slips" ? router.push(`/seller/orders/print?ids=${ids.join(",")}`) : setPanel({ open: true, job, ids }))}>
+        {offers.map(({ job, title, icon: Icon, ids }, i) => (
+          <BulkAction key={job} tone={job === "reject" || job === "cancel" ? "danger" : i === 0 ? "primary" : "default"} disabled={ids.length > max} onClick={() => (job === "slips" ? router.push(`/seller/orders/print?ids=${ids.join(",")}`) : setPanel({ open: true, job, ids }))}>
             <Icon data-icon="inline-start" aria-hidden /> {title} ({ids.length})
           </BulkAction>
         ))}

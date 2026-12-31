@@ -1,6 +1,6 @@
 # Bukalaris — status
 
-Updated: 2026-12-31. `main` is at `git log -1 origin/main` and holds T-159 to T-222 (#87 to #98) and, with the pull request of `task/logo`, T-223 to T-225 and the first stage of T-226; migrations up to `0072`. Repository PUBLIC on GitHub. **Online since 2026-12-31 at https://bukalaris.com, with one operator and no store yet.**
+Updated: 2026-12-31. `main` is at `git log -1 origin/main` and holds T-159 to T-230 (#87 to #100); migrations up to `0073`. Repository PUBLIC on GitHub. **Online since 2026-12-31 at https://bukalaris.com, with one operator and no store yet.**
 
 **Merged with #95 (`223e6e83`, 2026-12-30):** T-211 to T-217: encrypted offsite backup, flash price and video on landing pages, quantity price (migration `0068`), the gaps of a page-by-page audit, and a checkout with less text and no affiliate code (D-113), and a phone view with a bottom bar and a sticky order button (D-114), and landing pages without a FAQ (D-115). Checks are in `BUILD-LOG.md` 2026-12-29. The owner confirmed D-112 (quantity price) on 2026-12-29.
 
@@ -10,19 +10,21 @@ Updated: 2026-12-31. `main` is at `git log -1 origin/main` and holds T-159 to T-
 
 **Merged with #98 (`6a43b27e`, 2026-12-31):** staging for the server, two tests that depended on the clock, and the record of the first deploy.
 
-**On `task/logo`, not deployed:** the logo and favicon (T-223, D-119), places for a custom theme of one store (T-224, D-120, migration `0072`), one set of measures for both consoles (T-225), and stage U1 of the review of every surface: the storefront (T-226, `docs/design/UX-PROGRAM.md`). Production still runs `0bd70434` without them.
+**Merged with #99 (`fdd2666f`, 2026-12-31):** the logo and favicon (T-223, D-119), places for a custom theme of one store (T-224, D-120, migration `0072`), one set of measures for both consoles (T-225), and stage U1 of the review of every surface: the storefront (T-226, `docs/design/UX-PROGRAM.md`). All eight CI checks passed. Production still runs `0bd70434` without them.
+
+**In #100 (2026-12-31):** stages U2 to U6 of T-226 (catalogue and pages, orders, money and settings of Seller Admin, Owner console, buyer pages and Affiliate Portal), six demo stores with their own theme and content, a drive through every main flow with its repairs, Indonesian store addresses (T-227, D-121), pages at the root of a store with a blog (T-228, D-122, migration `0073`), and one look with everyday words for every mail (T-229, D-123). The home page of bukalaris.com is something visitors can try: a shop with their own name, one COD order from checkout to money, and the three themes (T-230). Staging has short demo logins (`docs/DEMO.md` "Quick logins"). Not on production.
 
 **Production, prepared on 2026-12-24:** the server with Coolify, PostgreSQL 17 without a public port (five roles, 50 migrations, no data), hourly backups on the server with a proven restore, the application's settings, and the sender domain for mail (D-106). Procedure and order: `docs/DEPLOY-COOLIFY.md`.
 
 **Review of T-204 to T-209:** two independent passes on 2026-12-26; findings and what was not covered are under T-209 in `docs/TASKS.md`. The owner confirmed D-110.
 
-**Checks:** all eight CI checks passed on #97 at `3dc02aaa` before its merge (2026-12-30).
+**Checks:** all eight CI checks passed on #99 before its merge (2026-12-31).
 
 **Payment at launch:** bank transfer, confirmed by the owner on 2026-12-28; the gateway stays off (D-79).
 
 **Deploys:** the server's automatic deploy is off, so a merge to `main` does not deploy; a deploy is started by hand after the owner approves it. Production runs `0bd70434` (#97) since 2026-12-31 with all 72 migrations. A backup from just before is on the server.
 
-**Live:** proxied DNS for both zones, Origin CA certificates (to 2041-12-26), Full (strict), HTTPS only, TLS 1.2 or newer. The probe passed 30 of 30 from outside, and the server's address does not answer directly. Stores live on `<slug>.bukalaris.id`; the apex and `www` of `bukalaris.id` go to `bukalaris.com`; `cname.bukalaris.id` exists for sellers' own domains, which stay off until Cloudflare for SaaS is set up. Staging on demo data: `stag-on.bukalaris.com`, behind a password (`docs/DEPLOY-COOLIFY.md` "Staging").
+**Live:** proxied DNS for both zones, Origin CA certificates (to 2041-12-26), Full (strict), HTTPS only, TLS 1.2 or newer. The probe passed 30 of 30 from outside, and the server's address does not answer directly. Stores live on `<slug>.bukalaris.id`; the apex and `www` of `bukalaris.id` go to `bukalaris.com`; `cname.bukalaris.id` exists for sellers' own domains, which stay off until Cloudflare for SaaS is set up. Staging on demo data: `stag-on.bukalaris.com`, at `fdd2666f` (#99), behind a password (`docs/DEPLOY-COOLIFY.md` "Staging").
 1. The first operator has signed in, so mail to a real inbox is proven. Waits for the owner: the address of a third operator. The second and third are created in one run: with two holders the command refuses, and a sensitive permission takes three people (D-85).
 2. Waits for the owner: whether Workers Paid is active on the Cloudflare account of `bukalaris.com`; without it mail reaches verified addresses only.
 3. Waits for the owner: an end date for the zone token `CLOUDFLARE_BUKALARIS_API_TOKEN` (local secrets file, never in Coolify), or its removal after the DNS step; the server also asks for a restart, which stops another live service on it for a moment.

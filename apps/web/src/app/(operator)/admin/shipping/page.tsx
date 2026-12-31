@@ -315,7 +315,7 @@ async function ProviderAccess({ op }: { op: OperatorScope }) {
     <>
       <ConsoleSection id="gerbang" title="Panggilan ke penyedia" data-testid="provider-gate" action={<StatusBadge label={health.rotationRecorded ? "Terbuka" : "Terkunci"} tone={health.rotationRecorded ? "success" : "secondary"} />}>
         <p className="text-sm text-muted-foreground" data-testid="gate-state">
-          {health.rotationRecorded ? "Terbuka: penggantian Partner Secret sudah tercatat." : "Terkunci sampai penggantian Partner Secret dicatat di server (RUNBOOK)."} Hanya untuk akun Bukalaris Kirim yang lama; toko dengan akun Mengantar sendiri tidak terpengaruh.
+          {health.rotationRecorded ? "Terbuka: penggantian kunci mitra sudah tercatat." : "Terkunci sampai penggantian kunci mitra dicatat di server oleh tim teknis."} Hanya untuk akun Bukalaris Kirim yang lama; toko dengan akun Mengantar sendiri tidak terpengaruh.
         </p>
       </ConsoleSection>
       <ConsoleSection

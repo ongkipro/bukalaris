@@ -206,7 +206,7 @@ export async function PlanTab({ op, manage, tax }: { op: OperatorScope; manage: 
         </div>
       </dl>
       <details className="text-sm">
-        <summary className="min-h-6 w-fit cursor-pointer font-medium">Riwayat versi ({o.plans.length})</summary>
+        <summary className="inline-flex min-h-6 w-fit cursor-pointer items-center font-medium max-sm:min-h-11">Riwayat versi ({o.plans.length})</summary>
         <ol className="mt-2 divide-y">
           {o.plans.map((p) => (
             <li key={p.id} className="grid gap-0.5 py-2 sm:grid-cols-[3rem_1fr]">

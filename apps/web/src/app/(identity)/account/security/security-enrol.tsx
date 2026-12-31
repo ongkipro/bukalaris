@@ -17,7 +17,7 @@ type Enrolment = { totpURI: string; backupCodes: string[] };
  * backup codes → verify a code → done. The otpauth URI is shown as a QR code (T-17, `QrSvg`), with the secret as a manual
  * key and the URI itself for apps that accept pasting.
  */
-export function SecurityEnrol({ email, next }: { email: string; next: string }) {
+export function SecurityEnrol({ email, next, intro = "Aktifkan verifikasi dua langkah. Konfirmasi kata sandimu untuk mulai." }: { email: string; next: string; intro?: string }) {
   const [step, setStep] = useState<"password" | "verify" | "done">("password");
   const [enrolment, setEnrolment] = useState<Enrolment | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -66,9 +66,9 @@ export function SecurityEnrol({ email, next }: { email: string; next: string }) 
           ))}
         </ul>
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <CopyButton value={enrolment.backupCodes.join("\n")} label="semua kode cadangan" />
+          <CopyButton daily value={enrolment.backupCodes.join("\n")} label="semua kode cadangan" />
           {/* Full navigation ensures server MFA status refreshes cleanly even when `next` is the current page (e.g. /affiliate/profile). */}
-          <a href={next} className="inline-flex min-h-6 w-fit items-center rounded-sm py-1 text-sm font-medium text-primary underline underline-offset-4 outline-none hover:decoration-2 focus-visible:ring-3 focus-visible:ring-ring/50">
+          <a href={next} className="inline-flex min-h-11 w-fit items-center rounded-sm py-1 text-sm font-medium text-primary underline underline-offset-4 outline-none hover:decoration-2 focus-visible:ring-3 focus-visible:ring-ring/50 sm:min-h-6">
             Lanjut ke {next === "/admin" ? "Owner console" : next.startsWith("/affiliate") ? "Portal Afiliasi" : "Seller Admin"}
           </a>
         </div>
@@ -90,10 +90,10 @@ export function SecurityEnrol({ email, next }: { email: string; next: string }) 
           <p className="break-all font-mono text-sm" data-testid="totp-secret" aria-label="Kunci rahasia">
             {secret}
           </p>
-          <CopyButton value={secret} label="kunci rahasia" />
+          <CopyButton daily value={secret} label="kunci rahasia" />
         </div>
         <details className="text-xs text-muted-foreground">
-          <summary className="cursor-pointer py-1">Tautan pengaturan untuk aplikasi autentikator</summary>
+          <summary className="inline-flex min-h-11 cursor-pointer items-center py-1 sm:min-h-6">Tautan pengaturan untuk aplikasi autentikator</summary>
           <p className="mt-1 break-all font-mono" data-testid="totp-uri">{enrolment.totpURI}</p>
         </details>
         {error && (
@@ -109,7 +109,7 @@ export function SecurityEnrol({ email, next }: { email: string; next: string }) 
 
   return (
     <form method="post" onSubmit={start} className="grid gap-4">
-      <p className="text-sm">Aktifkan verifikasi dua langkah. Konfirmasi kata sandimu untuk mulai.</p>
+      <p className="text-sm">{intro}</p>
       {error && (
         <NoticeMessage tone="error" id="pw-error">{error}</NoticeMessage>
       )}

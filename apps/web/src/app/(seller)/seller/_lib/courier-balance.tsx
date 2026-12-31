@@ -16,7 +16,7 @@ export async function CourierBalance({ scope }: { scope: SellerScope }) {
     <p className="text-sm text-muted-foreground" data-testid="courier-balance">
       Saldo Mengantar{" "}
       {read ? <><strong className="font-semibold text-foreground tabular-nums">{rupiah(mirror.balanceIdr!)}</strong>, dibaca <time dateTime={read.toISOString()}>{tanggal(read)}</time></> : "belum dibaca"}.{" "}
-      <Link href="/seller/shipping/account#money" className={inlineLinkClass}>{read ? "Rincian" : "Periksa akun"}</Link>
+      <Link href="/seller/shipping/account#money" className={`${inlineLinkClass} max-sm:min-h-11`}>{read ? "Rincian" : "Periksa akun"}</Link>
     </p>
   );
 }

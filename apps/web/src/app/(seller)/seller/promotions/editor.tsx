@@ -1,7 +1,7 @@
 "use client";
 
 import { CsrfField } from "@/lib/auth-csrf-form";
-import { useActionState, useState, type ComponentProps, type ReactNode } from "react";
+import { useActionState, useEffect, useRef, useState, type ComponentProps, type ReactNode } from "react";
 import { Panel } from "@/components/console-section";
 import { Disclosure } from "@/components/disclosure";
 import { SaveBar } from "@/components/save-bar";
@@ -58,6 +58,22 @@ function Group({ title, children }: { title: string; children: ReactNode }) {
 
 export function PromotionEditor(p: Props) {
   const [state, action, pending] = useActionState(savePromotionAction, {} as PromotionFormState);
+  const formRef = useRef<HTMLFormElement>(null);
+  useEffect(() => {
+    if (!state.error && !Object.keys(state.errors ?? {}).length) return;
+    const form = formRef.current;
+    if (!form) return;
+    const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const behavior = reduce ? "auto" : "smooth";
+    const invalid = form.querySelector<HTMLElement>('[aria-invalid="true"]');
+    const alert = form.querySelector<HTMLElement>('[role="alert"]');
+    if (invalid) {
+      invalid.focus({ preventScroll: true });
+      invalid.scrollIntoView({ block: "center", behavior });
+    } else if (alert) {
+      alert.scrollIntoView({ block: "center", behavior });
+    }
+  }, [state]);
   const initial = { ...p.initial, ...state.values };
   const featured = state.values?.featuredCollectionIds?.split(",") ?? p.featured?.map(String);
   const [kind, setKind] = useState(p.initial.kind);
@@ -102,14 +118,14 @@ export function PromotionEditor(p: Props) {
   );
 
   return (
-    <form action={action} className={inPanel ? `group/promo ${panelFormClass}` : "flex flex-col gap-6 text-sm"} aria-label={FORM[p.type].name}>
+    <form ref={formRef} action={action} className={inPanel ? `group/promo ${panelFormClass}` : "flex flex-col gap-6 text-sm"} aria-label={FORM[p.type].name}>
       <Body className={inPanel ? undefined : "grid gap-6"}>
       <CsrfField />
       <input type="hidden" name="type" value={p.type} />
       {p.id && <input type="hidden" name="id" value={p.id} />}
       {state.error && <NoticeMessage tone="error">{state.error}</NoticeMessage>}
       {state.saved && (
-        <NoticeMessage tone="success">
+        <NoticeMessage tone="success" toast={!inPanel}>
           Promo disimpan.{state.code && <> Kode: <strong className="font-mono break-all">{state.code}</strong></>}
         </NoticeMessage>
       )}
@@ -185,7 +201,7 @@ export function PromotionEditor(p: Props) {
                   ))}
                 </div>
               ) : (
-                <Link href="/seller/collections/new" className="inline-flex min-h-6 w-fit items-center underline underline-offset-4">Buat koleksi</Link>
+                <Link href="/seller/collections/new" className="inline-flex min-h-6 w-fit items-center underline underline-offset-4 max-sm:min-h-11">Buat koleksi</Link>
               )}
             </Group>
             {p.vouchers}
@@ -210,7 +226,7 @@ export function PromotionEditor(p: Props) {
       </Body>
       {inPanel ? (
         <PanelFooter>
-          <Button type="submit" disabled={pending} aria-busy={pending || undefined}>{pending ? "Menyimpan…" : FORM[p.type].submit}</Button>
+          <Button type="submit" disabled={pending} aria-busy={pending || undefined} className="max-sm:h-11 max-sm:w-full">{pending ? "Menyimpan…" : FORM[p.type].submit}</Button>
         </PanelFooter>
       ) : <SaveBar>{FORM.hub.submit}</SaveBar>}
     </form>

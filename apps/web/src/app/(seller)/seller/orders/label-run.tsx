@@ -2,7 +2,7 @@
 
 import { NoticeMessage } from "@/components/notice-message";
 import { PanelBody, PanelFooter, panelFormClass } from "@/components/panel-form";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { NativeSelect } from "@/components/ui/native-select";
 import { CsrfField } from "@/lib/auth-csrf-form";
@@ -94,7 +94,7 @@ export function LabelRun({ ids, formats, onDone }: { ids: string[]; formats: Lab
                     <span className="flex flex-wrap items-baseline justify-between gap-x-3">
                       <Link href={`/seller/orders/${id}`} className="font-medium tabular-nums underline underline-offset-4">#{id}</Link>
                       {s?.outcome === "ready" ? (
-                        <a href={s.url} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-6 items-center font-medium underline underline-offset-4">Buka label<span className="sr-only"> #{id}</span></a>
+                        <a href={s.url} target="_blank" rel="noopener noreferrer" className={buttonVariants({ variant: "outline", size: "sm", className: "max-sm:h-11" })}>Buka label<span className="sr-only"> #{id}</span></a>
                       ) : (
                         <span className="text-muted-foreground">{s?.outcome === "failed" ? "Tidak ada label" : s?.outcome === "later" ? "Menunggu giliran" : "Disiapkan…"}</span>
                       )}
@@ -115,7 +115,7 @@ export function LabelRun({ ids, formats, onDone }: { ids: string[]; formats: Lab
         )}
       </PanelBody>
       <PanelFooter>
-        {steps ? <Button type="button" onClick={onDone}>{running ? "Tutup" : "Selesai"}</Button> : <Button type="submit">Siapkan label</Button>}
+        {steps ? <Button type="button" onClick={onDone} className="max-sm:h-11 max-sm:w-full">{running ? "Tutup" : "Selesai"}</Button> : <Button type="submit" className="max-sm:h-11 max-sm:w-full">Siapkan label</Button>}
       </PanelFooter>
     </form>
   );

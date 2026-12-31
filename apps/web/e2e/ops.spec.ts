@@ -20,7 +20,7 @@ function seedEvents(rid: string) {
       message: "Checkout gagal: pembayaran ditolak untuk 081234567890 (budi@contoh.id)",
       fields: { request_id: ${JSON.stringify(rid)}, operation: "action", route: "/checkout", code: "PAYMENT_DECLINED", store_id: 1, password: "hunter2", cookie: "session=abc" } });
     await recordLogEvent(db, { level: "warn", module: "storefront.cart", environment: "e2e",
-      message: "Stok berubah saat checkout", fields: { request_id: ${JSON.stringify(rid)}, route: "/s/[store]/cart", store_id: 1 } });
+      message: "Stok berubah saat checkout", fields: { request_id: ${JSON.stringify(rid)}, route: "/s/[store]/keranjang", store_id: 1 } });
     await recordLogEvent(db, { level: "error", module: "mystery", environment: "e2e",
       message: "Kejadian tanpa pemetaan", fields: { request_id: ${JSON.stringify(rid + "-x")} } });
     await db.$client.end();

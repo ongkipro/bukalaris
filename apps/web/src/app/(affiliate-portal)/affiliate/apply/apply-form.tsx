@@ -58,12 +58,12 @@ export function ApplyForm({ next, termsHref }: { next: string; /** On the platfo
           <span>Saya memahami bahwa komisi afiliasi dibayarkan langsung oleh penjual toko dan Bukalaris tidak memegang atau menjamin pembayaran komisi.</span>
         </label>
         {problem("agreed")}
-        <a href={termsHref} target="_blank" rel="noopener" className="inline-flex min-h-6 w-fit items-center text-sm underline underline-offset-4">Baca Syarat Afiliasi<span className="sr-only"> (tab baru)</span></a>
+        <a href={termsHref} target="_blank" rel="noopener" className="inline-flex min-h-11 w-fit items-center rounded-sm text-sm text-primary underline underline-offset-4 outline-none hover:decoration-2 focus-visible:ring-3 focus-visible:ring-ring/50 sm:min-h-6">Baca Syarat Afiliasi<span className="sr-only"> (tab baru)</span></a>
       </div>
-      <SubmitButton className="h-11 w-full" pendingText="Mendaftar…">Daftar akun afiliasi</SubmitButton>
+      <SubmitButton className="h-11 w-full font-semibold" pendingText="Mendaftar…">Daftar akun afiliasi</SubmitButton>
       <p className="text-sm text-muted-foreground">
         Sudah punya akun?{" "}
-        <Link href={withNext("/affiliate/login", next)} className="inline-flex min-h-6 items-center font-medium text-foreground underline underline-offset-4">
+        <Link href={withNext("/affiliate/login", next)} className="inline-flex min-h-11 items-center rounded-sm font-medium text-primary underline underline-offset-4 outline-none hover:decoration-2 focus-visible:ring-3 focus-visible:ring-ring/50 sm:min-h-6">
           Masuk di sini
         </Link>
       </p>

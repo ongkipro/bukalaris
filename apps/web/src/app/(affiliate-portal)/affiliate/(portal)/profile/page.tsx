@@ -97,7 +97,7 @@ export default async function AffiliateProfilePage({ searchParams }: PageProps<"
         {!affiliate.twoFactorEnabled ? (
           <div className="grid gap-4" data-testid="affiliate-mfa-section">
             <h3 id="profile-mfa-heading" className="scroll-mt-24 font-semibold">Aktifkan verifikasi dua langkah dulu</h3>
-            <SecurityEnrol email={affiliate.email} next="/affiliate/profile" />
+            <SecurityEnrol email={affiliate.email} next="/affiliate/profile" intro="Konfirmasi kata sandimu untuk mulai mengaktifkan verifikasi dua langkah." />
           </div>
         ) : bank ? (
           <div>

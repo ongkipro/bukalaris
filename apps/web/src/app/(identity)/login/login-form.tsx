@@ -72,7 +72,7 @@ export function LoginForm({ next, supported }: { next: string; supported: boolea
             <PasswordInput id="password" name="password" autoComplete="current-password" required aria-invalid={!!error} aria-describedby={error ? "login-error" : undefined} />
           </div>
           <Button type="submit" className="h-11 w-full font-semibold" disabled={pending}>{pending ? "Memproses…" : "Masuk"}</Button>
-          <Link href="/account/recovery" className="inline-flex min-h-9 w-fit items-center rounded-sm py-1.5 text-sm text-primary underline underline-offset-4 outline-none hover:decoration-2 focus-visible:ring-3 focus-visible:ring-ring/50">
+          <Link href="/account/recovery" className="inline-flex min-h-11 w-fit items-center rounded-sm py-1.5 text-sm text-primary underline underline-offset-4 outline-none hover:decoration-2 focus-visible:ring-3 focus-visible:ring-ring/50 sm:min-h-9">
             Lupa kata sandi?
           </Link>
         </>
@@ -102,7 +102,7 @@ export function LoginForm({ next, supported }: { next: string; supported: boolea
           <Button type="submit" className="h-11 w-full font-semibold" disabled={pending}>{pending ? "Memeriksa…" : "Verifikasi"}</Button>
           <button
             type="button"
-            className="inline-flex min-h-9 w-fit items-center rounded-sm py-1.5 text-left text-sm text-primary underline underline-offset-4 outline-none hover:decoration-2 focus-visible:ring-3 focus-visible:ring-ring/50"
+            className="inline-flex min-h-11 w-fit items-center rounded-sm py-1.5 text-left text-sm text-primary underline underline-offset-4 outline-none hover:decoration-2 focus-visible:ring-3 focus-visible:ring-ring/50 sm:min-h-9"
             onClick={() => {
               setError(null);
               setStep(step === "totp" ? "backup" : "totp");

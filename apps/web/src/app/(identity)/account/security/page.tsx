@@ -41,7 +41,7 @@ export default async function SecurityPage({ searchParams }: PageProps<"/account
             Setiap kali masuk, kamu diminta kode dari aplikasi autentikator. Kode cadangan yang kamu simpan dapat dipakai jika
             aplikasi tidak tersedia.
           </p>
-          <Link href={target} className="inline-flex min-h-6 w-fit items-center rounded-sm py-1 text-sm text-primary underline underline-offset-4 outline-none hover:decoration-2 focus-visible:ring-3 focus-visible:ring-ring/50">
+          <Link href={target} className="inline-flex min-h-11 w-fit items-center rounded-sm py-1 text-sm text-primary underline underline-offset-4 outline-none hover:decoration-2 focus-visible:ring-3 focus-visible:ring-ring/50 sm:min-h-6">
             Lanjut ke {target === "/admin" ? "Owner console" : "Seller Admin"}
           </Link>
           <MfaManage canDisable={!(await isStaffIdentity(user.id))} csrf={csrf} />
@@ -50,7 +50,7 @@ export default async function SecurityPage({ searchParams }: PageProps<"/account
         <>
           <Notice saved={mfa === "off" ? "1" : undefined} savedText="Verifikasi dua langkah dinonaktifkan. Pemberitahuan dikirim ke email akun." />
           {!isOperator && (
-            <Link href={target} className="inline-flex min-h-6 w-fit items-center rounded-sm py-1 text-sm text-primary underline underline-offset-4 outline-none hover:decoration-2 focus-visible:ring-3 focus-visible:ring-ring/50">
+            <Link href={target} className="inline-flex min-h-11 w-fit items-center rounded-sm py-1 text-sm text-primary underline underline-offset-4 outline-none hover:decoration-2 focus-visible:ring-3 focus-visible:ring-ring/50 sm:min-h-6">
               Kembali ke Seller Admin
             </Link>
           )}

@@ -2,6 +2,7 @@
 
 import { Switch } from "@/components/ui/switch";
 import { cn } from "cn";
+import { ChevronDownIcon } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
@@ -82,9 +83,12 @@ export type TrendMark = { key: string; label: string };
 type Common = { now?: Date | undefined; hrefFor?: string | Partial<Record<string, string>> | undefined; /** What `hrefFor` opens, when it is not that day by the hour (or that month). */ opens?: string | undefined; compare?: boolean; marks?: readonly TrendMark[] | undefined; className?: string };
 
 /** "Lihat angka" for the `action` of the section a TrendChart stands in: it shows the chart's table, by keyboard and without JavaScript (globals.css). */
-export const ShowNumbers = () => (
-  <details data-chart-numbers>
-    <summary className="flex min-h-6 cursor-pointer list-none items-center text-sm font-medium text-primary underline-offset-4 hover:underline [&::-webkit-details-marker]:hidden">Lihat angka</summary>
+export const ShowNumbers = ({ label = "Lihat angka" }: { label?: string }) => (
+  <details data-chart-numbers className="group/nums">
+    <summary className="flex min-h-6 cursor-pointer list-none items-center gap-1 text-sm font-medium text-primary underline-offset-4 hover:underline max-sm:min-h-11 [&::-webkit-details-marker]:hidden">
+      {label}
+      <ChevronDownIcon aria-hidden className="size-3.5 shrink-0 transition-transform group-open/nums:rotate-180 motion-reduce:transition-none" />
+    </summary>
   </details>
 );
 
@@ -196,7 +200,7 @@ function SeriesChart({ series: { granularity, keys: places, day: firstDay = "", 
             </span>
           ) : <span />}
           {hasBefore && (
-            <label className="flex min-h-6 cursor-pointer items-center gap-2">
+            <label className="flex min-h-6 cursor-pointer items-center gap-2 max-sm:min-h-11">
               Bandingkan
               <Switch checked={comparing} onChange={(e) => setComparing(e.target.checked)} />
             </label>

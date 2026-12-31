@@ -33,12 +33,14 @@ export function SaveBar({ children = "Simpan", pendingText, after }: { children?
   const renewHref = useRenewHref();
   if (renewHref) return <div data-testid="save-bar"><Link href={renewHref} className={buttonVariants({ variant: "outline" })}>Perpanjang untuk mengubah</Link></div>;
   return (
-    <div ref={bar} data-save-bar data-testid="save-bar" className={cn("flex items-center gap-2", after && "flex-wrap", after && unsaved && "justify-end", unsaved && "sticky bottom-[max(1rem,env(safe-area-inset-bottom))] z-20 rounded-xl bg-popover p-2 pl-4 shadow-xl ring-1 ring-foreground/10 animate-in fade-in-0 slide-in-from-bottom-2 duration-(--motion-panel) ease-(--ease-in-view)")}>
+    <div ref={bar} data-save-bar data-testid="save-bar" className={cn("flex items-center gap-2", after && "flex-wrap", after && unsaved && "justify-end", unsaved && "sticky bottom-[max(1rem,env(safe-area-inset-bottom))] z-20 flex-wrap rounded-xl border border-border bg-popover p-2 pl-4 shadow-xl ring-1 ring-foreground/10 animate-in fade-in-0 slide-in-from-bottom-2 duration-(--motion-panel) ease-(--ease-in-view)")}>
       {unsaved && (
         <>
-          {/* No width of its own: it must never make the form wider than a phone. On the narrowest ones the bar itself says it. */}
-          <span aria-live="polite" className="w-0 grow truncate text-sm font-medium max-[24rem]:sr-only">Belum disimpan</span>
-          <Button variant="ghost" className="ml-auto" onClick={() => setAsking(true)}>Batalkan</Button>
+          <span aria-live="polite" className="mr-auto flex min-w-0 items-center gap-2 text-sm font-medium">
+            <span aria-hidden className="size-2 shrink-0 rounded-full bg-warning" />
+            <span className="truncate">Belum disimpan</span>
+          </span>
+          <Button variant="ghost" className="max-sm:min-h-11" onClick={() => setAsking(true)}>Batalkan</Button>
         </>
       )}
       <SubmitButton {...(pendingText && { pendingText })}>{children}</SubmitButton>

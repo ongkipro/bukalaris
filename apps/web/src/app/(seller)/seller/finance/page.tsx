@@ -228,7 +228,7 @@ export default async function FinancePage({ searchParams }: PageProps<"/seller/f
 }
 
 const COD_STAGE_LABEL: Record<CodStage, string> = { unsent: "Belum dikirim", road: "Di jalan", trouble: "Bermasalah atau balik" };
-const inlineMore = "inline-flex min-h-6 items-center text-sm font-medium text-primary underline-offset-4 hover:underline";
+const inlineMore = "inline-flex min-h-6 items-center text-sm font-medium text-primary underline-offset-4 hover:underline max-sm:min-h-11";
 
 type Own = { last30: Collected; allTime: Collected };
 /** What came in and what is still to come (M-01). Every figure, day and row opens the orders it is the total of, on the income page. */
@@ -277,7 +277,7 @@ async function moneyIn(scope: SellerScope, own: Own, period: ResolvedReportRange
       <ConsoleSection
         id="uang-masuk"
         title="Uang masuk"
-        description={<span data-testid="finance-no-balance">Langsung ke akunmu. Tidak ada Saldo Bukalaris, dan refund kamu bayar sendiri.</span>}
+        description={<span data-testid="finance-no-balance">Dibayar {when}, langsung ke akunmu. Tidak ada Saldo Bukalaris, dan refund kamu bayar sendiri.</span>}
         action={
           <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
             {gatewayEnabled() && <Link href="/seller/payments/transactions" className={inlineMore}>Transaksi pembayaran</Link>}
@@ -315,16 +315,16 @@ async function moneyIn(scope: SellerScope, own: Own, period: ResolvedReportRange
         </div>
       </ConsoleSection>
       {cod.orders > 0 && (
-        <ConsoleSection id="posisi-cod" title="Posisi COD belum ditagih" data-testid="finance-cod-stages">
+        <ConsoleSection id="posisi-cod" title="Posisi COD belum ditagih" description={`Dari pesanan ${when}.`} data-testid="finance-cod-stages">
           <RankBars label="COD belum ditagih per posisi paket" unit="rupiah" total={cod.idr} rows={COD_STAGES.map((stage) => ({ key: stage, label: COD_STAGE_LABEL[stage], value: open.codStages[stage].amountIdr, note: `${angka(open.codStages[stage].orders)} pesanan`, ...(open.codStages[stage].orders > 0 && { href: income({ state: "cod_outstanding", stage }) }) }))} />
         </ConsoleSection>
       )}
       {total.orders > 0 && (
         <div className="grid min-w-0 gap-6 lg:grid-cols-2">
-          <ConsoleSection id="cara-bayar" title="Cara bayar pembeli" data-testid="finance-methods">
+          <ConsoleSection id="cara-bayar" title="Cara bayar pembeli" description={`Dibayar ${when}.`} data-testid="finance-methods">
             <RankBars label="Dibayar pembeli per cara bayar" unit="rupiah" total={total.amountIdr} rows={money.methods.map((m) => ({ key: m.method, label: METHOD_LABEL[m.method], value: m.amountIdr, note: `${angka(m.orders)} pesanan${m.method === "cod" && withCourier.orders > 0 ? `, ${rupiah(withCourier.amountIdr)} masih di kurir` : ""}`, href: income({ basis: "paid", method: m.method }) }))} />
           </ConsoleSection>
-          <ConsoleSection id="per-kurir" title="Kurir" data-testid="finance-couriers">
+          <ConsoleSection id="per-kurir" title="Kurir" description={`Dibayar ${when}.`} data-testid="finance-couriers">
             <RankBars label="Dibayar pembeli per kurir" unit="rupiah" total={total.amountIdr} rows={money.couriers.map((c) => ({ key: c.code ?? "none", label: c.courier ?? "Tanpa kurir", value: c.amountIdr, note: `${angka(c.orders)} pesanan`, href: income({ basis: "paid", courier: c.code ?? "none" }) }))} />
           </ConsoleSection>
         </div>

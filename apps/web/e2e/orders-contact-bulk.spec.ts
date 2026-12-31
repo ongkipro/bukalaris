@@ -21,7 +21,7 @@ test.afterAll(async () => {
 });
 
 async function buyCod(page: Page, name: string, phone = testPhone()) {
-  await page.goto("/s/toko-a/products/kaos-katun-basic");
+  await page.goto("/s/toko-a/produk/kaos-katun-basic");
   await page.getByRole("button", { name: "Tambah ke keranjang" }).click();
   await page.getByRole("link", { name: "Checkout" }).click();
   await chooseDestination(page);

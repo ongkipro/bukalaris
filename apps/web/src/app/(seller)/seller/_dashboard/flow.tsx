@@ -9,7 +9,7 @@ import { coverSrc, coverThumb } from "@/lib/media-thumb";
 import { paymentShortLabel, type Hue } from "@/lib/status";
 import { allowedActions, FLOW_STAGES, type FlowOrder, type FlowStage, type OrderStatus, type SellerWork } from "@bukalaris/db";
 import { cn } from "cn";
-import { MessageCircleIcon } from "lucide-react";
+import { CircleCheckIcon, MessageCircleIcon } from "lucide-react";
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { cityOf } from "../orders/status";
@@ -61,7 +61,7 @@ export function OrderFlow({ flow, counts, work, chats, fulfil, query }: Props) {
   }));
   const waiting = FLOW_STAGES.slice(0, 3).find((s) => count[s] > 0);
   const any = Object.values(counts).some((n) => n > 0);
-  const done = <p data-testid="work-done" className="font-medium">{any ? "Beres. Tidak ada yang menunggu." : "Pesanan pertamamu muncul di sini."}</p>;
+  const done = any ? <p data-testid="work-done" className="flex items-center gap-2 font-medium"><CircleCheckIcon aria-hidden className="size-4 shrink-0 text-success" />Beres. Tidak ada yang menunggu.</p> : <p data-testid="work-done" className="font-medium">Pesanan pertamamu muncul di sini.</p>;
   const empty: Record<FlowStage, ReactNode> = {
     confirm: waiting ? <p className="font-medium">Tidak ada yang perlu dikonfirmasi.</p> : done,
     process: <p className="font-medium">Tidak ada yang perlu diproses.</p>,

@@ -2,7 +2,7 @@ import { KeepForm } from "@/components/keep-form";
 import { Pager } from "@/components/pager";
 import { listPages } from "@/lib/paging";
 import { ApprovalStep } from "@/components/approval-step";
-import { ConsoleSection, Nothing } from "@/components/console-section";
+import { ConsoleSection, Nothing, SectionNav } from "@/components/console-section";
 import { Notice } from "@/components/notice";
 import { PageHeader } from "@/components/page-header";
 import { PanelBody, PanelFooter } from "@/components/panel-form";
@@ -84,6 +84,14 @@ export default async function CodReconciliationPage({ searchParams }: PageProps<
         )}
       />
       <Notice error={error} saved={typeof saved === "string" ? saved : undefined} savedText={typeof saved === "string" ? SAVED[saved] : undefined} />
+      {(canReconcile || canComplete) && (
+        <SectionNav
+          items={[
+            ...(canReconcile ? [["awaiting", "Belum direkonsiliasi"] as const, ["batches", "Batch"] as const, ["per-akun", "Per akun"] as const] : []),
+            ...(canComplete ? [["manual", "Klaim penjual"] as const] : []),
+          ]}
+        />
+      )}
       {!canReconcile ? (
         <AccessDenied capability="payouts.reconcile" />
       ) : (

@@ -20,11 +20,11 @@ Each lane works in its own worktree on the same snapshot. Nothing enters the mai
 | Stage | Surface | Routes | Status |
 |---|---|---|---|
 | U1 | Storefront in its three themes, promo page, landing page, checkout look | `/s/<slug>/**`, `/checkout/**` | Accepted 2026-12-31 |
-| U2 | Theme settings and the online-shop editors | `/seller/theme/**`, `/seller/settings/preview`, `/seller/pages/**`, `/seller/landing-pages/**`, `/seller/navigation`, `/seller/media` | In progress |
-| U3 | Seller Admin: daily work | `/seller`, orders, products, inventory, customers, promotions | Waiting |
-| U4 | Seller Admin: money, reports, settings | finance, analytics, payments, shipping, affiliates, marketing, members, billing, settings, help | Waiting |
-| U5 | Owner console | `/admin/**` | Waiting |
-| U6 | Buyer pages and Affiliate Portal | `/o/<token>`, sign-in and recovery pages, `/affiliate/**` | Waiting |
+| U2 | Theme settings and the online-shop editors | `/seller/theme/**`, `/seller/settings/preview`, `/seller/pages/**`, `/seller/landing-pages/**`, `/seller/navigation`, `/seller/media` | Accepted 2026-12-31 |
+| U3 | Seller Admin: daily work | `/seller`, orders, products, inventory, customers, promotions | Accepted 2026-12-31 |
+| U4 | Seller Admin: money, reports, settings | finance, analytics, payments, shipping, affiliates, marketing, members, billing, settings, help | Accepted 2026-12-31 |
+| U5 | Owner console | `/admin/**` | Accepted 2026-12-31 |
+| U6 | Buyer pages and Affiliate Portal | `/o/<token>`, sign-in and recovery pages, `/affiliate/**` | Accepted 2026-12-31 |
 
 ## What every stage delivers
 
@@ -50,3 +50,11 @@ Each lane works in its own worktree on the same snapshot. Nothing enters the mai
 |---|---|---|
 | 2026-12-31 | R | Program written. Before it: logo (T-223), custom theme slots (T-224), one set of measures for both consoles (T-225). |
 | 2026-12-31 | U, R | U1: 13 findings fixed; two parts refused (icon disc and filler sentence in the empty cart). Open for lane S: placeholder pixel ids of the demo stores hold back `window.load`. |
+| 2026-12-31 | U, R | U2: live preview while a page is typed, a width switch on the previews, the address of a landing page follows its title, larger targets on phones. Corrected in review: the photo search removed the chosen photo from the form; controlled fields could lose text typed before the script was ready. |
+| 2026-12-31 | D, R | Six demo stores with their own theme settings, texts, reviews on real orders and subscription states; four affiliates; cases and approvals for the Owner console. Ad destinations are off after the seed, so the storefronts load no ad script. |
+| 2026-12-31 | U, R | U3: rows on phones read in one line per fact, booking and label printing open in the list, a finished queue says so, two money figures open their orders, errors scroll into view. Open for the system lane: a filter for the other three money states. |
+| 2026-12-31 | S, R | Every main flow driven in a browser; six defects repaired: a cart above the stock led to checkout, refused forms lost what was typed, a double click confirmed twice. Report: `docs/reviews/2026-12-31-system-flow-review.md`. |
+| 2026-12-31 | S | Indonesian store addresses (D-121, T-227). |
+| 2026-12-31 | U, R | U4: every setting shows whether it is done, money figures name their period and date, the tick bar of COD payouts stays in sight, a courier row opens its orders. Corrected in review: the note that Bukalaris can still change a store address before the first order was gone. |
+| 2026-12-31 | U, R | U5: jump links on long pages, the step that suspends stands last, one warning box on the home page, quiet zeros, plain words for internal terms, larger targets on phones. Corrected in review: a note said the team checks the backups regularly, which nothing proves. |
+| 2026-12-31 | U, R | U6: what to pay and where stands first on an unpaid order, the cash for COD with a message to copy for whoever is at home, where the parcel is now, older courier steps folded, copying that works without the clipboard permission, a first step for a new affiliate. The return page link was adapted to the new store address. |

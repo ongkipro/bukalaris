@@ -51,7 +51,10 @@ const SECTIONS: Section[] = [
     { href: "/seller/theme", label: "Pilih tema" },
     { href: "/seller/theme/atur", label: "Atur tema" }, // T-218 (SC-53)
   ] },
-  { label: "Halaman", icon: <MotionIcon name="pages" />, block: "Toko online", rows: [{ href: "/seller/pages", label: "Halaman" }] },
+  { label: "Halaman & blog", icon: <MotionIcon name="pages" />, block: "Toko online", rows: [
+    { href: "/seller/pages", label: "Halaman" },
+    { href: "/seller/blog", label: "Blog" }, // T-228 (SC-54)
+  ] },
   { label: "Gambar", icon: <MotionIcon name="images" />, block: "Toko online", rows: [{ href: "/seller/media", label: "Gambar" }] }, // T-182
   { label: "Navigasi", icon: <MotionIcon name="navigation" />, block: "Toko online", rows: [{ href: "/seller/navigation", label: "Navigasi" }] }, // T-170
   { label: "Plugin", icon: <MotionIcon name="plugin" />, block: "Toko online", rows: [{ href: "/seller/plugins", label: "Plugin" }] }, // SC-47

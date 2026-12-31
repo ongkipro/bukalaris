@@ -3,7 +3,7 @@ import { chooseDestination, evidence, inFilters, login, test, testPhone } from "
 
 /** T-177 (D-92): the figures of the home page draw their own line, the status badge is the place to change a status, and the orders have a board. */
 async function buyKaos(page: Page) {
-  await page.goto("/s/toko-a/products/kaos-katun-basic");
+  await page.goto("/s/toko-a/produk/kaos-katun-basic");
   await page.getByRole("button", { name: "Tambah ke keranjang" }).click();
   await page.getByRole("link", { name: "Checkout" }).click();
   await chooseDestination(page);

@@ -122,15 +122,15 @@ export default async function AuditEntryPage({ params, searchParams }: PageProps
 
           <ConsoleSection id="pivots-heading" title="3 hari sebelum dan sesudahnya">
             <ul className="grid gap-1.5 text-sm">
-              <li><Link href={around(e.createdAt, { ...tab, actor: e.actorUserId })} className="inline-flex min-h-6 items-center underline underline-offset-4">Tindakan lain oleh aktor ini</Link></li>
+              <li><Link href={around(e.createdAt, { ...tab, actor: e.actorUserId })} className="inline-flex min-h-6 items-center underline underline-offset-4 max-sm:min-h-11">Tindakan lain oleh aktor ini</Link></li>
               {detail.pivots.subject && e.subjectKind && e.subjectId && (
-                <li><Link href={around(e.createdAt, { ...tab, subjectKind: e.subjectKind, subjectId: e.subjectId })} className="inline-flex min-h-6 items-center underline underline-offset-4">Tindakan lain pada target ini</Link></li>
+                <li><Link href={around(e.createdAt, { ...tab, subjectKind: e.subjectKind, subjectId: e.subjectId })} className="inline-flex min-h-6 items-center underline underline-offset-4 max-sm:min-h-11">Tindakan lain pada target ini</Link></li>
               )}
               {detail.pivots.case && e.caseId && (
-                <li><Link href={around(e.createdAt, { ...tab, caseId: e.caseId })} className="inline-flex min-h-6 items-center underline underline-offset-4">Tindakan lain dalam kasus ini</Link></li>
+                <li><Link href={around(e.createdAt, { ...tab, caseId: e.caseId })} className="inline-flex min-h-6 items-center underline underline-offset-4 max-sm:min-h-11">Tindakan lain dalam kasus ini</Link></li>
               )}
               <li className="pt-1">
-                <Link href={`/admin/audit?${new URLSearchParams({ tab: "baca", subjectKind: "audit_log", subjectId: String(e.id), from: new Date(detail.readAt.getTime() - 7 * DAY).toISOString(), to: detail.readAt.toISOString() })}`} className="inline-flex min-h-6 items-center underline underline-offset-4">
+                <Link href={`/admin/audit?${new URLSearchParams({ tab: "baca", subjectKind: "audit_log", subjectId: String(e.id), from: new Date(detail.readAt.getTime() - 7 * DAY).toISOString(), to: detail.readAt.toISOString() })}`} className="inline-flex min-h-6 items-center underline underline-offset-4 max-sm:min-h-11">
                   Siapa yang membuka entri ini (7 hari terakhir)
                 </Link>
               </li>

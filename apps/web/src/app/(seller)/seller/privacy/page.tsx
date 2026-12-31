@@ -1,3 +1,4 @@
+import { KeepForm } from "@/components/keep-form";
 import { ConfirmSubmit } from "@/components/confirm-submit";
 import { ConsoleSection } from "@/components/console-section";
 import { EmptyState } from "@/components/empty-state";
@@ -100,8 +101,7 @@ export default async function SellerPrivacyPage({ searchParams }: PageProps<"/se
           )}
 
           {found && found.orders.length > 0 && (
-            <form action={redactAction} className="grid min-w-0 gap-6" data-testid="privacy-results">
-              <CsrfField />
+            <KeepForm action={redactAction} className="grid min-w-0 gap-6" data-testid="privacy-results">
               <input type="hidden" name="q" value={keyword} />
               <ConsoleSection
                 id="hasil-pesanan"
@@ -185,7 +185,7 @@ export default async function SellerPrivacyPage({ searchParams }: PageProps<"/se
                   Hapus data terpilih
                 </ConfirmSubmit>
               </ConsoleSection>
-            </form>
+            </KeepForm>
           )}
 
           {found && found.sessions > 0 && (

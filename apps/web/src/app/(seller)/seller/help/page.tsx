@@ -1,4 +1,4 @@
-import { ConsoleSection } from "@/components/console-section";
+import { ConsoleSection, SectionNav } from "@/components/console-section";
 import { HashTarget } from "@/components/hash-target";
 import { PageHeader } from "@/components/page-header";
 import { SupportContact } from "@/components/support-contact";
@@ -12,15 +12,18 @@ export const metadata = { title: "Bantuan — Bukalaris" };
 
 export default async function HelpPage() {
   const scope = await sellerScope();
+  const topics = helpTopics(scope);
+  const hasSupport = supportLinks().length > 0;
   return (
     <section className="grid max-w-4xl gap-6">
       <PageHeader title="Bantuan" />
-      {supportLinks().length > 0 && (
+      <SectionNav items={[...(hasSupport ? [["kontak", "Hubungi Bukalaris"] as const] : []), ...topics.map((t) => [t.id, t.title] as const)]} />
+      {hasSupport && (
         <ConsoleSection id="kontak" title="Hubungi Bukalaris" split>
           <SupportContact storeName={scope.storeName} />
         </ConsoleSection>
       )}
-      {helpTopics(scope).map((t) => (
+      {topics.map((t) => (
         <ConsoleSection key={t.id} id={t.id} title={t.title} split>
           <ul className="-mt-2 divide-y">
             {t.answers.map((a) => (
@@ -32,7 +35,7 @@ export default async function HelpPage() {
                   </summary>
                   <div className="grid max-w-prose gap-2 pb-4 text-sm text-muted-foreground">
                     <p>{a.a}</p>
-                    <Link href={a.href} className="inline-flex min-h-6 items-center justify-self-start font-medium text-foreground underline underline-offset-4">{a.go}</Link>
+                    <Link href={a.href} className="inline-flex min-h-6 items-center justify-self-start font-medium text-foreground underline underline-offset-4 max-sm:min-h-11">{a.go}</Link>
                   </div>
                 </details>
               </li>

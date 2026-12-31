@@ -61,7 +61,7 @@ test("WWW canonical origins normalize explicit default HTTP and HTTPS ports", as
 test("non-WWW redirect queries retain default internal-parameter normalization", async () => {
   for (const [host, path, expected] of [
     ["app.localhost", "/o/1.2.abc?_rsc=review&campaign=keep", `http://checkout.localhost:${port}/o/1.2.abc?campaign=keep`],
-    ["toko-a.localhost", "/s/toko-a/cart?_rsc=review&campaign=keep", `http://toko-a.localhost:${port}/cart?campaign=keep`],
+    ["toko-a.localhost", "/s/toko-a/keranjang?_rsc=review&campaign=keep", `http://toko-a.localhost:${port}/keranjang?campaign=keep`],
   ] as const) {
     const context = await request.newContext({ baseURL: transport, extraHTTPHeaders: { host: `${host}:${port}` } });
     try {

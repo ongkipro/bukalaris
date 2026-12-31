@@ -46,7 +46,7 @@ test("a hidden variant leaves the shop and the open cart says so; the last one t
   const s = shop("sembunyi");
   const context = await browser.newContext({ viewport: page.viewportSize(), baseURL: info.project.use.baseURL });
   const buyer = await context.newPage();
-  await buyer.goto(`${s.home}/products/kaos-libur`);
+  await buyer.goto(`${s.home}/produk/kaos-libur`);
   await buyer.getByRole("radio", { name: /Ukuran L/ }).check();
   await buyer.getByRole("button", { name: "Tambah ke keranjang" }).click();
   await expect(buyer.getByRole("link", { name: "Checkout" })).toBeVisible();
@@ -68,7 +68,7 @@ test("a hidden variant leaves the shop and the open cart says so; the last one t
   await expect(buyer.getByText("Varian ini sedang tidak dijual. Hapus dari keranjang.")).toBeVisible();
   await expect(buyer.getByRole("link", { name: "Checkout" })).toHaveCount(0);
   await evidence(buyer, info, "t205-cart-hidden-variant");
-  for (const path of [`${s.home}/products/kaos-libur`, `${s.home}/lp/promo-libur`]) {
+  for (const path of [`${s.home}/produk/kaos-libur`, `${s.home}/lp/promo-libur`]) {
     await buyer.goto(path);
     await expect(buyer.getByText("Kaos Libur").first()).toBeVisible();
     expect(await buyer.content(), path).not.toContain("Ukuran L"); // structured data and page payload included
@@ -77,7 +77,7 @@ test("a hidden variant leaves the shop and the open cart says so; the last one t
   await menu("Ukuran L");
   await page.getByRole("menuitem", { name: "Tampilkan lagi" }).click();
   await expect(notice(page)).toContainText("Varian tampil lagi di toko.");
-  await buyer.goto(`${s.home}/products/kaos-libur`);
+  await buyer.goto(`${s.home}/produk/kaos-libur`);
   await expect(buyer.getByText("Ukuran L", { exact: true })).toBeVisible();
   await context.close();
 });
@@ -88,7 +88,7 @@ test("a store closed for a holiday stays readable, takes no order, and opens aga
   const context = await browser.newContext({ viewport: page.viewportSize(), baseURL: info.project.use.baseURL });
   const buyer = await context.newPage();
   // A checkout that was open and filled in before the store closed.
-  await buyer.goto(`${s.home}/products/kaos-libur`);
+  await buyer.goto(`${s.home}/produk/kaos-libur`);
   await buyer.getByRole("button", { name: "Tambah ke keranjang" }).click();
   await buyer.getByRole("link", { name: "Checkout" }).click();
   await expectCheckout(buyer, s.name);
@@ -120,28 +120,28 @@ test("a store closed for a holiday stays readable, takes no order, and opens aga
   await expect(buyer.getByRole("heading", { name: "Toko sedang tutup" })).toBeVisible();
   await evidence(buyer, info, "t205-checkout-closed");
 
-  for (const [step, path] of [["product", `${s.home}/products/kaos-libur`], ["landing", `${s.home}/lp/promo-libur`], ["cart", `${s.home}/cart`]] as const) {
+  for (const [step, path] of [["product", `${s.home}/produk/kaos-libur`], ["landing", `${s.home}/lp/promo-libur`], ["cart", `${s.home}/keranjang`]] as const) {
     await buyer.goto(path);
     await expect(buyer.getByTestId("store-paused")).toContainText("<b>Kami libur</b> Lebaran"); // text, never markup
     await expect(buyer.getByTestId("paused-buy")).toContainText("Belum bisa dipesan.");
     await expect(buyer.getByRole("button", { name: /keranjang$|Beli sekarang|Lanjut ke checkout/ })).toHaveCount(0);
     await expect(buyer.getByRole("link", { name: "Checkout" })).toHaveCount(0);
-    if (step === "product") expect(await buyer.locator('script[type="application/ld+json"]').textContent()).toContain("schema.org/OutOfStock"); // T-209
+    if (step === "product") expect((await buyer.locator('script[type="application/ld+json"]').allTextContents()).join()).toContain("schema.org/OutOfStock"); // T-209
     await evidence(buyer, info, `t205-closed-${step}`);
   }
 
   // The last closed day has passed: nothing ran, and the very next page load sells again.
   q(`update store set closed_until = ((now() at time zone 'Asia/Jakarta')::date - 1) where id = ${s.storeId}`);
-  await buyer.goto(`${s.home}/products/kaos-libur`);
+  await buyer.goto(`${s.home}/produk/kaos-libur`);
   await expect(buyer.getByTestId("store-paused")).toHaveCount(0);
   await expect(buyer.getByRole("button", { name: "Beli sekarang" })).toBeVisible();
-  expect(await buyer.locator('script[type="application/ld+json"]').textContent()).toContain("schema.org/InStock");
+  expect((await buyer.locator('script[type="application/ld+json"]').allTextContents()).join()).toContain("schema.org/InStock");
 
   q(`update store set closed_until = ((now() at time zone 'Asia/Jakarta')::date + 5) where id = ${s.storeId}`);
   await page.goto("/seller/settings");
   await page.getByRole("button", { name: "Buka sekarang" }).click();
   await expect(notice(page)).toContainText("Toko dibuka lagi.");
-  await buyer.goto(`${s.home}/cart`);
+  await buyer.goto(`${s.home}/keranjang`);
   await expect(buyer.getByRole("link", { name: "Checkout" })).toBeVisible();
   await context.close();
 });

@@ -12,7 +12,7 @@ export function StatusLink({ orderId, pay = false }: { orderId: number; pay?: bo
   if (state?.link)
     return (
       <p role="status" className="flex flex-wrap items-center gap-x-2">
-        <a href={state.link.chat} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-6 items-center underline underline-offset-4" data-testid="send-status-link">{pay ? "Kirim lewat WhatsApp" : "Kirim tautan status"}</a>
+        <a href={state.link.chat} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-6 items-center underline underline-offset-4 max-sm:min-h-11" data-testid="send-status-link">{pay ? "Kirim lewat WhatsApp" : "Kirim tautan status"}</a>
         <CopyButton value={state.link.url} label="tautan status" />
       </p>
     );

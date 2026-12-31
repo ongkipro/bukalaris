@@ -49,9 +49,9 @@ const SAVED: Record<string, string> = {
   corrected: "Transfer dikoreksi. Masa aktif toko kembali seperti sebelumnya.",
 };
 const SOURCE_LABEL: Record<string, string> = {
-  seller: "penjual (seller)",
-  operator: "staf konsol (operator)",
-  cron: "penjadwal otomatis (cron)",
+  seller: "penjual",
+  operator: "staf Owner console",
+  cron: "penjadwal otomatis",
 };
 
 export default async function AdminInvoicePage({ params, searchParams }: PageProps<"/admin/billing/invoices/[id]">) {

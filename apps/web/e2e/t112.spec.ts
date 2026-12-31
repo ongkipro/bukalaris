@@ -88,7 +88,7 @@ test("digital delivery end-to-end: access links, plain-text note, mixed order, s
   // 2. Storefront HTML, Storefront API, and reserved member-area paths leak NOTHING and reserved paths return 404.
   const buyerCtx = await browser.newContext({ baseURL: info.project.use.baseURL!, viewport: page.viewportSize()! });
   const bp = await buyerCtx.newPage();
-  const pdpHtml = await (await bp.request.get(`/s/${store.slug}/products/${digSlug}`)).text();
+  const pdpHtml = await (await bp.request.get(`/s/${store.slug}/produk/${digSlug}`)).text();
   expect(pdpHtml).not.toContain("t112-e2e-canary-998877");
   expect(pdpHtml).not.toContain("Bukan HTML");
   const apiText = await (await bp.request.get(`/api/storefront/v1/products/${digSlug}`, { headers: { Authorization: `Bearer ${apiToken}` } })).text();
@@ -99,9 +99,9 @@ test("digital delivery end-to-end: access links, plain-text note, mixed order, s
   }
 
   // 3. Buyer places digital-only order -> unpaid order-status page shows NO access link.
-  await bp.goto(`/s/${store.slug}/products/${digSlug}`);
+  await bp.goto(`/s/${store.slug}/produk/${digSlug}`);
   await bp.getByRole("button", { name: "Tambah ke keranjang" }).click();
-  await expect(bp).toHaveURL(/\/cart/);
+  await expect(bp).toHaveURL(/\/keranjang/);
   await bp.getByRole("link", { name: "Checkout" }).click();
   await bp.getByLabel("Nama").fill("Pembeli T112");
   await bp.getByLabel("Nomor HP").fill(testPhone());
@@ -152,12 +152,12 @@ test("digital delivery end-to-end: access links, plain-text note, mixed order, s
   await expect(bp.getByTestId("grant-inactive")).toContainText("dicabut");
 
   // 6. Mixed order purchase grants access on payment while keeping order in `placed` (awaiting shipment).
-  await bp.goto(`/s/${store.slug}/products/${digSlug}`);
+  await bp.goto(`/s/${store.slug}/produk/${digSlug}`);
   await bp.getByRole("button", { name: "Tambah ke keranjang" }).click();
-  await expect(bp).toHaveURL(/\/cart/);
-  await bp.goto(`/s/${store.slug}/products/${physSlug}`);
+  await expect(bp).toHaveURL(/\/keranjang/);
+  await bp.goto(`/s/${store.slug}/produk/${physSlug}`);
   await bp.getByRole("button", { name: "Tambah ke keranjang" }).click();
-  await expect(bp).toHaveURL(/\/cart/);
+  await expect(bp).toHaveURL(/\/keranjang/);
   await bp.getByRole("link", { name: "Checkout" }).click();
   await chooseDestination(bp);
   await bp.getByLabel("Nama").fill("Pembeli Mixed");

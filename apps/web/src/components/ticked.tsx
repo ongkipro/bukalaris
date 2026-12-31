@@ -1,7 +1,8 @@
 "use client";
 
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { angka, rupiah } from "@/lib/format";
+import { cn } from "cn";
 import { useEffect, useRef, useState, type RefObject } from "react";
 
 const boxes = (el: Element | null, name: string) => [...(el?.closest("form")?.querySelectorAll<HTMLInputElement>(`input[type=checkbox][name="${name}"]`) ?? [])];
@@ -37,14 +38,27 @@ export function TickedCount({ name }: { name: string }) {
   return <span ref={at}>{n > 0 && ` (${n})`}</span>;
 }
 
-/** "3 dipilih · Rp 540.000", from the `data-idr` of the boxes; `note` says what the amount is. */
-export function TickedSum({ name, note }: { name: string; note: string }) {
-  const at = useRef<HTMLParagraphElement>(null);
+/** "3 dipilih · Rp 540.000", from the `data-idr` of the boxes; `note` says what the amount is. With `jumpHref`, sticks above the bottom edge while rows are ticked. */
+export function TickedSum({ name, note, jumpHref, jumpLabel }: { name: string; note: string; jumpHref?: string; jumpLabel?: string }) {
+  const at = useRef<HTMLDivElement>(null);
   const { n, idr } = useTicked(at, name);
+  const content = n > 0 && <>{angka(n)} dipilih · <strong className="font-semibold tabular-nums">{rupiah(idr)}</strong> <span className="block text-xs text-muted-foreground">{note}</span></>;
+  if (jumpHref) {
+    return (
+      <div
+        ref={at}
+        data-bulk-bar={n > 0 ? "" : undefined}
+        className={cn(n === 0 ? "hidden" : "sticky bottom-[max(1rem,env(safe-area-inset-bottom))] z-20 flex flex-wrap items-center justify-between gap-x-4 gap-y-2 rounded-xl border border-border bg-popover px-4 py-2.5 shadow-xl ring-1 ring-foreground/10")}
+      >
+        <p role="status" className="min-w-0 text-sm" data-testid="ticked-sum">{content}</p>
+        <a href={jumpHref} className={buttonVariants({ size: "sm", className: "shrink-0 max-sm:min-h-11" })}>{jumpLabel ?? "Lanjut"}</a>
+      </div>
+    );
+  }
   return (
-    <p ref={at} role="status" className="text-sm empty:hidden" data-testid="ticked-sum">
-      {n > 0 && <>{angka(n)} dipilih · <strong className="font-semibold tabular-nums">{rupiah(idr)}</strong> <span className="block text-xs text-muted-foreground">{note}</span></>}
-    </p>
+    <div ref={at} className={n === 0 ? "hidden" : undefined}>
+      <p role="status" className="text-sm empty:hidden" data-testid="ticked-sum">{content}</p>
+    </div>
   );
 }
 

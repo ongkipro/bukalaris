@@ -81,7 +81,7 @@ export function PartsList({ parts, shown, filled: saved, write }: { parts: PartR
             <li key={name} data-testid="home-part" className="group flex min-h-12 items-center gap-3 py-1.5">
               {name === "produk" ? <input type="hidden" name="look-parts" value="produk" /> : <Switch id={`${uid}${name}`} name="look-parts" value={name} defaultChecked={shown.includes(name)} />}
               <div className="grid min-w-0 flex-1 text-sm">
-                {name === "produk" ? <span className="font-medium">{label} <span className="font-normal text-muted-foreground">selalu tampil</span></span> : <label htmlFor={`${uid}${name}`} className="flex min-h-6 cursor-pointer items-center font-medium">{label}</label>}
+                {name === "produk" ? <span className="font-medium">{label} <span className="font-normal text-muted-foreground">selalu tampil</span></span> : <label htmlFor={`${uid}${name}`} className="flex min-h-6 cursor-pointer items-center font-medium group-has-[input[type=checkbox]:not(:checked)]:text-muted-foreground">{label}</label>}
                 {empty && !filled.includes(name) && (
                   <span className="hidden text-xs text-muted-foreground group-has-checked:block">{empty.text} <Link href={empty.href} className="inline-flex min-h-6 items-center font-medium text-primary underline-offset-4 hover:underline">{empty.go}</Link></span>
                 )}

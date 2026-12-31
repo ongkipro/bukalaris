@@ -42,6 +42,7 @@ export function ConfirmDialog({ open, onOpenChange, title, message, cancelLabel 
             variant={danger ? "destructive" : "default"}
             className="max-sm:h-11"
             onClick={() => {
+              if (!open) return; // the second click of a double click lands while the dialog closes
               if (answer.current && !answer.current.reportValidity()) return;
               const typed = answer.current?.value.trim();
               onOpenChange(false);

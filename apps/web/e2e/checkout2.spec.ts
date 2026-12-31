@@ -29,7 +29,7 @@ async function submitExpectingError(page: Page) {
 }
 
 async function cartWithKaos(page: Page) {
-  await page.goto("/s/toko-a/products/kaos-katun-basic");
+  await page.goto("/s/toko-a/produk/kaos-katun-basic");
   await page.getByRole("button", { name: "Tambah ke keranjang" }).click();
   await page.getByRole("link", { name: "Checkout" }).click();
   await expectCheckout(page, "Toko Ayu");

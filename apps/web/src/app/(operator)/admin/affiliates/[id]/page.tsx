@@ -2,7 +2,7 @@ import { ApprovalStep } from "@/components/approval-step";
 import { Capped } from "@/components/pager";
 import { CaseReasonFields } from "@/components/case-reason-fields";
 import { ConfirmSubmit } from "@/components/confirm-submit";
-import { Code, ConsoleSection, Facts, KpiStrip, Panel } from "@/components/console-section";
+import { Code, ConsoleSection, Facts, KpiStrip, Panel, SectionNav } from "@/components/console-section";
 import { Notice } from "@/components/notice";
 import { PageHeader } from "@/components/page-header";
 import { StatusBadge } from "@/components/status-badge";
@@ -82,13 +82,24 @@ export default async function AffiliateAccountPage({ params, searchParams }: Pag
           ]}
         />
       </Panel>
+      <SectionNav
+        items={[
+          ["kasus", "Kasus"],
+          ...(reset ? [["menunggu", "Reset MFA"] as const] : []),
+          ...(canSupport ? [["tindakan", "Tindakan"] as const] : []),
+          ["toko", "Toko"],
+          ["aktivitas", "Aktivitas"],
+          ["riwayat", "Riwayat"],
+          ...(canReview ? [["tangguh", d.status === "suspended" ? "Pulihkan" : "Tangguhkan"] as const] : []),
+        ]}
+      />
       <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_20rem]">
         <div className="grid min-w-0 gap-6">
           <ConsoleSection id="kasus" title="Kasus terbuka" action={canCase && <OpenCasePanel label="Buka kasus untuk akun ini" subjectKind="affiliate" subjectId={String(d.id)} back={here} />} empty={d.openCases.length === 0 && "Belum ada. Buka kasus dulu untuk menjalankan tindakan."}>
             <ul className="divide-y text-sm">
               {d.openCases.map((c) => (
                 <li key={c.id} className="py-2.5 [overflow-wrap:anywhere]">
-                  <Link href={`/admin/cases/${c.id}`} className="inline-flex min-h-6 items-center font-mono underline underline-offset-4">{c.caseNumber}</Link> · {c.title}
+                  <Link href={`/admin/cases/${c.id}`} className="inline-flex min-h-6 items-center font-mono underline underline-offset-4 max-sm:min-h-11">{c.caseNumber}</Link> · {c.title}
                 </li>
               ))}
             </ul>
@@ -131,38 +142,6 @@ export default async function AffiliateAccountPage({ params, searchParams }: Pag
               </ul>
             </ConsoleSection>
           )}
-
-          {canReview && (
-            <ConsoleSection
-              id="tangguh"
-              danger={d.status === "active"}
-              title={d.status === "suspended" ? "Pulihkan akun afiliator" : "Tangguhkan akun afiliator"}
-              description={!switchable
-                ? `Akun berstatus ${affiliateAccountStatusLabel[d.status] ?? d.status}: tidak bisa ditangguhkan atau dipulihkan dari sini.`
-                : d.status === "suspended" ? "Tautan dan kode berlaku lagi di toko yang keanggotaannya aktif." : "Tautan, kode dan atribusi baru berhenti di semua toko."}
-              action={switchable && (
-                <AccountStep
-                  name="tangguh"
-                  title={d.status === "suspended" ? "Pulihkan akun afiliator" : "Tangguhkan akun afiliator"}
-                  trigger={d.status === "suspended" ? "Pulihkan akun" : "Tangguhkan akun"}
-                  action={suspendAffiliateAction.bind(null, d.id, from.href, d.status !== "suspended")}
-                  submit={d.status === "suspended" ? (
-                    <SubmitButton pendingText="Memulihkan…">Pulihkan akun</SubmitButton>
-                  ) : (
-                    <ConfirmSubmit variant="destructive" title="Tangguhkan akun afiliator ini?" message="Tautan, kode dan atribusi baru berhenti di semua toko. Komisi yang sudah tercatat tetap ada.">Tangguhkan akun</ConfirmSubmit>
-                  )}
-                >
-                  <CaseReasonFields
-                    openCases={d.openCases}
-                    openCaseHref={canCase && "?panel=kasus"}
-                    prefix="tangguh"
-                    reasonLabel={d.status === "suspended" ? "Alasan" : "Alasan (ditampilkan ke afiliator)"}
-                    reasonHelp={d.status === "suspended" ? undefined : "Jangan cantumkan data pribadi orang lain."}
-                  />
-                </AccountStep>
-              )}
-            />
-          )}
         </div>
 
         <div className="grid min-w-0 gap-6">
@@ -170,7 +149,7 @@ export default async function AffiliateAccountPage({ params, searchParams }: Pag
             <ul className="divide-y text-sm">
               {d.memberships.map((m) => (
                 <li key={m.storeId} className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 py-3">
-                  <Link href={`/admin/stores/${m.storeId}`} className="inline-flex min-h-6 items-center font-medium [overflow-wrap:anywhere] underline-offset-4 hover:underline">{m.storeName}</Link>
+                  <Link href={`/admin/stores/${m.storeId}`} className="inline-flex min-h-6 items-center font-medium [overflow-wrap:anywhere] underline-offset-4 hover:underline max-sm:min-h-11">{m.storeName}</Link>
                   <StatusBadge label={membershipStatusLabel[m.status] ?? m.status} tone={membershipStatusTone[m.status] ?? "outline"} />
                   {m.netOwedIdr !== 0 && <span className="w-full text-muted-foreground tabular-nums">Harus dibayar {rupiah(m.netOwedIdr)}</span>}
                 </li>
@@ -203,6 +182,38 @@ export default async function AffiliateAccountPage({ params, searchParams }: Pag
           </ConsoleSection>
         </div>
       </div>
+
+      {canReview && (
+        <ConsoleSection
+          id="tangguh"
+          danger={d.status === "active"}
+          title={d.status === "suspended" ? "Pulihkan akun afiliator" : "Tangguhkan akun afiliator"}
+          description={!switchable
+            ? `Akun berstatus ${affiliateAccountStatusLabel[d.status] ?? d.status}: tidak bisa ditangguhkan atau dipulihkan dari sini.`
+            : d.status === "suspended" ? "Tautan dan kode berlaku lagi di toko yang keanggotaannya aktif." : "Tautan, kode dan atribusi baru berhenti di semua toko."}
+          action={switchable && (
+            <AccountStep
+              name="tangguh"
+              title={d.status === "suspended" ? "Pulihkan akun afiliator" : "Tangguhkan akun afiliator"}
+              trigger={d.status === "suspended" ? "Pulihkan akun" : "Tangguhkan akun"}
+              action={suspendAffiliateAction.bind(null, d.id, from.href, d.status !== "suspended")}
+              submit={d.status === "suspended" ? (
+                <SubmitButton pendingText="Memulihkan…">Pulihkan akun</SubmitButton>
+              ) : (
+                <ConfirmSubmit variant="destructive" title="Tangguhkan akun afiliator ini?" message="Tautan, kode dan atribusi baru berhenti di semua toko. Komisi yang sudah tercatat tetap ada.">Tangguhkan akun</ConfirmSubmit>
+              )}
+            >
+              <CaseReasonFields
+                openCases={d.openCases}
+                openCaseHref={canCase && "?panel=kasus"}
+                prefix="tangguh"
+                reasonLabel={d.status === "suspended" ? "Alasan" : "Alasan (ditampilkan ke afiliator)"}
+                reasonHelp={d.status === "suspended" ? undefined : "Jangan cantumkan data pribadi orang lain."}
+              />
+            </AccountStep>
+          )}
+        />
+      )}
     </section>
   );
 }

@@ -6,7 +6,7 @@ import { evidence, login, test, openMore } from "./helpers";
 test("a published page keeps its live text until the seller publishes the draft, and can be discarded or unpublished", async ({ page, context }, info) => {
   const tag = `${info.project.name}-${Date.now()}`;
   const slug = `cara-pesan-${tag}`;
-  const live = `/s/toko-a/pages/${slug}`;
+  const live = `/s/toko-a/${slug}`;
   await login(page, "owner-a@bukalaris.local");
 
   await page.goto("/seller/pages/new");

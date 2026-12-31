@@ -89,7 +89,7 @@ export default async function ProductsPage({ searchParams }: PageProps<"/seller/
     if (p.onlyVariantId) return <CellEdit field={field} name={p.title} productId={p.id} variantId={p.onlyVariantId} value={value} />;
     if (!p.variants) return shown;
     return (
-      <Link href={panelHref(p.id)} scroll={false} aria-label={`Ubah harga dan stok ${count(p)} ${p.title}, sekarang ${field === "price" ? "mulai " : ""}${shown}`} className="-mr-2 inline-flex min-h-8 items-center gap-1 rounded-md px-2 ring-inset hover:bg-background hover:ring-1 hover:ring-input max-sm:min-h-9">
+      <Link href={panelHref(p.id)} scroll={false} aria-label={`Ubah harga dan stok ${count(p)} ${p.title}, sekarang ${field === "price" ? "mulai " : ""}${shown}`} className="-mr-2 inline-flex min-h-8 items-center gap-1 rounded-md px-2 ring-inset hover:bg-background hover:ring-1 hover:ring-input max-sm:min-h-11">
         {field === "price" && <span className="text-xs text-muted-foreground">mulai</span>}{shown}
       </Link>
     );
@@ -109,8 +109,8 @@ export default async function ProductsPage({ searchParams }: PageProps<"/seller/
       label={`Aksi untuk ${p.title}`}
       items={[
         { label: write ? "Ubah produk" : "Buka produk", icon: write ? <PencilIcon /> : <EyeIcon />, href: `/seller/products/${p.id}` },
-        p.status === "active" && { label: "Lihat di toko", icon: <ExternalLinkIcon />, href: `${home}/products/${p.slug ?? p.catalogId}`, external: true },
-        p.status === "active" && { label: "Salin tautan", icon: <CopyIcon />, copy: `${home}/products/${p.slug ?? p.catalogId}` },
+        p.status === "active" && { label: "Lihat di toko", icon: <ExternalLinkIcon />, href: `${home}/produk/${p.slug ?? p.catalogId}`, external: true },
+        p.status === "active" && { label: "Salin tautan", icon: <CopyIcon />, copy: `${home}/produk/${p.slug ?? p.catalogId}` },
         write && !covers.get(p.id) && { label: "Tambah foto", icon: <ImagePlusIcon />, href: `/seller/products/${p.id}#gambar` },
         write && { label: "Duplikat", icon: <CopyPlusIcon />, action: duplicateProductAction.bind(null, p.id) },
         ...(write ? statusItems(p) : []),
@@ -206,7 +206,7 @@ export default async function ProductsPage({ searchParams }: PageProps<"/seller/
                 <TableRow key={p.id} href={`/seller/products/${p.id}`} current={p.id === editing?.id} data-testid="product-row">
                   {write && (
                     <TableCell place="tick" className="pr-0">
-                      <label className="-m-2 inline-flex p-2 align-middle"><Checkbox data-row-pick="" value={p.id} aria-label={`Pilih ${p.title}`} /></label>
+                      <label className="-m-2 inline-flex p-2 align-middle max-sm:-m-3 max-sm:p-3"><Checkbox data-row-pick="" value={p.id} aria-label={`Pilih ${p.title}`} /></label>
                     </TableCell>
                   )}
                   <TableCell place="name" className="w-full max-w-0 sm:min-w-56">

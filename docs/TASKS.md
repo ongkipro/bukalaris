@@ -3797,7 +3797,7 @@ Source: [ADR-0013](adr/ADR-0013-seller-owned-shipping-and-payment-accounts.md), 
 - Not done: a replacement parcel after delivery (FEAT-8, waits for the return terms); the CSV separator, until one download was opened in Excel on Windows with Indonesian settings.
 
 ### T-223 — The Bukalaris logo and favicon
-- Status: In progress
+- Status: Done (merged with #99, 2026-12-31)
 - Primary requirement: PR-9
 - Risk Level: R1
 - Scope: the text logo "Bukalaris" as drawn paths, a BL mark for the favicon, SVG and PNG files, and their use on the public site (header and footer with the slogan), the sign-in pages, Seller Admin, the Owner console and the affiliate portal.
@@ -3805,7 +3805,7 @@ Source: [ADR-0013](adr/ADR-0013-seller-owned-shipping-and-payment-accounts.md), 
 - Done when: every named surface shows the logo at 320, 390 and 1366 px, the favicon is readable at 16 px, and `e2e/ui-public.spec.ts` and `e2e/public-site.spec.ts` pass on the final build.
 
 ### T-224 — Custom themes: Custom A, Custom B and later ones
-- Status: In progress (owner, 2026-12-31): slots, assignment, migration 0072 and tests are in place (D-120); browser specs on the final build are open
+- Status: Done (merged with #99, 2026-12-31): slots, assignment, migration 0072 and tests (D-120); a design is made when a store orders one
 - Primary requirement: PR-9
 - Risk Level: R3 (migration, Owner console action, store isolation)
 - Scope: themes made by Bukalaris for one store, beside Etalase, Minimalis and Galeri (D-116). Now only the place for them (owner, 2026-12-31): the slots Custom A and Custom B, drawn like Etalase, and the assignment. A design is made when a store asks for one. The Owner console assigns one to a store or takes it back, and the audit trail records who did it. The store's own Seller Admin shows it and edits its logo, colour, pictures and text.
@@ -3813,7 +3813,7 @@ Source: [ADR-0013](adr/ADR-0013-seller-owned-shipping-and-payment-accounts.md), 
 - Done when: a test proves that a store without the assignment neither sees nor can save a custom theme, a test proves that taking it back returns the store to a normal theme with its content intact, and both tests failed once when the rule was removed.
 
 ### T-225 — Seller Admin as exact as the Owner console
-- Status: In progress (owner, 2026-12-31)
+- Status: Done (merged with #99, 2026-12-31)
 - Primary requirement: PR-9
 - Risk Level: R1
 - Scope: 38 seller screens and 26 console screens measured at 1366 and 390 px, then one set of measures for both: the bar for late orders is one slim line, so a title starts where it does in the Owner console; settings and forms are 56rem wide and lists use the whole page; an empty main list shows the same picture everywhere; a line in a panel starts under its title; the affiliate page's sentence stands under its title; the person in the audit list is one line.
@@ -3821,9 +3821,41 @@ Source: [ADR-0013](adr/ADR-0013-seller-owned-shipping-and-payment-accounts.md), 
 - Done when: the measured edges of the changed screens are equal at 1366 px, nothing scrolls sideways at 390 px, and the browser specs of the changed screens pass on the final build.
 
 ### T-226 — Every surface reviewed and refined on staging
-- Status: In progress (owner, 2026-12-31)
+- Status: Done 2026-12-31 (owner request): stages U1 to U6 accepted, each reviewed on staging (`docs/design/UX-PROGRAM.md`)
 - Primary requirement: PR-9
 - Risk Level: R1 for screens; a system fix takes the level of what it touches
 - Scope: storefront and themes, Seller Admin, Owner console, buyer pages and Affiliate Portal, in six stages with a benchmark each; broken or missing flows behind them; demo stores with different products and themes. Lanes, stages and state: `docs/design/UX-PROGRAM.md`.
 - Constraints: staging only; the owner's rules in that page; no live provider call.
 - Done when: every stage in `UX-PROGRAM.md` is Done with its findings fixed or refused with a reason, `pnpm verify` passes on the final build, and staging shows it with the demo stores.
+
+### T-227 — Indonesian store addresses and name-based product links
+- Status: Done 2026-12-31 (owner request): built, tests pass on the final build
+- Primary requirement: PR-9
+- Risk Level: R1
+- Scope: `/produk`, `/kategori`, `/cari` and `/keranjang` on every store host and in the path mode; one 308 from the English address; product address from the name; breadcrumb data, `id_ID`, canonical of `/promo`, search results out of the index (D-121).
+- Constraints: links that are already out keep working; `/promo`, `/checkout`, `/lp`, `/o`, `/r`, feeds and the Storefront API keep their paths; no invented search figures.
+- Done when: `packages/db/test/host.test.ts` and `catalog.test.ts` cover the redirects and the slug, the storefront browser specs pass on the final build, and staging answers an old address with one 308.
+
+### T-228 — Pages at the root of the store, and a store blog
+- Status: Done 2026-12-31 (owner request): built, tests pass on the final build
+- Primary requirement: PR-9
+- Risk Level: R2 (migration 0073, a public address family)
+- Scope: `/<slug>` for pages; `/blog`, `/blog/kategori/<slug>` and `/blog/<slug>`; "Blog" in Seller Admin, in the menu editor, in the automatic footer and in the sitemap; cover, one category, first day of publication; articles in the six demo stores (D-122).
+- Constraints: D-48 (one draft, one live version); old addresses keep working; no tags; no invented author.
+- Done when: `t228-blog.test.ts`, `host.test.ts`, `content.test.ts` and `e2e/t228-blog.spec.ts` pass on the final build, migration 0073 ran on a populated copy, and staging shows a blog in every demo store.
+
+### T-229 — One look and everyday words for every mail
+- Status: Done 2026-12-31 (owner request): built, tests pass on the final build
+- Primary requirement: PR-9
+- Risk Level: R2 (mails with one-time links and amounts to pay)
+- Scope: one frame for the mails of accounts, orders, billing, shipping, affiliates and security; wording; a view of each mail as it is sent in the local `/dev/outbox` (D-123).
+- Constraints: stored text, recipients, dedup and expiry of links stay as they are; only our own addresses become a button; no invented promise.
+- Done when: `t229-mail-look.test.ts` and every test that reads a mail pass, and samples were looked at at 390 and 700 px.
+
+### T-230 — A home page of bukalaris.com that visitors can try
+- Status: Done 2026-12-31 (owner request): built by AGY in two rounds, reviewed and corrected; `public-site.spec.ts` covers the simulation and the page without JavaScript
+- Primary requirement: PR-9
+- Risk Level: R1
+- Scope: `/` on the platform host after a study of geraiexpress.com: the visitor's own shop name on the shop, one COD order in steps, three themes, the way of the money, prices, own characters and pictures.
+- Constraints: `docs/design/PUBLIC-SITE.md`; prices from `plan.ts` with PPN; no QRIS or card, no figures about customers or income; an own look, not a copy of GeraiExpress; works without JavaScript.
+- Done when: the page was reviewed at 320, 390, 768 and 1366 px in every state, `public-site.spec.ts` passes, and staging shows it.

@@ -130,7 +130,7 @@ never equals a group id. Why ≥ 10000: the memory rule asks for at least five d
 no zero padding; starting the sequence there gives that for free and makes a numeric URL
 segment unambiguous — ≥ 5 digits is a catalog id, fewer digits is a legacy database id.
 
-URL: the canonical product path is `/products/<slug ?? catalog_id>`. The database id no
+URL (path word renamed by D-121): the canonical product path is `/produk/<slug ?? catalog_id>`. The database id no
 longer appears in storefront URLs; a legacy `/products/<db id>` (only ever generated
 locally — nothing is deployed) still resolves and 308s to the canonical path. The seller
 editor keeps `/seller/products/<db id>` (short, routine navigation) and displays the
@@ -1928,3 +1928,31 @@ Revisit when: the owner commissions another logo, or the name is registered as a
 5. Products, prices, promotions, checkout, payment and shipping are the shared ones. There is no free HTML or script field.
 
 Revisit when: a store orders a design, or more than two different designs are in use at once.
+
+## D-121 — The store's addresses are Indonesian (owner, 2026-12-31, T-227)
+
+1. A store page is `/produk/<slug>`, `/kategori/<slug>`, `/cari` or `/keranjang`; pages stand at the root (D-122). `/promo`, `/checkout`, `/lp/<slug>`, `/o/<token>` and `/r/<token>` stay: the first two are the words buyers use, the others are short links in ads, mails and chats. Consoles, feeds and the Storefront API keep their paths.
+2. The English addresses of before answer one 308 that keeps the query and, where a store has its own domain, goes to that domain in the same step (`currentStorePath` in `packages/db/src/platform/host.ts`). They are kept without an end date. A stored promo button with an old address is read as the new one; no row is rewritten.
+3. A product whose address is left empty gets it from its name, also in an import; `-2`, `-3` follow when the store uses or used it. Before, it was the catalog id. Existing products without one keep the catalog id until they are saved in the editor; the catalog id keeps leading to the product (D-8).
+4. For search engines: product and category pages carry a `BreadcrumbList`, share previews say `id_ID` and the store's name, `/promo` has a canonical, and search results (`/cari?q=…`) are `noindex, follow`. There is no `hreflang`: a store has one language.
+
+Ceiling: a renamed product reached through an old English address takes two redirects.
+
+## D-122 — Pages at the root of the store, and a blog (owner, 2026-12-31, T-228)
+
+1. A page of a store is `/<slug>`, without a word before it. `/pages/<slug>` answers one 308 to it. A page may not take the first word of another address (`RESERVED_PAGE_SLUGS` in `packages/db/src/platform/host.ts`: the reserved roots, `produk`, `kategori`, `cari`, `keranjang`, `promo`, `blog`, `logo`). A new word at the root of a store has to be checked against the pages that exist before it is added.
+2. Articles are at `/blog`, `/blog/kategori/<slug>` and `/blog/<slug>`. An article is a row of `page` with kind `post`, so draft, live version, stale-save refusal and preview are the ones of pages (D-48). It adds a cover from the store's pictures, one category and the day it was first published. Pages and articles share one set of slugs per store.
+3. One category for each article, optional, typed by the seller with the ones in use offered. No tags: a store has few articles, and a tag page with one or two of them is a thin page that nobody maintains.
+4. The blog appears in the automatic footer and in the sitemap once an article is live. An empty blog is a 404. Articles carry `BlogPosting` data with the store as author; there is no author field, because naming a person is the seller's choice and nothing asks for it yet.
+
+Ceiling: no comments, no feed, no scheduled publishing, no product block inside an article.
+
+## D-123 — How the mails look and speak (owner, 2026-12-31, T-229)
+
+1. A mail is written and stored as plain text. Its HTML is made from that text when it is sent (`packages/db/src/ops/jobs/mail-html.ts`), so every mail has one look, no sender builds markup, and a one-time link is stored once. Mails about an order also carry a table of what was bought.
+2. One frame: logo, one white panel with a title, short sentences, facts as rows, one button with its address under it, and a quiet last line. A mail to a buyer carries the store's name instead of the Bukalaris logo (D-57). The logo is a PNG at `/brand/bukalaris-email.png`, because mail programs do not show SVG.
+3. A button is made only for an address of our own surfaces or for the support WhatsApp number. An address in a store name or a note stays plain text. A list of parcels has a link for each and no button that would favour one.
+4. Words are everyday Indonesian: say what happened, then what to do. The meaning of a warning about money, access or safety is never shortened away. The last day of an invoice period is written as the last day that is paid for.
+5. Mails come from an address nobody reads. Every one says so, and names the support contact once it is set.
+
+Ceiling: light colours only; no picture of a product; no unsubscribe link, because all mails are about an account or an order.

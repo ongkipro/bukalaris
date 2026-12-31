@@ -6,13 +6,14 @@ import { PanelBody, PanelFooter, panelFormClass } from "@/components/panel-form"
 import { RowMenu } from "@/components/row-menu";
 import { SidePanel } from "@/components/side-panel";
 import { SubmitButton } from "@/components/submit-button";
+import { buttonVariants } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { CsrfField } from "@/lib/auth-csrf-form";
 import { sellerScope } from "@/lib/context";
 import { pickerImage } from "@/lib/media-thumb";
 import { can, imageUseLabel, listStoreImages, MEDIA_MAX_PER_STORE, type ImageUse } from "@bukalaris/db";
-import { PencilIcon, Trash2Icon } from "lucide-react";
+import { PencilIcon, PlusIcon, Trash2Icon } from "lucide-react";
 import { removeImageAction, updateImageAltAction } from "./actions";
 import { UploadForm } from "./upload-form";
 
@@ -29,7 +30,15 @@ export default async function StoreImagesPage({ searchParams }: PageProps<"/sell
   const editing = write ? images.find((i) => panel === `alt-${i.id}`) : undefined;
   return (
     <section className="grid max-w-4xl gap-6">
-      <PageHeader title="Gambar" description="Untuk banner dan landing page. Foto produk diatur di produknya." />
+      <PageHeader
+        title="Gambar"
+        description="Untuk banner dan landing page. Foto produk diatur di produknya."
+        action={write && images.length < MEDIA_MAX_PER_STORE && (
+          <a href="#unggah-gambar" className={buttonVariants({ className: "max-sm:min-h-11" })}>
+            <PlusIcon data-icon="inline-start" aria-hidden />Tambah gambar
+          </a>
+        )}
+      />
       <Notice error={error} saved={saved} />
       <Panel id="gambar" className="scroll-mt-24">
         {images.length === 0 ? (
@@ -67,7 +76,9 @@ export default async function StoreImagesPage({ searchParams }: PageProps<"/sell
           </ul>
         )}
         {write && images.length < MEDIA_MAX_PER_STORE && (
-          <UploadForm count={images.length} max={MEDIA_MAX_PER_STORE} />
+          <div id="unggah-gambar" className={images.length > 0 ? "scroll-mt-24 border-t pt-6" : "scroll-mt-24"}>
+            <UploadForm count={images.length} max={MEDIA_MAX_PER_STORE} />
+          </div>
         )}
       </Panel>
       {editing && (

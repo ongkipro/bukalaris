@@ -128,7 +128,7 @@ test("home by cursor: the second page holds the rest and leads back to the start
 });
 
 test("search: 24 results, then load more in place; the words stay in the field", async ({ page }) => {
-  await page.goto(`${home}/search?q=${encodeURIComponent("Produk T4")}`);
+  await page.goto(`${home}/cari?q=${encodeURIComponent("Produk T4")}`);
   await expect(page.locator("h3")).toHaveCount(24);
   await page.getByRole("link", { name: "Muat lagi" }).click();
   await expect(page).toHaveURL(/tampil=48/);
@@ -144,7 +144,7 @@ test("load more and the way back keep every element id unique, so the search lab
   await expect(grid(page).getByRole("listitem")).toHaveCount(26);
   expect(await duplicateIds()).toEqual([]);
 
-  await page.goto(`${home}/collections/semua?sort=price_asc`);
+  await page.goto(`${home}/kategori/semua?sort=price_asc`);
   await next(page).click();
   await expect(page).toHaveURL(/sort=price_asc&tampil=48$/);
   await expect(grid(page).getByRole("listitem")).toHaveCount(26);
@@ -153,10 +153,10 @@ test("load more and the way back keep every element id unique, so the search lab
 });
 
 test("collection: the sort survives load more and the page by cursor; a new sort starts at page one", async ({ page }, info) => {
-  await page.goto(`${home}/collections/semua`);
+  await page.goto(`${home}/kategori/semua`);
   expect(await titles(page)).toEqual(range(26, 3).map(title)); // the seller's order
   await sortTabs(page).getByRole("link", { name: "Harga naik" }).click();
-  await expect(page).toHaveURL(/\/collections\/semua\?sort=price_asc$/);
+  await expect(page).toHaveURL(/\/kategori\/semua\?sort=price_asc$/);
   await expect(currentSort(page)).toHaveText("Harga naik");
   const first = await prices(page);
   const byCursor = (await next(page).getAttribute("href"))!;
@@ -164,25 +164,25 @@ test("collection: the sort survives load more and the page by cursor; a new sort
   await expect(grid(page).getByRole("listitem")).toHaveCount(26);
   expect(await prices(page)).toEqual(range(10, 35).map((k) => k * 1_000));
   await page.goto(byCursor);
-  await expect(page).toHaveURL(/\/collections\/semua\?sort=price_asc&cursor=[A-Za-z0-9_-]+$/);
+  await expect(page).toHaveURL(/\/kategori\/semua\?sort=price_asc&cursor=[A-Za-z0-9_-]+$/);
   await expect(currentSort(page)).toHaveText("Harga naik");
   expect([...first, ...(await prices(page))]).toEqual(range(10, 35).map((k) => k * 1_000));
   await evidence(page, info, "t4-collection-sorted-page-2");
 
   // The sort tabs carry no cursor: a cursor kept across a sort change would be refused, so the new sort opens at its page one.
   await sortTabs(page).getByRole("link", { name: "Terbaru" }).click();
-  await expect(page).toHaveURL(/\/collections\/semua\?sort=newest$/);
+  await expect(page).toHaveURL(/\/kategori\/semua\?sort=newest$/);
   await expect(currentSort(page)).toHaveText("Terbaru");
   expect(await titles(page)).toEqual(range(26, 3).map(title));
   await expect(page.getByRole("status").filter({ hasText: staleNotice })).toHaveCount(0);
 });
 
 test("a refused or used-up cursor shows page one with a neutral status notice, never an error page", async ({ page }, info) => {
-  const sortedCursor = new URL(await nextUrl(page, `${home}/collections/semua?sort=price_asc`), "http://x").searchParams.get("cursor")!;
+  const sortedCursor = new URL(await nextUrl(page, `${home}/kategori/semua?sort=price_asc`), "http://x").searchParams.get("cursor")!;
   for (const url of [
     `${home}?cursor=bukan-kursor`, // malformed
-    `${home}/collections/semua?sort=newest&cursor=${sortedCursor}`, // issued for another sort
-    `${home}/collections/semua?cursor=12345`, // a bare id (the Storefront API's cursor) where an opaque one is due
+    `${home}/kategori/semua?sort=newest&cursor=${sortedCursor}`, // issued for another sort
+    `${home}/kategori/semua?cursor=12345`, // a bare id (the Storefront API's cursor) where an opaque one is due
     `${home}?cursor=${exhaustedHomeCursor}`, // well formed, nothing after it
   ]) {
     const res = await page.goto(url);
@@ -196,7 +196,7 @@ test("a refused or used-up cursor shows page one with a neutral status notice, n
 });
 
 test("robots: a refused cursor's page one says noindex, follow", async ({ page }) => {
-  for (const url of [`${home}?cursor=bukan-kursor`, `${home}/collections/semua?cursor=bukan-kursor`]) {
+  for (const url of [`${home}?cursor=bukan-kursor`, `${home}/kategori/semua?cursor=bukan-kursor`]) {
     await page.goto(url);
     await expect(page.getByText(staleNotice), url).toBeVisible(); // the notice page, whatever its role (checked above)
     expect(await noindex(page), url).toBe(true);
@@ -205,15 +205,15 @@ test("robots: a refused cursor's page one says noindex, follow", async ({ page }
 });
 
 test("robots: a re-sorted collection says noindex, follow on every page", async ({ page }) => {
-  const page2 = await nextUrl(page, `${home}/collections/semua?sort=price_asc`);
-  for (const url of [`${home}/collections/semua?sort=price_asc`, page2, `${home}/collections/semua?sort=newest`]) {
+  const page2 = await nextUrl(page, `${home}/kategori/semua?sort=price_asc`);
+  for (const url of [`${home}/kategori/semua?sort=price_asc`, page2, `${home}/kategori/semua?sort=newest`]) {
     await page.goto(url);
     expect(await noindex(page), url).toBe(true);
   }
 });
 
 test("robots: a longer list repeats the pages by cursor, so it says noindex, follow", async ({ page }) => {
-  for (const url of [`${home}?tampil=48`, `${home}/collections/semua?tampil=48`]) {
+  for (const url of [`${home}?tampil=48`, `${home}/kategori/semua?tampil=48`]) {
     await page.goto(url);
     await expect(grid(page).getByRole("listitem"), url).toHaveCount(26);
     expect(await noindex(page), url).toBe(true);
@@ -222,8 +222,8 @@ test("robots: a longer list repeats the pages by cursor, so it says noindex, fol
 
 test("robots: the home and the collection in its own order stay indexable on every page", async ({ page }) => {
   const homePage2 = await nextUrl(page, home);
-  const collectionPage2 = await nextUrl(page, `${home}/collections/semua`);
-  for (const url of [home, homePage2, `${home}/collections/semua`, collectionPage2]) {
+  const collectionPage2 = await nextUrl(page, `${home}/kategori/semua`);
+  for (const url of [home, homePage2, `${home}/kategori/semua`, collectionPage2]) {
     await page.goto(url);
     await expect(grid(page), url).toBeVisible();
     expect(await noindex(page), url).toBe(false);
@@ -236,12 +236,12 @@ test("metadata: the store's own name and description, never the platform's; a st
   await page.goto(home);
   await expect(page).toHaveTitle(store.name);
   await expect(description).toHaveCount(0);
-  await page.goto(`${home}/collections/semua`);
+  await page.goto(`${home}/kategori/semua`);
   await expect(page).toHaveTitle(`Semua T4 — ${store.name}`);
   await expect(description).toHaveCount(0);
   setDescription("Kopi  dan\nteh pilihan.");
   try {
-    for (const url of [home, `${home}/collections/semua`]) {
+    for (const url of [home, `${home}/kategori/semua`]) {
       await page.goto(url);
       await expect(description, url).toHaveAttribute("content", "Kopi dan teh pilihan.");
     }
@@ -251,7 +251,7 @@ test("metadata: the store's own name and description, never the platform's; a st
 });
 
 test("a collection that is not published, a slug that cannot be one, or a slug in another case is a 404", async ({ page }) => {
-  for (const url of [`${home}/collections/tidak-ada`, `${home}/collections/tidak-ada?sort=price_asc&cursor=abc`, `${home}/collections/Bukan_Slug`, `${home}/collections/SEMUA`]) {
+  for (const url of [`${home}/kategori/tidak-ada`, `${home}/kategori/tidak-ada?sort=price_asc&cursor=abc`, `${home}/kategori/Bukan_Slug`, `${home}/kategori/SEMUA`]) {
     const res = await page.goto(url);
     expect(res!.status(), url).toBe(404);
   }
@@ -265,12 +265,12 @@ test("without JavaScript the same links page through the home and a sorted colle
   await expect(p).toHaveURL(/\?cursor=/);
   await expect(grid(p).getByRole("listitem")).toHaveCount(2);
 
-  await p.goto(`${home}/collections/semua?sort=price_desc`);
+  await p.goto(`${home}/kategori/semua?sort=price_desc`);
   await activateNoJs(next(p));
-  await expect(p).toHaveURL(/\/collections\/semua\?sort=price_desc&cursor=[A-Za-z0-9_-]+$/);
+  await expect(p).toHaveURL(/\/kategori\/semua\?sort=price_desc&cursor=[A-Za-z0-9_-]+$/);
   expect(await prices(p)).toEqual([11_000, 10_000]);
   await activateNoJs(pager(p).getByRole("link", { name: "Kembali ke awal" }));
-  await expect(p).toHaveURL(/\/collections\/semua\?sort=price_desc$/);
+  await expect(p).toHaveURL(/\/kategori\/semua\?sort=price_desc$/);
   expect((await prices(p))[0]).toBe(35_000);
   await noJs.close();
 });

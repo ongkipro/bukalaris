@@ -73,7 +73,7 @@ async function channelRequest(req: Request, handler: (auth: Live) => Promise<Res
 export const money = (amount: number) => ({ amount, currency: "IDR" as const });
 /** Canonical storefront path: readable slug, else the external catalog id (never the database id). */
 export const canonicalPath = (storeSlug: string, p: { catalogId: string; slug: string | null }) =>
-  `/s/${storeSlug}/products/${p.slug ?? p.catalogId}`;
+  `/s/${storeSlug}/produk/${p.slug ?? p.catalogId}`;
 
 export function cartJson(c: Awaited<ReturnType<typeof getCart>>) {
   return {

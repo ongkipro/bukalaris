@@ -75,10 +75,10 @@ export default async function CodPayoutPage({ searchParams }: PageProps<"/seller
           description={<><strong className="font-semibold text-foreground tabular-nums" data-testid="cod-payout-sum">{rupiah(sum.amountIdr)}</strong> dari {angka(sum.orders)} pesanan. Tagihan ke pembeli, sebelum potongan ongkir dan biaya COD.</>}
         >
           {ticking ? (
-            <KeepForm action={markCodPaidOutAction} className="grid min-w-0 gap-4" aria-label="Tandai COD sudah cair">
+            <KeepForm action={markCodPaidOutAction} className="flex min-w-0 flex-col gap-4" aria-label="Tandai COD sudah cair">
               {list}
-              <TickedSum name="order" note="Tagihan ke pembeli, sebelum potongan kurir" />
-              <div className="grid gap-4 border-t pt-4 sm:grid-cols-[auto_minmax(0,1fr)_auto] sm:items-end">
+              <TickedSum name="order" note="Tagihan ke pembeli, sebelum potongan kurir" jumpHref="#tandai-cair" jumpLabel="Isi tanggal cair" />
+              <div id="tandai-cair" className="grid scroll-mt-24 gap-4 border-t pt-4 sm:grid-cols-[auto_minmax(0,1fr)_auto] sm:items-end">
                 <div className="grid gap-1.5">
                   <Label htmlFor="receivedOn">Tanggal cair</Label>
                   <Input id="receivedOn" name="receivedOn" type="date" required max={today} defaultValue={today} className="max-sm:h-11" />

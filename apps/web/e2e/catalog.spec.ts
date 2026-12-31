@@ -34,7 +34,7 @@ test("stale variant form preserves a sale and stock changes use audited inventor
   customer.on("pageerror", (err) => errors.push(err.message));
   customer.on("console", (msg) => { if (msg.type() === "error") errors.push(msg.text()); });
   try {
-    await customer.goto(`/s/toko-a/products/${slug.replaceAll(" ", "-")}`);
+    await customer.goto(`/s/toko-a/produk/${slug.replaceAll(" ", "-")}`);
     await customer.getByRole("button", { name: "Tambah ke keranjang" }).click();
     await customer.getByRole("link", { name: "Checkout", exact: true }).click();
     await chooseDestination(customer);
@@ -112,7 +112,7 @@ test("catalog ids are shown and copyable, slug renames redirect without chains, 
   expect(productId).not.toBe(dbId);
   await expect(page.getByRole("button", { name: "Salin ID produk" })).toBeVisible();
   await expect(page.getByRole("button", { name: "Salin ID varian 40" })).toBeVisible();
-  await expect(page.getByTestId("product-url")).toHaveText(`/s/toko-a/products/sepatu-${tag}`);
+  await expect(page.getByTestId("product-url")).toHaveText(`/s/toko-a/produk/sepatu-${tag}`);
   await evidence(page, info, "50-seller-product-catalog-ids");
 
   // The products list shows the same id.
@@ -120,9 +120,9 @@ test("catalog ids are shown and copyable, slug renames redirect without chains, 
   await expect(page.getByRole("row", { name: new RegExp(title) })).toContainText(productId);
 
   // --- Numeric URLs: catalog id and legacy database id both 308 to the readable slug.
-  expect(await redirect(page, `/s/toko-a/products/${productId}`)).toEqual({ status: 308, location: `/s/toko-a/products/sepatu-${tag}` });
-  expect(await redirect(page, `/s/toko-a/products/${dbId}`)).toEqual({ status: 308, location: `/s/toko-a/products/sepatu-${tag}` });
-  expect((await redirect(page, `/s/toko-a/products/sepatu-${tag}`)).status).toBe(200);
+  expect(await redirect(page, `/s/toko-a/produk/${productId}`)).toEqual({ status: 308, location: `/s/toko-a/produk/sepatu-${tag}` });
+  expect(await redirect(page, `/s/toko-a/produk/${dbId}`)).toEqual({ status: 308, location: `/s/toko-a/produk/sepatu-${tag}` });
+  expect((await redirect(page, `/s/toko-a/produk/sepatu-${tag}`)).status).toBe(200);
 
   // --- Rename the slug twice: every old slug lands on the current one in a single hop; the id never moves.
   for (const next of [`sepatu-baru-${tag}`, `sepatu-final-${tag}`]) {
@@ -135,14 +135,14 @@ test("catalog ids are shown and copyable, slug renames redirect without chains, 
   }
   await expect(page.getByTestId("product-id")).toHaveText(productId);
   for (const old of [`sepatu-${tag}`, `sepatu-baru-${tag}`, productId]) {
-    expect(await redirect(page, `/s/toko-a/products/${old}`)).toEqual({ status: 308, location: `/s/toko-a/products/sepatu-final-${tag}` });
+    expect(await redirect(page, `/s/toko-a/produk/${old}`)).toEqual({ status: 308, location: `/s/toko-a/produk/sepatu-final-${tag}` });
   }
-  await page.goto(`/s/toko-a/products/sepatu-${tag}`);
-  await expect(page).toHaveURL(`/s/toko-a/products/sepatu-final-${tag}`);
+  await page.goto(`/s/toko-a/produk/sepatu-${tag}`);
+  await expect(page).toHaveURL(`/s/toko-a/produk/sepatu-final-${tag}`);
   await expect(page.getByRole("heading", { name: title })).toBeVisible();
   // Another store does not know the alias or the id.
-  expect((await redirect(page, `/s/toko-b/products/sepatu-${tag}`)).status).toBe(404);
-  expect((await redirect(page, `/s/toko-b/products/${productId}`)).status).toBe(404);
+  expect((await redirect(page, `/s/toko-b/produk/sepatu-${tag}`)).status).toBe(404);
+  expect((await redirect(page, `/s/toko-b/produk/${productId}`)).status).toBe(404);
 
   // --- An old slug cannot be taken by a new product of the same store.
   await page.goto("/seller/products/new");
@@ -189,7 +189,7 @@ test("catalog ids are shown and copyable, slug renames redirect without chains, 
     canonical_path: string;
     variants: { catalog_id: string }[];
   };
-  expect(detail).toMatchObject({ catalog_id: productId, canonical_path: `/s/toko-a/products/sepatu-final-${tag}`, variants: [{ catalog_id: variantId }] });
+  expect(detail).toMatchObject({ catalog_id: productId, canonical_path: `/s/toko-a/produk/sepatu-final-${tag}`, variants: [{ catalog_id: variantId }] });
 
   // --- Another store's staff sees no history of this product (store-scoped) — the editor itself is a 404 (TEN-1).
   await page.context().clearCookies();

@@ -11,17 +11,38 @@ import { NativeSelect } from "@/components/ui/native-select";
 import { Textarea } from "@/components/ui/textarea";
 import { CsrfField } from "@/lib/auth-csrf-form";
 import { productStatusLabel } from "@/lib/status";
-import { useActionState, useState } from "react";
+import { useActionState, useEffect, useRef, useState } from "react";
 import { createProductAction, type NewProductState } from "../../actions";
 import { PriceRule } from "../price-rule";
 
 /** Five fields sell a product; everything else has a value already and stands folded under "Lainnya" (P-06). */
 export function ProductForm({ digitalHelp }: { digitalHelp: string }) {
-  const [{ error, typed = {} }, action] = useActionState<NewProductState, FormData>(createProductAction, {});
+  const [state, action] = useActionState<NewProductState, FormData>(createProductAction, {});
+  const { error, typed = {} } = state;
   const [touched, setTouched] = useState(false);
+  const formRef = useRef<HTMLFormElement>(null);
+  const sending = useRef(false);
+  useEffect(() => {
+    sending.current = false;
+    if (!state.error) return;
+    const form = formRef.current;
+    if (!form) return;
+    const alert = form.querySelector<HTMLElement>('[role="alert"]');
+    if (alert) {
+      const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+      alert.scrollIntoView({ block: "center", behavior: reduce ? "auto" : "smooth" });
+    }
+    form.dispatchEvent(new Event("input", { bubbles: true }));
+  }, [state]); // the same message twice is still a new answer
   const digital = typed.kind === "digital";
   return (
-    <form action={action} className="flex flex-col gap-6">
+    <form
+      ref={formRef}
+      action={action}
+      onSubmit={() => { sending.current = true; }}
+      onReset={(e) => { if (sending.current) e.preventDefault(); }}
+      className="flex flex-col gap-6"
+    >
       <CsrfField />
       <PriceRule field="variant_price" />
       {error && <NoticeMessage tone="error">{error}</NoticeMessage>}
@@ -72,7 +93,7 @@ export function ProductForm({ digitalHelp }: { digitalHelp: string }) {
             </div>
             <div className="grid content-start gap-2">
               <Label htmlFor="slug">Alamat link</Label>
-              <Input id="slug" name="slug" maxLength={80} defaultValue={typed.slug} placeholder="Otomatis: ID produk" />
+              <Input id="slug" name="slug" maxLength={80} defaultValue={typed.slug} placeholder="Otomatis dari nama produk" />
             </div>
             <div className="grid content-start gap-2">
               <Label htmlFor="variant_title">Nama varian</Label>

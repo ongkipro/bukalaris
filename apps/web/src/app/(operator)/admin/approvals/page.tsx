@@ -59,7 +59,7 @@ export default async function ApprovalsPage({ searchParams }: PageProps<"/admin/
     <section className="grid gap-6">
       <PageHeader
         title="Persetujuan"
-        description={tab === "waiting" && !!shown?.length && <span id="stepup">Keputusan butuh verifikasi dua langkah dalam 5 menit terakhir. <Link href="/login?next=/admin/approvals" className={inlineLinkClass}>Masuk lagi</Link></span>}
+        description={tab === "waiting" && !!shown?.length ? <span id="stepup">Keputusan butuh verifikasi dua langkah dalam 5 menit terakhir. <Link href="/login?next=/admin/approvals" className={inlineLinkClass}>Masuk lagi</Link></span> : "Tindakan sensitif perlu disetujui orang kedua sebelum pemohon menjalankannya."}
       />
       <Notice error={error} saved={saved} savedText={saved === "cancelled" ? "Permintaan dibatalkan." : "Keputusan tersimpan. Pemohon yang menjalankannya."} />
       <div className="grid gap-4">

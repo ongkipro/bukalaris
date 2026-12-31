@@ -4,7 +4,7 @@ import { COURIER_LABELS, dropOffSupport, PICKUP_VOLUME_LABEL, PICKUP_VOLUMES, pi
 import { openPickupTimesAction } from "./actions";
 import { PickupTime } from "./pickup-time";
 
-const optionClass = "flex min-h-6 items-center gap-2 text-sm";
+const optionClass = "flex min-h-6 items-center gap-2 text-sm max-sm:min-h-11";
 const noteClass = "max-w-prose text-xs text-muted-foreground";
 const names = (codes: string[]) => new Intl.ListFormat("id-ID").format(new Set(codes.map((c) => COURIER_LABELS[c] ?? c)));
 

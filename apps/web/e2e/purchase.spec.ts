@@ -7,7 +7,7 @@ test("buyer: storefront → cart → hosted checkout → confirmation", async ({
   await evidence(page, info, "10-storefront-home");
 
   await page.getByRole("link", { name: /Kaos Katun Basic/ }).click();
-  await expect(page).toHaveURL(/\/products\/kaos-katun-basic$/);
+  await expect(page).toHaveURL(/\/produk\/kaos-katun-basic$/);
   await page.getByRole("spinbutton", { name: "Jumlah" }).fill("2");
   await evidence(page, info, "11-storefront-product");
   await page.getByRole("button", { name: "Tambah ke keranjang" }).click();
@@ -52,7 +52,7 @@ test("buyer: storefront → cart → hosted checkout → confirmation", async ({
 });
 
 test("carts of two stores coexist in path mode and checkout uses the right one", async ({ page }) => {
-  await page.goto("/s/toko-a/products/kaos-katun-basic");
+  await page.goto("/s/toko-a/produk/kaos-katun-basic");
   await page.getByRole("button", { name: "Tambah ke keranjang" }).click();
   await expect(page.getByRole("heading", { name: "Keranjang" })).toBeVisible();
   await expect(page.getByRole("link", { name: "Kaos Katun Basic" })).toBeVisible();
@@ -64,7 +64,7 @@ test("carts of two stores coexist in path mode and checkout uses the right one",
   await expect(page.getByRole("link", { name: "Kopi Arabika 250g" })).toBeVisible();
 
   // Store A's cart is still there (previously a single cookie silently replaced it).
-  await page.goto("/s/toko-a/cart");
+  await page.goto("/s/toko-a/keranjang");
   await expect(page.getByRole("link", { name: "Kaos Katun Basic" })).toBeVisible();
   await expect(page.getByRole("link", { name: /Kopi Arabika/ })).toHaveCount(0);
   await page.getByRole("link", { name: "Checkout" }).click();
@@ -78,7 +78,7 @@ test("carts of two stores coexist in path mode and checkout uses the right one",
 });
 
 test("a buyer removes a cart line with its own button", async ({ page }) => {
-  await page.goto("/s/toko-a/products/kaos-katun-basic");
+  await page.goto("/s/toko-a/produk/kaos-katun-basic");
   await page.getByRole("button", { name: "Tambah ke keranjang" }).click();
   await expect(page.getByRole("heading", { name: "Keranjang" })).toBeVisible();
   await page.getByRole("button", { name: /^Hapus Kaos Katun Basic/ }).click();

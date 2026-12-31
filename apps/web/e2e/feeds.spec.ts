@@ -90,7 +90,7 @@ test("owner issues the feed token; Meta CSV and Google RSS list sellable variant
     expect(["in stock", "out of stock"]).toContain(r.availability);
     expect(r.condition).toBe("new");
     expect(r.brand).toBe("Toko Ayu");
-    expect(r.link).toMatch(/^http:\/\/localhost:\d+\/s\/toko-a\/products\/kaos-katun-basic$/);
+    expect(r.link).toMatch(/^http:\/\/localhost:\d+\/s\/toko-a\/produk\/kaos-katun-basic$/);
     expect(r.image_link).toMatch(/^http:\/\/localhost:\d+\/s\/toko-a\/media\/[0-9]+$/);
   }
   expect(new Set(kaos.map((r) => r.id)).size).toBe(kaos.length);

@@ -34,8 +34,8 @@ const Record = ({ type, name, value }: { type: string; name: string; value: stri
     className="sm:grid-cols-[6rem_minmax(0,1fr)_minmax(0,2fr)]"
     items={[
       ["Jenis", type],
-      ["Nama", <span key="n" className="flex flex-wrap items-center gap-2"><code>{name}</code><CopyButton value={name} label={`nama record ${type}`} /></span>],
-      ["Tujuan", <span key="v" className="flex flex-wrap items-center gap-2"><code>{value}</code><CopyButton value={value} label={`tujuan record ${type}`} /></span>],
+      ["Nama", <span key="n" className="flex flex-wrap items-center gap-2"><code>{name}</code><CopyButton value={name} label={`nama record ${type}`} daily /></span>],
+      ["Tujuan", <span key="v" className="flex flex-wrap items-center gap-2"><code>{value}</code><CopyButton value={value} label={`tujuan record ${type}`} daily /></span>],
     ]}
   />
 );

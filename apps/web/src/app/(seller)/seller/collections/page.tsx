@@ -118,7 +118,7 @@ export default async function CollectionsPage({ searchParams }: PageProps<"/sell
                     <Thumb seed={c.firstProductId ?? c.id} src={c.firstProductId ? coverThumb(c.firstProductId, covers.get(c.firstProductId)) : null} />
                     <div className="min-w-0 flex-1">
                       <Link href={`/seller/collections/${c.id}`} title={c.title} className="block truncate font-medium underline-offset-4 hover:underline">{c.title}</Link>
-                      <span className="block truncate text-xs text-muted-foreground">/collections/{c.slug}</span>
+                      <span className="block truncate text-xs text-muted-foreground">/kategori/{c.slug}</span>
                     </div>
                   </div>
                 </TableCell>
@@ -138,8 +138,8 @@ export default async function CollectionsPage({ searchParams }: PageProps<"/sell
                   <RowMenu
                     label={`Aksi untuk ${c.title}`}
                     items={[
-                      c.status === "published" && { label: "Lihat di toko", icon: <ExternalLinkIcon />, href: `${home}/collections/${c.slug}`, external: true },
-                      { label: "Salin alamat", icon: <CopyIcon />, copy: `${home}/collections/${c.slug}` },
+                      c.status === "published" && { label: "Lihat di toko", icon: <ExternalLinkIcon />, href: `${home}/kategori/${c.slug}`, external: true },
+                      { label: "Salin alamat", icon: <CopyIcon />, copy: `${home}/kategori/${c.slug}` },
                       write && statusItem(c),
                     ]}
                   />

@@ -37,7 +37,13 @@ const PART: Record<HomePart, string> = { banner: "Banner promo", voucher: "Vouch
 
 const BOX = "border-2 border-current text-muted-foreground";
 const bars = (n: number) => <span className="flex h-4 gap-0.5 text-muted-foreground">{Array.from({ length: n }, (_, i) => <span key={i} className={cn("rounded-[1px] bg-current", n < 3 ? "w-2" : "w-1")} />)}</span>;
-const ground = (value: string) => <span className="storefront-tokens sf contents" data-ground={value}><span className="size-5 rounded-full border border-input bg-background" /></span>;
+const ground = (value: string) => (
+  <span className="storefront-tokens sf contents" data-ground={value}>
+    <span className="flex size-6 items-end overflow-hidden rounded-full border border-input bg-background ring-1 ring-inset ring-black/10">
+      <span className="h-2.5 w-full bg-muted" />
+    </span>
+  </span>
+);
 /** The choices by picture and by name. A theme offers some of them, in its own order. */
 type Drawn = { legend: string; of: Record<string, readonly [label: string, drawing: ReactNode]> };
 const CHOICES = {
@@ -101,20 +107,20 @@ export default async function ThemeSettingsPage({ searchParams }: PageProps<"/se
   // Keyed on what is saved: a field keeps the seller's last choice otherwise.
   const state = JSON.stringify([view, s.theme, s.accent, s.logo?.version, s.template]);
   return (
-    <section className="grid max-w-6xl gap-6">
+    <section className="grid max-w-[90rem] gap-6">
       <PageHeader
         title={`Atur tema ${templateLabel[template]}`}
         badge={used ? <StatusBadge label="Dipakai" tone="success" /> : <StatusBadge label="Belum dipakai" tone="secondary" />}
         description={!owner ? "Hanya pemilik toko yang bisa mengubah tema." : used ? undefined : `Pembeli masih melihat tema ${templateLabel[s.template]}.`}
         back={{ href: "/seller/theme", label: "Pilih tema" }}
-        action={owner && <a href="#pratinjau" className={buttonVariants({ variant: "outline", className: "min-[72rem]:hidden" })}>Lihat pratinjau</a>}
+        action={owner && <a href="#pratinjau" className={buttonVariants({ variant: "outline", className: "min-[72rem]:hidden max-sm:min-h-11" })}>Lihat pratinjau</a>}
       />
       <Notice saved={saved} savedText={saved === "pakai" && used ? `Toko sekarang memakai tema ${templateLabel[template]}.` : undefined} />
-      <div className={cn("grid items-start gap-6", owner && "min-[72rem]:grid-cols-[minmax(0,28rem)_minmax(0,1fr)]", !owner && "max-w-3xl")}>
+      <div className={cn("grid items-start gap-6", owner && "min-[72rem]:grid-cols-[minmax(0,25rem)_minmax(0,1fr)] min-[85rem]:grid-cols-[minmax(0,27rem)_minmax(0,1fr)]", !owner && "max-w-3xl")}>
         <KeepForm key={state} id={FORM} action={saveThemeAction} aria-label="Pengaturan tema" className="flex min-w-0 flex-col gap-6">
           <input type="hidden" name="template" value={template} />
           <fieldset disabled={!owner} aria-label="Pengaturan tema" className="flex min-w-0 flex-col gap-6">
-            <ConsoleSection id="beranda" title="Beranda">
+            <ConsoleSection id="beranda" title="Beranda" className="scroll-mt-20">
               <PartsList parts={rows} shown={look.parts} filled={filled} write={owner} />
             </ConsoleSection>
             <ConsoleSection id="gaya" title="Gaya">{choices("heading", "corner", "ground")}</ConsoleSection>
@@ -167,7 +173,7 @@ export default async function ThemeSettingsPage({ searchParams }: PageProps<"/se
               <ImagePicker id="story-media" name="story-media" label="Gambar cerita" value={String(story.mediaId ?? "")} images={images.map((m) => pickerImage({ ...m, productTitle: null }))} upload={owner} />
             </ConsoleSection>
           </fieldset>
-          {owner && <SaveBar after={<a href="#pratinjau" aria-label="Lihat pratinjau" className={buttonVariants({ variant: "outline", size: "icon", className: "min-[72rem]:hidden max-sm:size-11" })}><EyeIcon aria-hidden /></a>}>{used ? "Simpan" : <span>Simpan dan pakai<span className="max-sm:sr-only"> tema ini</span></span>}</SaveBar>}
+          {owner && <SaveBar after={<a href="#pratinjau" className={buttonVariants({ variant: "outline", className: "min-[72rem]:hidden max-sm:min-h-11" })}><EyeIcon data-icon="inline-start" aria-hidden />Pratinjau</a>}>{used ? "Simpan" : <span>Simpan dan pakai<span className="max-sm:sr-only"> tema ini</span></span>}</SaveBar>}
         </KeepForm>
         {owner && (
           <LivePreview form={FORM} saved={state} render={previewThemeAction}>

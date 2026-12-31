@@ -241,7 +241,7 @@ export function totp(secretBase32: string, now = Date.now(), period = 30, digits
 }
 
 /** Secrets enrolled during this run, shared across spec files and projects (test-results is wiped per run). */
-const secretsFile = resolve(process.cwd(), "test-results/totp-secrets.json");
+const secretsFile = resolve(process.cwd(), `test-results/totp-secrets-${process.env.E2E_PORT ?? "default"}.json`);
 export function totpSecrets(): Record<string, string> {
   return existsSync(secretsFile) ? (JSON.parse(readFileSync(secretsFile, "utf8")) as Record<string, string>) : {};
 }

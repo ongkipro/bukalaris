@@ -3,6 +3,7 @@ import { ConsoleSection, Facts, Nothing, Panel } from "@/components/console-sect
 import { CopyButton } from "@/components/copy-button";
 import { Disclosure } from "@/components/disclosure";
 import { FormGuard } from "@/components/form-guard";
+import { KeepForm } from "@/components/keep-form";
 import { Notice } from "@/components/notice";
 import { PageHeader } from "@/components/page-header";
 import { PlainActions } from "@/components/plain-actions";
@@ -17,10 +18,11 @@ import { NativeSelect } from "@/components/ui/native-select";
 import { CsrfField } from "@/lib/auth-csrf-form";
 import { sellerScope } from "@/lib/context";
 import { tanggal } from "@/lib/format";
+import { logoImage } from "@/lib/media";
 import { pickerImage } from "@/lib/media-thumb";
 import { publishStatusLabel, publishStatusTone } from "@/lib/status";
 import { storefrontUrl } from "@/lib/storefront";
-import { can, getDraftLandingPage, getLandingPage, listOrderableProducts, listStoreMedia, LP_FONT_SCALES } from "@bukalaris/db";
+import { can, getDraftLandingPage, getLandingPage, getStoreSettings, listOrderableProducts, listStoreMedia, LP_FONT_SCALES } from "@bukalaris/db";
 import { CopyPlusIcon, EyeIcon, EyeOffIcon } from "lucide-react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
@@ -40,7 +42,8 @@ export default async function LandingPageEditor({ params, searchParams }: PagePr
   const p = Number.isSafeInteger(pageId) ? await getLandingPage(scope, pageId) : null;
   if (!p) notFound();
   const write = can(scope, "catalog.write");
-  const [media, products, drawn] = await Promise.all([listStoreMedia(scope), listOrderableProducts(scope), getDraftLandingPage(scope, p.id)]);
+  const [media, products, drawn, settings] = await Promise.all([listStoreMedia(scope), listOrderableProducts(scope), getDraftLandingPage(scope, p.id), getStoreSettings(scope)]);
+  const logo = settings.logo ? logoImage("/seller/settings", settings.logo) : null;
   const url = await storefrontUrl(scope.storeSlug, `/lp/${p.slug}`);
   const live = p.status === "published";
   const upToDate = live && p.publishedRevisionId === p.draftRevisionId;
@@ -115,8 +118,7 @@ export default async function LandingPageEditor({ params, searchParams }: PagePr
           </ConsoleSection>
           <Panel id="pengaturan" className="scroll-mt-24">
             <Disclosure title="Pengaturan halaman" meta={`${accentLabel[p.draft.document.design.accent]}, huruf ${fontScaleLabel[p.draft.document.design.fontScale].toLowerCase()}, /lp/${p.slug}`}>
-              <form action={updateSettingsAction.bind(null, p.id)} className="grid gap-4">
-                <CsrfField />
+              <KeepForm action={updateSettingsAction.bind(null, p.id)} className="grid gap-4">
                 <input type="hidden" name="expectedRevisionId" value={p.draft.id} />
                 <fieldset disabled={!write} className="grid gap-4">
                   <div className="grid gap-4 sm:grid-cols-2">
@@ -149,7 +151,7 @@ export default async function LandingPageEditor({ params, searchParams }: PagePr
                     <FormGuard />
                   </div>
                 )}
-              </form>
+              </KeepForm>
               <Facts
                 columns={2}
                 items={[
@@ -171,17 +173,25 @@ export default async function LandingPageEditor({ params, searchParams }: PagePr
         </div>
         {/* The saved draft as a phone shows it: the storefront's own renderer, drawn by the server in the page. `inert` makes it a picture; the frame scrolls. */}
         {drawn && (
-          <div role="region" aria-label="Pratinjau di HP" tabIndex={0} className="storefront-tokens sticky top-20 hidden max-h-[calc(100dvh-6rem)] overflow-y-auto rounded-2xl border bg-background text-foreground lg:block">
-            <div inert data-testid="lp-phone" className="flex">
-              <LandingRenderer
-                lp={drawn}
-                storeName={scope.storeName}
-                storeHome={await storefrontUrl(scope.storeSlug)}
-                imageSrc={(m) => (m.productId === null ? `/seller/media/${m.id}` : `/seller/products/${m.productId}/media/${m.id}`)}
-                order={{ store: scope.storeSlug, signals: null, preview: true }}
-              />
+          <aside className="sticky top-20 hidden gap-3 lg:grid">
+            <div className="flex flex-wrap items-center gap-2">
+              <h2 className="text-base font-semibold">Pratinjau di HP</h2>
+              {live && !upToDate && <StatusBadge label="Draf belum terbit" tone="warning" />}
+              <Link href={`/seller/landing-pages/${p.id}/preview`} className="ml-auto text-sm font-medium text-primary underline-offset-4 hover:underline">Layar penuh</Link>
             </div>
-          </div>
+            <div role="region" aria-label="Pratinjau di HP" tabIndex={0} className="storefront-tokens max-h-[calc(100dvh-9rem)] overflow-y-auto rounded-2xl border bg-background text-foreground">
+              <div inert data-testid="lp-phone" className="flex">
+                <LandingRenderer
+                  lp={drawn}
+                  storeName={scope.storeName}
+                  storeHome={await storefrontUrl(scope.storeSlug)}
+                  logo={logo}
+                  imageSrc={(m) => (m.productId === null ? `/seller/media/${m.id}` : `/seller/products/${m.productId}/media/${m.id}`)}
+                  order={{ store: scope.storeSlug, signals: null, preview: true }}
+                />
+              </div>
+            </div>
+          </aside>
         )}
       </div>
 

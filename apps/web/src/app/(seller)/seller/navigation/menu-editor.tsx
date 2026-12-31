@@ -15,12 +15,12 @@ import { cn } from "cn";
 import { useEffect, useRef, useState } from "react";
 
 type Option = { id: number; title: string; live: boolean };
-export type Targets = { collection: Option[]; page: Option[]; landing: Option[]; promo: boolean };
+export type Targets = { collection: Option[]; page: Option[]; landing: Option[]; promo: boolean; blog: boolean };
 type Item = Pick<MenuItem, "label" | "target" | "targetId" | "url" | "title" | "live"> & { key: string; children: Item[] };
 /** Where the panel writes: a new item (at the end of the menu or under `parent`), or the item `key`. */
 type Editing = { key?: string; parent?: string };
 
-const KIND: Record<MenuTarget, string> = { home: "Beranda toko", products: "Semua produk", promo: "Halaman promo", collection: "Koleksi", page: "Halaman", landing: "Landing page", url: "Alamat web" };
+const KIND: Record<MenuTarget, string> = { home: "Beranda toko", products: "Semua produk", promo: "Halaman promo", blog: "Blog", collection: "Koleksi", page: "Halaman", landing: "Landing page", url: "Alamat web" };
 const GROUPS = [["collection", "Koleksi"], ["page", "Halaman"], ["landing", "Landing page"]] as const;
 
 const keyed = (items: readonly MenuItem[], under = ""): Item[] => items.map((i, n) => ({ ...i, key: `${under}${n}`, children: keyed(i.children, `${under}${n}.`) }));
@@ -44,8 +44,11 @@ export function MenuEditor({ menu, title, initial, targets, limits, write }: { m
   const [editing, setEditing] = useState<Editing | null>(null);
   const [said, setSaid] = useState("");
   const field = useRef<HTMLInputElement>(null);
+  const pressed = useRef<HTMLButtonElement>(null);
   const [dragged, setDragged] = useState<{ key: string; list: string } | null>(null);
   const [over, setOver] = useState<string | null>(null);
+  // A row that moved may have taken the focus off its button.
+  useEffect(() => { pressed.current?.focus(); pressed.current = null; }, [items]);
   // "Batalkan" of the form; the field itself goes back on its own.
   useEffect(() => {
     const form = field.current?.form;
@@ -65,9 +68,11 @@ export function MenuEditor({ menu, title, initial, targets, limits, write }: { m
     field.current.value = JSON.stringify(sent(next));
     field.current.dispatchEvent(new Event("input", { bubbles: true })); // the save bar listens to it
   };
-  const move = (item: Item, siblings: Item[], by: -1 | 1) => {
+  const move = (item: Item, siblings: Item[], by: -1 | 1, button: HTMLButtonElement) => {
     const to = siblings.indexOf(item) + by;
-    if (siblings[to]) change(swap(items, item.key, by), `${item.label} sekarang urutan ${to + 1} dari ${siblings.length}.`);
+    if (!siblings[to]) return;
+    pressed.current = button;
+    change(swap(items, item.key, by), `${item.label} sekarang urutan ${to + 1} dari ${siblings.length}.`);
   };
   /** Dropped on another item of the same list, it takes that item's place; the arrows do the same step by step. */
   const drop = (to: Item, siblings: Item[]) => {
@@ -90,7 +95,7 @@ export function MenuEditor({ menu, title, initial, targets, limits, write }: { m
     const above = !parent && menu === "header" && item.children.length === 0 ? siblings[at - 1] : undefined;
     return (
       <div
-        className={cn("flex items-center gap-1 rounded-lg py-2", parent && "pl-6 sm:pl-8", write && "md:cursor-grab", dragged?.key === item.key && "opacity-50", over === item.key && "bg-accent")}
+        className={cn("flex items-center gap-1 rounded-lg py-2", parent && "pl-3 sm:pl-4", write && "md:cursor-grab", dragged?.key === item.key && "opacity-50", over === item.key && "bg-accent")}
         data-testid="menu-item"
         draggable={write}
         onDragStart={(e) => {
@@ -118,14 +123,14 @@ export function MenuEditor({ menu, title, initial, targets, limits, write }: { m
           </span>
           <span className="text-xs break-words text-muted-foreground [overflow-wrap:anywhere]">
             {KIND[item.target]}{item.target === "url" ? ` · ${item.url}` : item.title && item.title !== item.label ? ` · ${item.title}` : ""}
-            {!item.live && (item.target === "promo" ? " · halaman promo belum aktif" : " · tujuannya belum terbit")}
+            {!item.live && (item.target === "promo" ? " · halaman promo belum aktif" : item.target === "blog" ? " · belum ada artikel yang terbit" : " · tujuannya belum terbit")}
           </span>
         </div>
         {write && (
           <span className="flex shrink-0 items-center">
             {([[-1, "Naikkan", ArrowUpIcon], [1, "Turunkan", ArrowDownIcon]] as const).map(([by, verb, Icon]) => (
               // aria-disabled, not disabled: the button keeps the focus when its item reaches the end of the list.
-              <Button key={by} variant="ghost" size="icon" aria-label={`${verb} ${item.label}`} aria-disabled={!siblings[at + by] || undefined} onClick={() => move(item, siblings, by)} className="text-muted-foreground aria-disabled:opacity-35 max-md:size-11">
+              <Button key={by} variant="ghost" size="icon" aria-label={`${verb} ${item.label}`} aria-disabled={!siblings[at + by] || undefined} onClick={(e) => move(item, siblings, by, e.currentTarget)} className="text-muted-foreground aria-disabled:opacity-35 max-md:size-11">
                 <Icon aria-hidden />
               </Button>
             ))}
@@ -156,7 +161,7 @@ export function MenuEditor({ menu, title, initial, targets, limits, write }: { m
           {items.map((item) => (
             <li key={item.key}>
               {row(item, items)}
-              {item.children.length > 0 && <ol aria-label={`Submenu ${item.label}`}>{item.children.map((c) => <li key={c.key}>{row(c, item.children, item)}</li>)}</ol>}
+              {item.children.length > 0 && <ol aria-label={`Submenu ${item.label}`} className="ml-2 border-l-2 border-border pl-2 sm:ml-3 sm:pl-3">{item.children.map((c) => <li key={c.key}>{row(c, item.children, item)}</li>)}</ol>}
             </li>
           ))}
         </ol>
@@ -197,7 +202,7 @@ function ItemForm({ item, targets, labelMax, onDone }: { item?: Item | undefined
         e.stopPropagation(); // the panel stands inside the menu form for React
         if (!target || !label.trim()) return;
         const url = target === "url" ? String(new FormData(e.currentTarget).get("url") ?? "").trim() : null;
-        onDone({ label: label.trim(), target, targetId: chosen?.id ?? null, url, title: chosen?.title ?? null, live: chosen ? chosen.live : target !== "promo" || targets.promo });
+        onDone({ label: label.trim(), target, targetId: chosen?.id ?? null, url, title: chosen?.title ?? null, live: chosen ? chosen.live : target === "promo" ? targets.promo : target !== "blog" || targets.blog });
       }}
     >
       <PanelBody>
@@ -217,6 +222,7 @@ function ItemForm({ item, targets, labelMax, onDone }: { item?: Item | undefined
             <option value="home" data-name="Beranda">{KIND.home}</option>
             <option value="products" data-name="Semua produk">{KIND.products}</option>
             <option value="promo" data-name="Promo">{KIND.promo}{!targets.promo && " (belum aktif)"}</option>
+            <option value="blog" data-name="Blog">{KIND.blog}{!targets.blog && " (belum ada artikel)"}</option>
             {GROUPS.map(([kind, name]) => targets[kind].length > 0 && (
               <optgroup key={kind} label={name}>
                 {targets[kind].map((o) => <option key={o.id} value={`${kind}:${o.id}`} data-name={o.title}>{o.title}{!o.live && " (belum terbit)"}</option>)}

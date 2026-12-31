@@ -174,7 +174,7 @@ test("no horizontal scroll at any width on the seller overview and orders, with 
 test("storefront home, product page and checkout keep the platform tokens out (UI-1, UI-8)", async ({ page }) => {
   await page.goto("/s/toko-a");
   expect(await storefrontTokens(page)).toEqual(STOREFRONT);
-  await page.goto("/s/toko-a/products/kaos-katun-basic");
+  await page.goto("/s/toko-a/produk/kaos-katun-basic");
   expect(await storefrontTokens(page)).toEqual(STOREFRONT);
   await page.getByRole("button", { name: "Tambah ke keranjang" }).click();
   await page.getByRole("link", { name: "Checkout" }).click();

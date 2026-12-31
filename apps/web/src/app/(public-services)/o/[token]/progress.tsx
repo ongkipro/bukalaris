@@ -40,7 +40,22 @@ export function OrderProgress({ status, replacedBy, paymentMethod, hasPhysical, 
   const note = statusNote(status, hasPhysical, tracked, trouble);
   return (
     <div className="grid gap-4">
-      {note && <p className={cn("text-sm leading-relaxed", trouble ? "font-medium" : "text-muted-foreground")} data-testid="status-note">{note}</p>}
+      {note && (
+        <p
+          role={trouble ? "alert" : undefined}
+          className={cn(
+            "text-sm leading-relaxed",
+            trouble === "returning"
+              ? "rounded-xl border border-destructive/25 bg-destructive/10 px-3.5 py-3 font-medium text-destructive"
+              : trouble === "undelivered"
+                ? "rounded-xl border border-amber-300/80 bg-amber-50 px-3.5 py-3 font-medium text-amber-950"
+                : "text-muted-foreground",
+          )}
+          data-testid="status-note"
+        >
+          {note}
+        </p>
+      )}
       <ol aria-label="Progres pesanan" className="grid sm:flex sm:gap-2" data-testid="order-progress">
         {steps.map((s, i) => {
           const done = i < here || status === "completed";

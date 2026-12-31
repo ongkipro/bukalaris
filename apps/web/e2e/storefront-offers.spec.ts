@@ -64,7 +64,7 @@ const overflow = (page: Page) => page.evaluate(() => document.documentElement.sc
 test("free shipping is said on the promo page and counted down in the cart, and goes away with the rule", async ({ page }, info) => {
   await page.goto(`${home}/promo`);
   await expect(page.getByTestId("free-shipping")).toHaveText(/^Gratis ongkir mulai belanja Rp\s250\.000 setelah diskon, selama ongkirnya tidak melebihi nilai barang\.$/);
-  await page.goto(`${home}/products/kaos-uji`);
+  await page.goto(`${home}/produk/kaos-uji`);
   await page.getByRole("spinbutton", { name: "Jumlah" }).fill("3");
   await page.getByRole("button", { name: "Tambah ke keranjang" }).click();
   await expect(page.getByTestId("free-shipping")).toHaveText(/^Kurang Rp\s40\.000 lagi untuk gratis ongkir\.$/);
@@ -91,12 +91,12 @@ test("the product page: specifications, a question that names the product, one w
     Object.defineProperty(Navigator.prototype, "share", { value: undefined, configurable: true });
     Object.defineProperty(Navigator.prototype, "clipboard", { value: { writeText: async (t: string) => void ((window as unknown as { copied: string }).copied = t) }, configurable: true });
   });
-  await page.goto(`${home}/products/kaos-uji`);
+  await page.goto(`${home}/produk/kaos-uji`);
   await expect(page.getByTestId("payment-note")).toHaveCount(0);
   const specs = page.getByTestId("product-specs");
   await expect(specs.locator("dt")).toHaveText(["Merek", "Warna", "Ukuran", "Gender", "Berat"]);
   await expect(specs.locator("dd")).toHaveText(["Kapas", "Hitam", "M, L", "Unisex", "250 g – 1,2 kg"]);
-  const url = `${new URL(page.url()).origin}${home}/products/kaos-uji`;
+  const url = `${new URL(page.url()).origin}${home}/produk/kaos-uji`;
   const main = page.getByRole("main");
   await expect(main.locator('a[href*="wa.me"]')).toHaveCount(1);
   const text = new URL((await main.getByRole("link", { name: "Tanya penjual" }).getAttribute("href"))!).searchParams.get("text")!;
@@ -112,13 +112,13 @@ test("the product page hands its title and address to the phone's share sheet", 
   await page.addInitScript(() => {
     Object.defineProperty(Navigator.prototype, "share", { value: async (d: ShareData) => void ((window as unknown as { shared: ShareData }).shared = d), configurable: true });
   });
-  await page.goto(`${home}/products/kaos-uji`);
+  await page.goto(`${home}/produk/kaos-uji`);
   await page.getByRole("button", { name: "Bagikan" }).click();
   await expect.poll(() => page.evaluate(() => (window as unknown as { shared?: ShareData }).shared)).toEqual({ title: "Kaos Uji", url: page.url() });
 });
 
 test("a collection is narrowed by the price shown now and by stock; load more keeps it, and each choice can be taken away", async ({ page }, info) => {
-  await page.goto(`${home}/collections/semua`);
+  await page.goto(`${home}/kategori/semua`);
   await filter(page).getByText("Filter", { exact: true }).click();
   await page.getByLabel("Harga tertinggi").fill("50.000");
   await page.getByLabel("Hanya yang tersedia").check();
@@ -129,23 +129,23 @@ test("a collection is narrowed by the price shown now and by stock; load more ke
   expect(await overflow(page)).toBeLessThanOrEqual(0);
   await evidence(page, info, "offers-filter");
   await filter(page).getByRole("link", { name: "Hapus filter Yang tersedia" }).click();
-  await expect(page).toHaveURL(/\/collections\/semua\?maks=50000$/);
+  await expect(page).toHaveURL(/\/kategori\/semua\?maks=50000$/);
   await expect(page.getByTestId("product-grid").getByRole("listitem")).toHaveCount(6);
 
-  await page.goto(`${home}/collections/semua?min=20000`);
+  await page.goto(`${home}/kategori/semua?min=20000`);
   await expect(page.getByTestId("product-grid").getByRole("listitem")).toHaveCount(24);
   await page.getByRole("link", { name: "Muat lagi" }).click();
   await expect(page).toHaveURL(/min=20000&tampil=48$/);
   await expect(page.getByTestId("product-grid").getByRole("listitem")).toHaveCount(28); // not 01, nor 30 at its sale price
 
-  await page.goto(`${home}/collections/semua?min=900000`);
+  await page.goto(`${home}/kategori/semua?min=900000`);
   await expect(page.getByText("Tidak ada produk yang cocok dengan filter.")).toBeVisible();
   await page.getByRole("link", { name: "Hapus filter", exact: true }).click();
-  await expect(page).toHaveURL(/\/collections\/semua$/);
-  await page.goto(`${home}/collections/semua?min=abc&maks=-1`); // no amounts: not a filter
+  await expect(page).toHaveURL(/\/kategori\/semua$/);
+  await page.goto(`${home}/kategori/semua?min=abc&maks=-1`); // no amounts: not a filter
   await expect(page.getByTestId("product-grid").getByRole("listitem")).toHaveCount(24);
   await expect(filter(page).getByRole("link")).toHaveCount(0);
-  await page.goto(`${home}/collections/sedikit`);
+  await page.goto(`${home}/kategori/sedikit`);
   await expect(page.getByTestId("product-grid").getByRole("listitem")).toHaveCount(3);
   await expect(filter(page)).toHaveCount(0);
 });
@@ -153,17 +153,17 @@ test("a collection is narrowed by the price shown now and by stock; load more ke
 test.describe("without JavaScript", () => {
   test.use({ javaScriptEnabled: false });
   test("the filter of a search is a plain form, the next page stays inside it, and the WhatsApp question works", async ({ page }) => {
-    await page.goto(`${home}/search?q=barang&sort=price_desc`);
+    await page.goto(`${home}/cari?q=barang&sort=price_desc`);
     await activateNoJs(filter(page).locator("summary"));
     await page.getByLabel("Harga terendah").fill("290000");
     await activateNoJs(page.getByRole("button", { name: "Terapkan" }));
     await expect(page).toHaveURL(/q=barang&sort=price_desc&min=290000&maks=$/);
     expect(await names(page)).toEqual(["Barang 29"]);
-    await page.goto(`${home}/collections/semua?min=20000`);
+    await page.goto(`${home}/kategori/semua?min=20000`);
     await activateNoJs(page.getByRole("link", { name: "Muat lagi" }));
     await expect(page).toHaveURL(/min=20000&cursor=/);
     expect(await names(page)).toEqual(["Barang 26", "Barang 27", "Barang 28", "Barang 29"]);
-    await page.goto(`${home}/products/kaos-uji`);
+    await page.goto(`${home}/produk/kaos-uji`);
     await expect(page.getByRole("main").getByRole("link", { name: "Tanya penjual" })).toHaveAttribute("href", /Kaos%20Uji/);
     await expect(page.getByRole("button", { name: /Bagikan|Salin tautan/ })).toBeHidden();
   });
@@ -179,7 +179,7 @@ test("the variants carry no price; the price and the flash sale above follow the
     const [v] = await admin.$client.unsafe("select id from variant where product_id = $1 and price = 80000", [id]);
     await saveFlashSale(scope, { title: "Kilat sepatu", startsAt: new Date(Date.now() - 3600000), endsAt: new Date(Date.now() + 86400000), items: [{ variantId: Number(v.id), salePriceIdr: 60000, stockCap: null }] });
   `);
-  await page.goto(`${home}/products/${slug}`);
+  await page.goto(`${home}/produk/${slug}`);
   const price = page.getByTestId("price");
   const variants = page.getByRole("group", { name: "Varian" });
   await expect(variants.getByText(/Rp/).filter({ visible: true })).toHaveCount(0);
@@ -196,7 +196,7 @@ test("the variants carry no price; the price and the flash sale above follow the
   // Without JavaScript the price above cannot follow, so each variant names its own.
   const plain = await browser.newContext({ javaScriptEnabled: false });
   const still = await plain.newPage();
-  await still.goto(`${home}/products/${slug}`);
+  await still.goto(`${home}/produk/${slug}`);
   await expect(still.getByRole("group", { name: "Varian" }).getByText(/^Rp/).filter({ visible: true })).toHaveText([/90\.000/, /60\.000/]);
   await plain.close();
 });

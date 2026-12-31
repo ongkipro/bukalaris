@@ -39,7 +39,7 @@ export function TermForm({ next }: { next: Extract<NextInvoice, { kind: "open" }
 const Row = ({ label, copy, children }: { label: string; copy?: string; children: ReactNode }) => (
   <div className="flex min-w-0 flex-wrap items-center justify-between gap-x-4 gap-y-1 py-2.5 first:pt-0 last:pb-0">
     <dt className="text-muted-foreground">{label}</dt>
-    <dd className="flex min-w-0 flex-wrap items-center gap-2 font-medium [overflow-wrap:anywhere] tabular-nums">{children}{copy && <CopyButton value={copy} label={label} />}</dd>
+    <dd className="flex min-w-0 flex-wrap items-center gap-2 font-medium [overflow-wrap:anywhere] tabular-nums">{children}{copy && <CopyButton value={copy} label={label} daily />}</dd>
   </div>
 );
 

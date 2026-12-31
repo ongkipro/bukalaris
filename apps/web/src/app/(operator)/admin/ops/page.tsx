@@ -1,7 +1,7 @@
 import { Pager } from "@/components/pager";
 import { parsePage } from "@/lib/paging";
 import { AskButton } from "@/components/ask-button";
-import { Code, ConsoleSection, KpiStrip, Nothing, Panel } from "@/components/console-section";
+import { Code, ConsoleSection, KpiStrip, Nothing, Panel, SectionNav } from "@/components/console-section";
 import { EmptyState } from "@/components/empty-state";
 import { FilterTabs } from "@/components/filter-tabs";
 import { ListToolbar } from "@/components/list-toolbar";
@@ -115,6 +115,13 @@ export default async function OpsPage({ searchParams }: PageProps<"/admin/ops">)
   const hasSignal = (r: FunctionHealthRow) => r.low + r.medium + r.high + r.blocking + r.week + r.errors > 0;
   const active = functions?.filter(hasSignal) ?? [];
   const quiet = functions?.filter((r) => !hasSignal(r)) ?? [];
+  const sections: (readonly [string, string])[] = [
+    ["dead", "Job gagal"],
+    ...(h ? [["lag", "Antrean"] as const] : []),
+    ...(canRead ? [["webhooks", "Webhook"] as const, ["mail", "Email"] as const, ["signals", "Sinyal iklan"] as const] : []),
+    ...(canManage ? [["retention", "Masa simpan"] as const] : []),
+    ...(g.caps.includes("ops.issues.manage") ? [["function-health", "Fungsi"] as const] : []),
+  ];
 
   return (
     <section className="grid gap-6">
@@ -151,6 +158,7 @@ export default async function OpsPage({ searchParams }: PageProps<"/admin/ops">)
               ]}
             />
           </Panel>}
+          {sections.length > 1 && <SectionNav items={sections} />}
           <ConsoleSection id="dead" title="Job gagal">
             {(jobTotal() > 0 || narrowedJobs) && (
               <div className="grid gap-3">
@@ -309,7 +317,7 @@ export default async function OpsPage({ searchParams }: PageProps<"/admin/ops">)
               </TableBody>
             </Table>
             <details className="text-xs text-muted-foreground">
-              <summary className="w-fit cursor-pointer py-1 underline-offset-4 hover:underline">Cara membaca angka penolakan</summary>
+              <summary className="inline-flex min-h-6 w-fit cursor-pointer items-center py-1 underline-offset-4 hover:underline max-sm:min-h-11">Cara membaca angka penolakan</summary>
               <p className="mt-1 max-w-prose">Gagal verifikasi berarti tanda tangannya tidak cocok. Saat permintaan membanjir, angka sebenarnya bisa lebih tinggi.</p>
             </details>
           </>
@@ -326,24 +334,24 @@ export default async function OpsPage({ searchParams }: PageProps<"/admin/ops">)
             <caption className="sr-only">Email keluar dalam 24 jam terakhir menurut jenis dan hasilnya</caption>
             <TableHeader>
               <TableRow>
-                <TableHead>Jenis</TableHead>
+                <TableHead className="min-w-44">Jenis</TableHead>
                 <TableHead numeric>Terkirim</TableHead>
                 <TableHead numeric>Menunggu</TableHead>
                 <TableHead numeric>Belum diketahui</TableHead>
                 <TableHead numeric>Gagal atau ditolak</TableHead>
-                <TableHead numeric>Kedaluwarsa</TableHead>
+                <TableHead numeric className="sm:max-lg:hidden">Kedaluwarsa</TableHead>
                 <TableHead>Terakhir terkirim</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
               {mail.rows.map((r) => (
                 <TableRow key={r.kind} data-testid={`mail-${r.kind}`}>
-                  <TableCell place="name" className="font-medium whitespace-normal">{MAIL_LABEL[r.kind]}</TableCell>
+                  <TableCell place="name" className="min-w-44 font-medium whitespace-normal">{MAIL_LABEL[r.kind]}</TableCell>
                   <TableCell numeric place="amount">{angka(r.accepted)}<span className="sm:hidden"> terkirim</span></TableCell>
-                  <TableCell numeric place="fact" className="max-sm:text-left">{angka(r.pending)}<span className="sm:hidden"> menunggu · {angka(r.unknown)} belum diketahui · {angka(r.refused)} gagal atau ditolak · {angka(r.expired)} kedaluwarsa</span></TableCell>
+                  <TableCell numeric place="fact" className="whitespace-normal max-sm:text-left">{angka(r.pending)}<span className="sm:hidden"> menunggu · {angka(r.refused)} gagal · {angka(r.unknown)} belum diketahui{r.expired > 0 ? ` · ${angka(r.expired)} kedaluwarsa` : ""}</span></TableCell>
                   <TableCell numeric className={r.unknown > 0 ? "font-medium text-warning" : undefined}>{angka(r.unknown)}</TableCell>
                   <TableCell numeric className={r.refused > 0 ? "font-medium text-destructive" : undefined}>{angka(r.refused)}</TableCell>
-                  <TableCell numeric>{angka(r.expired)}</TableCell>
+                  <TableCell numeric className="sm:max-lg:hidden">{angka(r.expired)}</TableCell>
                   <TableCell>{r.lastAcceptedAt ? <time dateTime={r.lastAcceptedAt.toISOString()}>{tanggal(r.lastAcceptedAt)}</time> : "Belum pernah"}</TableCell>
                 </TableRow>
               ))}
@@ -367,19 +375,19 @@ export default async function OpsPage({ searchParams }: PageProps<"/admin/ops">)
                 <TableHead numeric>Gagal</TableHead>
                 <TableHead numeric>Menunggu</TableHead>
                 <TableHead numeric>Terkirim</TableHead>
-                <TableHead numeric>Simulasi</TableHead>
+                <TableHead numeric className="sm:max-lg:hidden">Simulasi</TableHead>
                 <TableHead>Terakhir terkirim</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
               {signals.map((r) => (
                 <TableRow key={`${r.storeId}-${r.provider}`} data-testid="signal-row">
-                  <TableCell place="name" className="font-medium whitespace-normal"><Link href={`/admin/stores/${r.storeId}`} className="inline-flex min-h-6 items-center [overflow-wrap:anywhere] underline-offset-4 hover:underline">{r.storeName}</Link></TableCell>
+                  <TableCell place="name" className="min-w-36 font-medium whitespace-normal"><Link href={`/admin/stores/${r.storeId}`} className="inline-flex min-h-6 items-center [overflow-wrap:anywhere] underline-offset-4 hover:underline max-sm:min-h-11">{r.storeName}</Link></TableCell>
                   <TableCell place="state">{SIGNAL_LABEL[r.provider]}</TableCell>
                   <TableCell numeric place="amount" className={r.failed ? "font-semibold text-destructive" : undefined}>{angka(r.failed)}<span className="sm:hidden"> gagal</span></TableCell>
-                  <TableCell numeric place="fact" className="max-sm:text-left">{angka(r.pending)}<span className="sm:hidden"> menunggu · {angka(r.sent)} terkirim{r.simulated > 0 && ` · ${angka(r.simulated)} simulasi`}</span></TableCell>
+                  <TableCell numeric place="fact" className="whitespace-normal max-sm:text-left">{angka(r.pending)}<span className="sm:hidden"> menunggu · {angka(r.sent)} terkirim{r.simulated > 0 && ` · ${angka(r.simulated)} simulasi`}</span></TableCell>
                   <TableCell numeric>{angka(r.sent)}</TableCell>
-                  <TableCell numeric>{angka(r.simulated)}</TableCell>
+                  <TableCell numeric className="sm:max-lg:hidden">{angka(r.simulated)}</TableCell>
                   <TableCell>{r.lastSentAt ? <time dateTime={r.lastSentAt.toISOString()}>{tanggal(r.lastSentAt)}</time> : "Belum pernah"}</TableCell>
                 </TableRow>
               ))}
@@ -405,11 +413,11 @@ export default async function OpsPage({ searchParams }: PageProps<"/admin/ops">)
               {active.length === 0 ? <Nothing>Tidak ada laporan atau error dalam 7 hari terakhir.</Nothing> : <FunctionTable rows={active} canLogs={g.caps.includes("logs.read")} />}
               {quiet.length > 0 && (
                 <details className="text-sm">
-                  <summary className="w-fit cursor-pointer py-1 font-medium underline-offset-4 hover:underline">{quiet.length} halaman tanpa laporan dan error</summary>
+                  <summary className="inline-flex min-h-6 w-fit cursor-pointer items-center py-1 font-medium underline-offset-4 hover:underline max-sm:min-h-11">{quiet.length} halaman tanpa laporan dan error</summary>
                   <ul className="mt-2 grid gap-x-6 sm:grid-cols-2 xl:grid-cols-3">
                     {quiet.map((r) => (
                       <li key={r.pageId}>
-                        <Link className="inline-flex min-h-7 items-center text-muted-foreground underline-offset-4 hover:underline" href={`/admin/issues?pageId=${r.pageId}`}>{r.pageId} · {r.title}</Link>
+                        <Link className="inline-flex min-h-7 items-center text-muted-foreground underline-offset-4 hover:underline max-sm:min-h-11" href={`/admin/issues?pageId=${r.pageId}`}>{r.pageId} · {r.title}</Link>
                       </li>
                     ))}
                   </ul>
@@ -420,7 +428,7 @@ export default async function OpsPage({ searchParams }: PageProps<"/admin/ops">)
         </ConsoleSection>
       )}
 
-      {canRead && <p className="text-sm text-muted-foreground" data-testid="backup-note">Backup belum terpantau di sini. Cek di server: <code>pnpm db:backup</code>, <code>pnpm db:restore-rehearsal</code>.</p>}
+      {canRead && <p className="text-sm text-muted-foreground" data-testid="backup-note">Backup belum terpantau di sini, jadi cek langsung di server.</p>}
     </section>
   );
 }

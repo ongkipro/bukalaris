@@ -9,7 +9,7 @@ import { Label } from "@/components/ui/label";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { CsrfField } from "@/lib/auth-csrf-form";
 import { angka } from "@/lib/format";
-import { useActionState, useState } from "react";
+import { useActionState, useEffect, useRef, useState } from "react";
 import { saveStockCountAction, type StockCountState } from "./actions";
 
 export type CountRow = { variantId: number; productId: number; name: string; detail: string; unchecked?: number; stock: number; cover: string | null };
@@ -21,9 +21,25 @@ export type CountRow = { variantId: number; productId: number; name: string; det
 export function StockCountForm({ rows: loaded }: { rows: CountRow[] }) {
   const [rows] = useState(loaded); // never refreshed under the seller's hands: a newer stock would silently pass the check
   const [state, action] = useActionState(saveStockCountAction, {} as StockCountState);
+  const formRef = useRef<HTMLFormElement>(null);
+  useEffect(() => {
+    if (!state.error && !state.refused && state.saved === undefined) return;
+    const form = formRef.current;
+    if (!form) return;
+    const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const behavior = reduce ? "auto" : "smooth";
+    const invalid = form.querySelector<HTMLElement>('[aria-invalid="true"]');
+    const notice = form.querySelector<HTMLElement>('[role="alert"], [role="status"]');
+    if (invalid) {
+      invalid.focus({ preventScroll: true });
+      invalid.scrollIntoView({ block: "center", behavior });
+    } else if (notice) {
+      notice.scrollIntoView({ block: "center", behavior });
+    }
+  }, [state]);
   if (!rows.length) return <Nothing>Tidak ada stok yang bisa dihitung di halaman ini.</Nothing>;
   return (
-    <form action={action} aria-label="Hitung stok" className="grid min-w-0 gap-5">
+    <form ref={formRef} action={action} aria-label="Hitung stok" className="grid min-w-0 gap-5">
       <CsrfField />
       {state.error && <NoticeMessage tone="error">{state.error}</NoticeMessage>}
       {!state.error && state.refused ? (

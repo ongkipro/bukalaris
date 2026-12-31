@@ -37,7 +37,7 @@ export default async function NewStorePage() {
           <div className="grid gap-2">
             <Label htmlFor="slug">Slug</Label>
             <Input id="slug" name="slug" required maxLength={60} pattern="[a-z0-9]+(-[a-z0-9]+)*" aria-describedby="slug-help" placeholder="toko-c" />
-            <p id="slug-help" className="text-xs text-muted-foreground">Alamat toko: huruf kecil, angka dan tanda hubung.</p>
+            <p id="slug-help" className="text-xs text-muted-foreground">Jadi alamat toko di internet: huruf kecil, angka, dan tanda hubung.</p>
           </div>
           <div className="grid gap-2">
             <Label htmlFor="ownerEmail">Email pemilik</Label>
@@ -46,7 +46,7 @@ export default async function NewStorePage() {
           </div>
           {g.caps.includes("billing.manage") && (
             <details className="group text-sm">
-              <summary className="min-h-6 w-fit cursor-pointer font-medium">Toko VIP, gratis</summary>
+              <summary className="inline-flex min-h-6 w-fit cursor-pointer items-center font-medium max-sm:min-h-11">Toko VIP, gratis</summary>
               <fieldset className="mt-3 grid gap-4" data-testid="new-store-vip">
                 <legend className="sr-only">Toko VIP, gratis</legend>
                 <label className={checkRowClass}>

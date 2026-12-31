@@ -33,7 +33,7 @@ export async function DeviceList({ page, csrf }: { page: "/account/security" | "
                   <CsrfField token={csrf} />
                   <input type="hidden" name="page" value={page} />
                   <input type="hidden" name="session" value={d.id} />
-                  <SubmitButton variant="outline" size="sm" pendingText="Mengeluarkan…" aria-label={`Keluarkan ${name}, ${since}`}>Keluarkan</SubmitButton>
+                  <SubmitButton variant="outline" size="sm" className="max-sm:h-11" pendingText="Mengeluarkan…" aria-label={`Keluarkan ${name}, ${since}`}>Keluarkan</SubmitButton>
                 </form>
               )}
             </li>
@@ -44,7 +44,7 @@ export async function DeviceList({ page, csrf }: { page: "/account/security" | "
         <form action={endSignIns}>
           <CsrfField token={csrf} />
           <input type="hidden" name="page" value={page} />
-          <SubmitButton variant="outline" pendingText="Mengeluarkan…">Keluarkan semua perangkat lain</SubmitButton>
+          <SubmitButton variant="outline" className="max-sm:h-11" pendingText="Mengeluarkan…">Keluarkan semua perangkat lain</SubmitButton>
         </form>
       )}
     </div>
