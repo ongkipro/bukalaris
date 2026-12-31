@@ -205,7 +205,7 @@ export default async function CheckoutPage({ searchParams }: PageProps<"/checkou
     const noCod = codOffered && !o.cod;
     return (
       <label key={o.courier} className={`${optionRow} ${corners}`}>
-        <input type="radio" name="courier" value={o.courier} defaultChecked={o.courier === defaultCourier?.courier} disabled={codOnly && !o.cod} data-courier-label={o.label} required className="size-4 shrink-0" />
+        <input type="radio" name="courier" value={o.courier} defaultChecked={o.courier === defaultCourier?.courier} disabled={codOnly && !o.cod} data-courier-label={o.label} data-no-cod={noCod || undefined} required className="size-4 shrink-0" />
         <span className="min-w-0 flex-1">
           <span className="block font-medium">{o.label}</span>
           {(o.etd || noCod) && <span className="block text-xs text-muted-foreground">{[o.etd, noCod && "Tidak melayani COD"].filter(Boolean).join(" · ")}</span>}
