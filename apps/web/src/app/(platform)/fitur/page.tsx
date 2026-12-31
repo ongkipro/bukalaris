@@ -216,8 +216,8 @@ export default function FiturPage() {
           </Link>
         </div>
 
-        <div className="grid items-stretch gap-6 rounded-xl bg-white p-5 shadow-xs sm:p-8 lg:grid-cols-[minmax(0,1.8fr)_minmax(0,1fr)]">
-          <figure className="grid content-between gap-3">
+        <div className="grid items-start gap-6 rounded-xl bg-white p-5 shadow-xs sm:p-8 lg:grid-cols-[minmax(0,1.8fr)_minmax(0,1fr)]">
+          <figure className="grid content-start gap-3">
             {/* eslint-disable-next-line @next/next/no-img-element -- local static WebP import */}
             <img
               src={sellerHome.src}
@@ -227,12 +227,12 @@ export default function FiturPage() {
               loading="lazy"
               className="h-auto w-full rounded-lg border border-border"
             />
-            <figcaption className="text-xs text-muted-foreground">
+            <figcaption className="text-sm leading-relaxed text-muted-foreground">
               Ringkasan Seller Admin: alur pesanan dari konfirmasi sampai selesai, dan pesanan yang perlu ditangani lebih dulu.
             </figcaption>
           </figure>
 
-          <figure className="grid content-between gap-3 border-t border-border pt-6 lg:border-t-0 lg:border-l lg:pt-0 lg:pl-8">
+          <figure className="grid content-start gap-3 border-t border-border pt-6 lg:border-t-0 lg:border-l lg:pt-0 lg:pl-8">
             <div className="mx-auto w-full max-w-52">
               {/* eslint-disable-next-line @next/next/no-img-element -- local static WebP import */}
               <img
@@ -244,7 +244,7 @@ export default function FiturPage() {
                 className="h-auto w-full rounded-lg border border-border"
               />
             </div>
-            <figcaption className="text-xs text-muted-foreground">
+            <figcaption className="text-sm leading-relaxed text-muted-foreground">
               Etalase toko di layar ponsel dengan halaman promo, voucher, dan flash sale.
             </figcaption>
           </figure>

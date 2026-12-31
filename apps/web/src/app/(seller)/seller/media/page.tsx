@@ -45,10 +45,10 @@ export default async function StoreImagesPage({ searchParams }: PageProps<"/sell
           <EmptyState title="Belum ada gambar">Dipakai untuk banner dan landing page.</EmptyState>
         ) : (
           <ul className="grid grid-cols-2 gap-x-3 gap-y-5 sm:grid-cols-3 md:grid-cols-4" data-testid="store-images">
-            {images.map((i) => (
+            {images.map((i, idx) => (
               <li key={i.id} className="grid min-w-0 content-start gap-1.5">
                 {/* eslint-disable-next-line @next/next/no-img-element -- our own media route at the smallest stored width */}
-                <img src={i.src} alt={i.alt || `Gambar ${i.id}`} width={i.width} height={i.height} loading="lazy" decoding="async" className="aspect-[4/3] w-full rounded-lg bg-muted object-cover" />
+                <img src={i.src} alt={i.alt || `Gambar ${i.id}`} width={i.width} height={i.height} loading={idx < 8 ? undefined : "lazy"} decoding={idx < 8 ? undefined : "async"} className="aspect-[4/3] w-full rounded-lg bg-muted object-cover" />
                 <div className="flex items-start justify-between gap-1">
                   <div className="grid min-w-0 flex-1 gap-0.5 pt-1 text-xs">
                     <p className="line-clamp-2 wrap-anywhere">{i.alt || <span className="italic text-muted-foreground">Tanpa teks alternatif</span>}</p>

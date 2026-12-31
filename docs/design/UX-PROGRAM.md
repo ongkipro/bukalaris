@@ -25,6 +25,7 @@ Each lane works in its own worktree on the same snapshot. Nothing enters the mai
 | U4 | Seller Admin: money, reports, settings | finance, analytics, payments, shipping, affiliates, marketing, members, billing, settings, help | Accepted 2026-12-31 |
 | U5 | Owner console | `/admin/**` | Accepted 2026-12-31 |
 | U6 | Buyer pages and Affiliate Portal | `/o/<token>`, sign-in and recovery pages, `/affiliate/**` | Accepted 2026-12-31 |
+| U7 | Every page and sub page once more, photographed at 390, 768 and 1366 px | all surfaces | Accepted 2027-01-01 |
 
 ## What every stage delivers
 
@@ -58,3 +59,4 @@ Each lane works in its own worktree on the same snapshot. Nothing enters the mai
 | 2026-12-31 | U, R | U4: every setting shows whether it is done, money figures name their period and date, the tick bar of COD payouts stays in sight, a courier row opens its orders. Corrected in review: the note that Bukalaris can still change a store address before the first order was gone. |
 | 2026-12-31 | U, R | U5: jump links on long pages, the step that suspends stands last, one warning box on the home page, quiet zeros, plain words for internal terms, larger targets on phones. Corrected in review: a note said the team checks the backups regularly, which nothing proves. |
 | 2026-12-31 | U, R | U6: what to pay and where stands first on an unpaid order, the cash for COD with a message to copy for whoever is at home, where the parcel is now, older courier steps folded, copying that works without the clipboard permission, a first step for a new affiliate. The return page link was adapted to the new store address. |
+| 2027-01-01 | U, R | U7: about 170 routes and states photographed before and after; most were fine. Repaired: a line on the returns page that broke apart on phones, targets below 24 px, the first pictures of the media library, a link on Langganan that led to itself, a label over the promo collections, two-step sign-in under its own heading. In review: words about affiliate codes, which no longer exist (D-113), went from two more places. |

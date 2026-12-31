@@ -60,7 +60,7 @@ export function LegalPage({
                   <li key={item.id}>
                     <a
                       href={`#${item.id}`}
-                      className="flex min-h-8 items-start gap-2 rounded-md px-2 py-1.5 text-muted-foreground transition-colors hover:bg-accent hover:text-accent-foreground"
+                      className="flex min-h-11 items-center gap-2 rounded-md px-2 py-1.5 text-muted-foreground transition-colors hover:bg-accent hover:text-accent-foreground lg:min-h-8 lg:items-start"
                     >
                       <span className="shrink-0 tabular-nums text-xs leading-5 text-muted-foreground">{idx + 1}.</span>
                       <span className="min-w-0 leading-5 [overflow-wrap:anywhere]">{item.label}</span>
@@ -100,7 +100,7 @@ export function LegalPage({
                     <dd>
                       <a
                         href="mailto:agent@teman.asia"
-                        className="inline-flex min-h-6 items-center font-medium text-primary underline underline-offset-4 [overflow-wrap:anywhere]"
+                        className="inline-flex min-h-11 items-center font-medium text-primary underline underline-offset-4 [overflow-wrap:anywhere] sm:min-h-6"
                       >
                         agent@teman.asia
                       </a>
@@ -113,7 +113,7 @@ export function LegalPage({
                         href="https://wa.me/6282136093430"
                         target="_blank"
                         rel="noopener noreferrer"
-                        className="inline-flex min-h-6 items-center font-medium text-primary underline underline-offset-4 tabular-nums"
+                        className="inline-flex min-h-11 items-center font-medium text-primary underline underline-offset-4 tabular-nums sm:min-h-6"
                       >
                         0821-3609-3430
                       </a>

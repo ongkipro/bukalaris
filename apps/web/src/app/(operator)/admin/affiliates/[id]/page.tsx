@@ -190,7 +190,7 @@ export default async function AffiliateAccountPage({ params, searchParams }: Pag
           title={d.status === "suspended" ? "Pulihkan akun afiliator" : "Tangguhkan akun afiliator"}
           description={!switchable
             ? `Akun berstatus ${affiliateAccountStatusLabel[d.status] ?? d.status}: tidak bisa ditangguhkan atau dipulihkan dari sini.`
-            : d.status === "suspended" ? "Tautan dan kode berlaku lagi di toko yang keanggotaannya aktif." : "Tautan, kode dan atribusi baru berhenti di semua toko."}
+            : d.status === "suspended" ? "Tautan berlaku lagi di toko yang keanggotaannya aktif." : "Tautan dan atribusi baru berhenti di semua toko."}
           action={switchable && (
             <AccountStep
               name="tangguh"
@@ -200,7 +200,7 @@ export default async function AffiliateAccountPage({ params, searchParams }: Pag
               submit={d.status === "suspended" ? (
                 <SubmitButton pendingText="Memulihkan…">Pulihkan akun</SubmitButton>
               ) : (
-                <ConfirmSubmit variant="destructive" title="Tangguhkan akun afiliator ini?" message="Tautan, kode dan atribusi baru berhenti di semua toko. Komisi yang sudah tercatat tetap ada.">Tangguhkan akun</ConfirmSubmit>
+                <ConfirmSubmit variant="destructive" title="Tangguhkan akun afiliator ini?" message="Tautan dan atribusi baru berhenti di semua toko. Komisi yang sudah tercatat tetap ada.">Tangguhkan akun</ConfirmSubmit>
               )}
             >
               <CaseReasonFields

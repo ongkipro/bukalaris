@@ -3520,3 +3520,8 @@ the one failure was the sign-in limit above. Screens were read at 320 px and des
 - Second review, of the repairs only: changes required again. A trigger of the caller's own could still lower the buyers' counter once a corrected phone had left one use over, and two at once could lower it further. Now the release runs as the owner of the tables and a guard on both counters refuses everybody else, so neither the depth of a trigger nor a race matters. Without that guard a named test failed. **This last repair was not reviewed by anyone else.**
 - The second review also named an order on hold that has a proof or an online bill. It cannot exist: the database refuses `awaiting_payment` to `on_hold` (`order_status_guard`). The check stands in the service anyway. Voucher use after an expiry and after a replacement is held by `t88-unpaid-expiry.test.ts` and `t222-replace-order.test.ts`.
 - T-232, bug sweep by a separate agent, reviewed here: about 1,200 pages as visitor, owner, staff, admin and affiliate, and 7,400 requests with odd addresses against a production build. Eight defects repaired, six small ones listed as T-235. Another store's ids answered 404 on every kind tried. Each of the seven browser tests failed without its repair.
+
+## 2027-01-01 — #101 and #102 merged, staging, and stage U7
+
+- #101 (`f6125599`) and #102 (`4f104310`) merged with all eight checks green. The last repair of #102, the guard that lets only the owner of the tables lower a voucher counter, had no independent review; the owner accepted that.
+- U7 by AGY, reviewed here: 14 files, wording and layout only. Its reports: public site, storefront and checkout, Seller Admin, Owner console, Affiliate Portal.

@@ -35,28 +35,34 @@ export default async function SecurityPage({ searchParams }: PageProps<"/account
       </p>
       {/* A refused CSRF check redirects here with `?error=` (review P3). */}
       <Notice error={error} saved={savedText} savedText={savedText} />
-      {user.twoFactorEnabled ? (
-        <>
-          <p className="text-sm">
-            Setiap kali masuk, kamu diminta kode dari aplikasi autentikator. Kode cadangan yang kamu simpan dapat dipakai jika
-            aplikasi tidak tersedia.
-          </p>
-          <Link href={target} className="inline-flex min-h-11 w-fit items-center rounded-sm py-1 text-sm text-primary underline underline-offset-4 outline-none hover:decoration-2 focus-visible:ring-3 focus-visible:ring-ring/50 sm:min-h-6">
-            Lanjut ke {target === "/admin" ? "Owner console" : "Seller Admin"}
-          </Link>
-          <MfaManage canDisable={!(await isStaffIdentity(user.id))} csrf={csrf} />
-        </>
-      ) : (
-        <>
-          <Notice saved={mfa === "off" ? "1" : undefined} savedText="Verifikasi dua langkah dinonaktifkan. Pemberitahuan dikirim ke email akun." />
-          {!isOperator && (
-            <Link href={target} className="inline-flex min-h-11 w-fit items-center rounded-sm py-1 text-sm text-primary underline underline-offset-4 outline-none hover:decoration-2 focus-visible:ring-3 focus-visible:ring-ring/50 sm:min-h-6">
-              Kembali ke Seller Admin
-            </Link>
-          )}
-          <SecurityEnrol email={user.email} next={target} />
-        </>
+      {!user.twoFactorEnabled && (
+        <Notice saved={mfa === "off" ? "1" : undefined} savedText="Verifikasi dua langkah dinonaktifkan. Pemberitahuan dikirim ke email akun." />
       )}
+      {user.twoFactorEnabled ? (
+        <Link href={target} className="inline-flex min-h-11 w-fit items-center rounded-sm py-1 text-sm text-primary underline underline-offset-4 outline-none hover:decoration-2 focus-visible:ring-3 focus-visible:ring-ring/50 sm:min-h-6">
+          Lanjut ke {target === "/admin" ? "Owner console" : "Seller Admin"}
+        </Link>
+      ) : (
+        !isOperator && (
+          <Link href={target} className="inline-flex min-h-11 w-fit items-center rounded-sm py-1 text-sm text-primary underline underline-offset-4 outline-none hover:decoration-2 focus-visible:ring-3 focus-visible:ring-ring/50 sm:min-h-6">
+            Kembali ke Seller Admin
+          </Link>
+        )
+      )}
+      <section aria-labelledby="mfa-heading" className="grid gap-3 border-t pt-4">
+        <h2 id="mfa-heading" className="font-medium">Verifikasi dua langkah</h2>
+        {user.twoFactorEnabled ? (
+          <>
+            <p className="text-sm">
+              Setiap kali masuk, kamu diminta kode dari aplikasi autentikator. Kode cadangan yang kamu simpan dapat dipakai jika
+              aplikasi tidak tersedia.
+            </p>
+            <MfaManage canDisable={!(await isStaffIdentity(user.id))} csrf={csrf} />
+          </>
+        ) : (
+          <SecurityEnrol email={user.email} next={target} />
+        )}
+      </section>
       <section aria-labelledby="password-heading" className="grid gap-3 border-t pt-4">
         <h2 id="password-heading" className="font-medium">Ganti kata sandi</h2>
         <PasswordForm page="/account/security" csrf={csrf} />

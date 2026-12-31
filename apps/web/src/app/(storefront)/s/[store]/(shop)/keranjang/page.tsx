@@ -86,7 +86,7 @@ export default async function CartPage({ params, searchParams }: PageProps<"/s/[
                     {/* An unpublished product has no page to link to. */}
                     {l.available ? <Link href={href} tabIndex={-1} className="@xl:row-span-2">{image}</Link> : <div className="@xl:row-span-2">{image}</div>}
                     <div className="min-w-0 wrap-anywhere">
-                      {l.available ? <Link href={href} className="font-medium underline-offset-4 hover:underline">{l.productTitle}</Link> : <span className="font-medium">{l.productTitle}</span>}
+                      {l.available ? <Link href={href} className="inline-flex min-h-6 items-center font-medium underline-offset-4 hover:underline">{l.productTitle}</Link> : <span className="font-medium">{l.productTitle}</span>}
                       {l.productKind === "digital" && <span className="ml-1.5 inline-block rounded bg-muted px-1.5 py-0.5 text-xs font-medium text-muted-foreground">Digital</span>}
                       <p className="mt-0.5 text-sm text-muted-foreground">{l.variantTitle}</p>
                       <p className="mt-1 flex flex-wrap items-baseline gap-x-2 tabular-nums">

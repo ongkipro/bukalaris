@@ -51,7 +51,7 @@ export const OUTCOME_TEXT: Record<string, (n: number | null) => string> = {
   mfa_reset_done: () => "Verifikasi dua langkah direset dan kontak yang tercatat diberi tahu. Pengguna mendaftarkannya lagi saat masuk.",
   mfa_reset_cancelled: () => "Persetujuan ditolak, dibatalkan, atau kedaluwarsa; permintaan reset dibatalkan dan tidak ada yang direset.",
   affiliate_suspended: () => "Akun afiliator ditangguhkan di semua toko: tautan, kode dan atribusi baru berhenti. Komisi yang sudah tercatat tidak berubah.",
-  affiliate_reinstated: () => "Penangguhan akun afiliator dicabut. Tautan dan kode berlaku lagi di toko yang keanggotaannya aktif.",
+  affiliate_reinstated: () => "Penangguhan akun afiliator dicabut. Tautan berlaku lagi di toko yang keanggotaannya aktif.",
   case_opened: () => "Kasus dibuka.",
   case_moved: () => "Status kasus diperbarui.",
   case_assigned: () => "Petugas kasus diperbarui.",

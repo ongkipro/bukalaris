@@ -4,6 +4,7 @@ import { LIVE_ANSWER } from "@/components/console-nav";
 import type { LateOrders } from "@bukalaris/db";
 import { ClockIcon, TriangleAlertIcon } from "lucide-react";
 import Link from "next/link";
+import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
 
 /** The focus outline takes the colour of the text: the blue one cannot be seen on the red bar. */
@@ -50,5 +51,15 @@ export function LateOrdersBar({ late: rendered, hrefs, renew }: { late: LateOrde
         </aside>
       ) : null}
     </div>
+  );
+}
+
+/** Hides the redundant "Lihat langganan" link when the seller is already on `/seller/billing`. */
+export function BillingBannerLink({ label }: { label: string }) {
+  if (usePathname() === "/seller/billing") return null;
+  return (
+    <Link href="/seller/billing" className="inline-flex min-h-6 shrink-0 items-center font-medium underline underline-offset-4 max-sm:min-h-11">
+      {label}
+    </Link>
   );
 }

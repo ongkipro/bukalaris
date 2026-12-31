@@ -64,7 +64,7 @@ export function AdminShell({
       <header data-shell-bar className="z-30 bg-shell text-shell-foreground lg:sticky lg:top-0 print:hidden">
         <div className="flex h-14 items-center gap-1 px-3 text-sm sm:gap-2 sm:px-4 lg:h-16 lg:gap-0 lg:pr-6 lg:pl-0">
           {hasNav && <ShellMenuButton />}
-          <Link href={home} className={cn("flex min-w-0 shrink-0 items-baseline gap-1.5 rounded-sm text-lg font-bold tracking-tight max-lg:min-h-11 max-lg:items-center max-[25rem]:flex-col max-[25rem]:items-start max-[25rem]:justify-center max-[25rem]:gap-0 max-[25rem]:leading-tight lg:w-64 lg:px-6", context && hasNav && "max-lg:hidden")}>
+          <Link href={home} className={cn("flex min-w-0 shrink-0 items-baseline gap-1.5 rounded-sm text-lg font-bold tracking-tight max-lg:min-h-11 max-lg:items-center max-[25rem]:flex-col max-[25rem]:items-start max-[25rem]:justify-center max-[25rem]:gap-0 max-[25rem]:leading-tight lg:min-h-9 lg:w-64 lg:items-center lg:px-6", context && hasNav && "max-lg:hidden")}>
             <Logo className="h-4" />
             <span className="truncate text-sm font-medium text-shell-muted max-[25rem]:text-xs">{brand}</span>
           </Link>
