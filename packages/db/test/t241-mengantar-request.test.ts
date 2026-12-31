@@ -307,7 +307,7 @@ describe("T-241 the worker", () => {
     await due(id);
     await runMengantarRequest(platform, id, port);
     expect(await req(id), "busy says nothing about the first call").toMatchObject({ state: "unknown", resultCode: "busy" });
-    await admin.update(user).set({ email: "baru@test.local", name: "Nama Baru" }).where(eq(user.id, s.ownerId));
+    await admin.update(user).set({ name: "Nama Baru" }).where(eq(user.id, s.ownerId));
     await due(id);
     expect(await runMengantarRequest(platform, id, port)).toEqual({ state: "connected" });
     const sent = port.calls.filter((c) => c.call === "open").map((c) => c.arg);
@@ -521,5 +521,133 @@ describe("T-241 the worker", () => {
     await runOnce(platform, { workerId: "T241", batch: 50 });
     expect(port.calls).toEqual([]);
     expect(await requests()).toEqual([]);
+  });
+});
+
+// The findings of the independent review (2027-01-01).
+describe("T-241 what the review found", () => {
+  const SUBJECT = { action: "integrations.provider_key", subjectId: "mengantar" } as const;
+  const lost = async (s: S) => { const id = await ask(s); port.next.open.push(new Error("timeout")); await runMengantarRequest(platform, id, port); expect((await req(id)).state).toBe("unknown"); await due(id); return id; };
+  const demote = (s: S) => admin.execute(sql`update membership set role = 'staff' where user_id = ${s.ownerId}`);
+
+  it("the worker login re-seals a stored key and does nothing else with it: no other key, no other environment, no removal", async () => {
+    const s = await shop("toko-a"), t = await shop("toko-b");
+    await paste(s);
+    await runMengantarRequest(platform, await ask(t), port);
+    for (const x of [s, t]) {
+      const row = (await account(x.storeId))!;
+      const other = sealShippingKey("ANOTHER-KEY-0123456789abcdef", x.storeId, row.id, "seller_owned");
+      const set = (v: Partial<typeof storeShippingAccount.$inferInsert>) => code(platform.update(storeShippingAccount).set(v).where(own(x.storeId)));
+      expect(await set({ sealedKey: other.sealedKey }), "another text under the same ring key").toBe("42501");
+      expect(await set({ sealedKey: other.sealedKey, keyId: "t241", keyHint: "zzzz" }), "another hint").toBe("42501");
+      expect(await set({ environment: "production" })).toBe("42501");
+      expect(await set({ sealedKey: null, keyId: null, sealedAt: null, keyFingerprint: null, keyHint: null, status: "needs_key" })).toBe("42501");
+      expect((await account(x.storeId))!.sealedKey).toBe(row.sealedKey);
+    }
+  });
+
+  it("one step-up is one request, also inside one transaction", async () => {
+    const s = await shop("toko-a");
+    const p = await issueSellerStepUp(s.me, MENGANTAR_REQUEST_PROOF);
+    const add = async (tx: Parameters<Parameters<typeof withStore>[2]>[0], environment: string) => {
+      const [c] = await tx.execute<{ id: string }>(sql`insert into store_mengantar_consent (store_id, user_id, text_version, account_name, account_email, account_phone) values (${s.storeId}, ${s.ownerId}, 1, 'Budi', ${s.email}, '6281234567890') returning id`);
+      await tx.execute(sql`insert into store_mengantar_request (store_id, environment, consent_id, step_up_ref) values (${s.storeId}, ${environment}, ${c!.id}::bigint, ${p}::uuid)`);
+    };
+    const run = (envs: string[]) => code(withStore(db, s.storeId, async (tx) => {
+      await tx.execute(sql`update store_step_up_proof set consumed_at = now() where id = ${p}::uuid`);
+      for (const e of envs) await add(tx, e);
+    }));
+    expect(await run(["sandbox", "production"])).toBe("23505");
+    expect(await requests()).toHaveLength(0);
+    expect(await run(["sandbox"]), "the control").toBe("ok");
+  });
+
+  it("the seller login closes a request only together with the step-up of a pasted key", async () => {
+    const s = await shop("toko-a");
+    const id = await lost(s);
+    const close = (proofId?: string) => code(withStore(db, s.storeId, async (tx) => {
+      if (proofId) await tx.execute(sql`update store_step_up_proof set consumed_at = now() where id = ${proofId}::uuid`);
+      await tx.execute(sql`update store_mengantar_request set state = 'closed', generation = generation + 1 where id = ${id}`);
+    }));
+    expect(await close()).toBe("42501");
+    expect(await close(await issueSellerStepUp(s.me, MENGANTAR_REQUEST_PROOF)), "the proof of a request").toBe("42501");
+    expect((await req(id)).state).toBe("unknown");
+    expect(await close(await issueSellerStepUp(s.me, SUBJECT)), "the control").toBe("ok");
+  });
+
+  it("the version before, which does not know how a key arrived, can still replace a requested key by a pasted one", async () => {
+    const s = await shop("toko-a");
+    await runMengantarRequest(platform, await ask(s), port);
+    const row = (await account(s.storeId))!;
+    const k = sealShippingKey(PASTED, s.storeId, row.id, "seller_owned");
+    const old = (proofId: string | null) => code(withStore(db, s.storeId, async (tx) => {
+      if (proofId) await tx.execute(sql`update store_step_up_proof set consumed_at = now() where id = ${proofId}::uuid`);
+      await tx.execute(sql`update store_shipping_account set sealed_key = ${k.sealedKey}, key_id = ${k.keyId}, sealed_at = now(), key_fingerprint = 'hmac:p', key_hint = 'p', step_up_ref = ${proofId ?? row.stepUpRef}::uuid where id = ${row.id}`);
+    }));
+    expect(await old(null), "never without the step-up").toBe("42501");
+    expect(await old(await issueSellerStepUp(s.me, SUBJECT))).toBe("ok");
+    expect(await account(s.storeId)).toMatchObject({ connectedVia: "own_key", keyHint: "p" });
+  });
+
+  it("an owner who left after a lost answer gets no account: none is opened, and one that exists waits for a person", async () => {
+    const a = await shop("toko-a"), b = await shop("toko-b"), c = await shop("toko-c");
+    const none = await lost(a);
+    const before = count("open");
+    await demote(a);
+    expect(await runMengantarRequest(platform, none, port)).toEqual({ state: "closed" });
+    expect(await req(none)).toMatchObject({ state: "closed", resultCode: "owner_changed" });
+    expect(count("open"), "nothing was opened").toBe(before);
+
+    const made = await ask(b);
+    port.loseAnswer = true;
+    await runMengantarRequest(platform, made, port);
+    await due(made);
+    await demote(b);
+    expect(await runMengantarRequest(platform, made, port)).toEqual({ state: "restricted" });
+    expect(await account(b.storeId)).toBeUndefined();
+
+    // Leaves while the key is on its way: the database looks again when the key is written.
+    const late = await ask(c);
+    await expect(runMengantarRequest(platform, late, during("currentKey", () => demote(c)))).rejects.toThrow("mengantar request failed: 42501");
+    expect((await account(c.storeId))?.sealedKey ?? null).toBeNull();
+    await due(late);
+    expect(await runMengantarRequest(platform, late, port)).toEqual({ state: "restricted" });
+  });
+
+  it("a request that waits for a person holds its own environment only", async () => {
+    const s = await shop("toko-a");
+    const id = await ask(s);
+    port.next.open.push({ outcome: "restricted" });
+    await runMengantarRequest(platform, id, port);
+    expect((await req(id)).state).toBe("restricted");
+    expect(await code(ask(s, { environment: "production" }))).not.toBe("request_open");
+    expect(await ask(s)).toBe(id);
+  });
+
+  it("an old answer about Bukalaris itself does not stop everybody again", async () => {
+    vi.spyOn(console, "log").mockImplementation(() => {});
+    const s = await shop("toko-a");
+    const id = await ask(s);
+    port.next.open.push({ outcome: "blocked" });
+    const slow: MengantarAccountPort = { ...during("find", async () => {}), open: async (i) => { const r = await port.open(i); await paste(s); return r; } };
+    expect(await runMengantarRequest(platform, id, slow)).toEqual({ state: "superseded" });
+    expect((await mengantarAccountRequest(s.me)).available).toBe(true);
+  });
+
+  it("an unusable account id says nothing, and an unexpected error reaches the job without its text", async () => {
+    const s = await shop("toko-a");
+    const id = await lost(s);
+    for (const accountId of ["", "x".repeat(101)]) {
+      port.next.find.push({ outcome: "found", accountId });
+      const before = count("open");
+      expect(await runMengantarRequest(platform, id, port)).toMatchObject({ state: "unknown" });
+      expect(count("open")).toBe(before);
+      await due(id);
+    }
+    port.next.find.push({ outcome: "found", accountId: "secret-account\u0000" }); // the database refuses the text and quotes it
+    const err = await runMengantarRequest(platform, id, port).then(() => null, (e: Error) => e);
+    expect(err).toBeInstanceOf(Error);
+    expect(err!.message).toMatch(/^mengantar request failed: [A-Za-z0-9_]+$/);
+    expect(err!.cause).toBeUndefined();
   });
 });

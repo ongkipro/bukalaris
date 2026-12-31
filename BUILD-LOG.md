@@ -3604,3 +3604,12 @@ the one failure was the sign-in limit above. Screens were read at 320 px and des
   - The first version of the "pasted key replaced" test passed with the rule removed, because another rule refused first. It now brings a valid request, and fails without the rule.
 - The migration on a copy of the staging database (73 migrations, 6 stores, 626 orders, 16 shipping accounts): 77 migrations afterwards, every table with the same number of rows, two new empty tables, every account `own_key`, a planted waiting `shipping.account.provision` job gone. The copy was dropped.
 - Changed after reading it once more: the first build refused a pasted key while the outcome of a request was `unknown`. That went against ADR-0018 decision 2 (pasting never depends on this feature), and a job that had used its attempts would have locked the store out. A pasted key now closes a request in any state, the late answer is dropped, and the audit keeps the state the request left.
+- Independent review of part 1 (`ai-ask review claude`, one pass over a diff without the fake, the schema and the test bodies, 2027-01-01): changes required. Repaired, each with a test that failed when the rule was taken out:
+  - the worker login could overwrite, move or remove a stored key: it can only re-seal it now. The database cannot see that the text inside is the same;
+  - one step-up could stand behind two requests of one transaction;
+  - the seller login could close a request without a pasted key, which made room for a second account;
+  - an owner who left after a lost answer could still get an account: none is opened now, one that exists waits for a person, and the owner is checked again when the key is written;
+  - the version before could not replace a requested key by a pasted one;
+  - an unexpected error reached the job with its text; an account id that cannot be stored was used; a request that waits for a person blocked the other environment; an old answer could stop every store again.
+- Not changed: the check on `store_shipping_account` is added without `NOT VALID`, because the table has a few rows per store and the migration is one transaction. An active own account always has a key and an inactive one never (`shipping_account_seller_chk`), so the two ways to ask do not differ. A key that stays when only the environment changes keeps its origin.
+- An owner who changes the login e-mail while a request runs has to ask again: the consent named the old address.

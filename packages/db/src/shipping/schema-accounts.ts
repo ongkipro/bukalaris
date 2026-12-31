@@ -109,6 +109,7 @@ export const storeMengantarRequest = pgTable("store_mengantar_request", {
   foreignKey({ name: "store_mengantar_request_consent_fk", columns: [t.storeId, t.consentId], foreignColumns: [storeMengantarConsent.storeId, storeMengantarConsent.id] }),
   unique("store_mengantar_request_external_uq").on(t.externalId),
   unique("store_mengantar_request_consent_uq").on(t.consentId),
+  unique("store_mengantar_request_step_up_uq").on(t.stepUpRef),
   uniqueIndex("store_mengantar_request_open_uq").on(t.storeId, t.environment).where(sql`${t.state} in ('queued', 'unknown', 'key_pending', 'restricted')`),
   uniqueIndex("store_mengantar_request_account_uq").on(t.environment, t.providerAccountId).where(sql`${t.providerAccountId} is not null`),
   check("store_mengantar_request_external_chk", sql`${t.environment} in ('sandbox', 'production') and ${t.externalId} ~ ('^bukalaris:' || ${t.environment} || ':[0-9a-f-]{36}$')`),

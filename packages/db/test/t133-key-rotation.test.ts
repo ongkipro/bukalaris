@@ -475,7 +475,7 @@ describe("T-133 shipping ring rotation keeps what names the key (SEC-22, D-63)",
       await s.setSecret(`${SECRET}-${s.slug}`);
     }
     // The second store's account key cannot be opened, so the sweep skips it and its fingerprint stays as it is.
-    await platform.update(storeShippingAccount).set({ sealedKey: "AAAA.AAAA.AAAA" }).where(own(y.storeId));
+    await admin.update(storeShippingAccount).set({ sealedKey: "AAAA.AAAA.AAAA" }).where(own(y.storeId));
     vi.stubEnv("KEYRING_SHIPPING_CREDENTIALS", `t133:${newKey()},${SHIP_RING}`);
     vi.spyOn(console, "log").mockImplementation(() => {});
     expect(await resealShippingCredentials(platform)).toEqual({ changed: 1, failed: 1 });
@@ -496,7 +496,7 @@ describe("T-133 shipping ring rotation keeps what names the key (SEC-22, D-63)",
     }
     // The first store's account key and Webhook Secret are both damaged: neither opens.
     const first = stores[0]!.storeId;
-    await platform.update(storeShippingAccount).set({ sealedKey: "AAAA.AAAA.AAAA" }).where(own(first));
+    await admin.update(storeShippingAccount).set({ sealedKey: "AAAA.AAAA.AAAA" }).where(own(first));
     await platform.update(storeShippingSync).set({ sealedWebhookSecret: "AAAA.AAAA.AAAA" }).where(eq(storeShippingSync.storeId, first));
     vi.stubEnv("KEYRING_SHIPPING_CREDENTIALS", `t133:${newKey()},${SHIP_RING}`);
     const log = vi.spyOn(console, "log").mockImplementation(() => {});

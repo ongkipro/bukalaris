@@ -76,7 +76,9 @@ export async function requestMengantarAccount(scope: SellerScope, raw: unknown, 
   return withStore(scope.exec, scope.storeId, async (tx) => {
     await lockRequests(tx, scope.storeId);
     const stopped = await requestsStopped(tx);
-    const [open] = await openRequests(tx, scope.storeId);
+    const rows = await openRequests(tx, scope.storeId);
+    // One that waits for a person holds its own environment only.
+    const open = rows.find((r) => r.environment === input.environment) ?? rows.find((r) => r.state !== "restricted");
     if (open) {
       if (open.environment !== input.environment) throw new DomainError("request_open", "Masih ada permintaan akun kurir di lingkungan lain. Selesaikan atau batalkan dulu.");
       if (!stopped && open.state !== "restricted") {
@@ -102,7 +104,7 @@ export async function requestMengantarAccount(scope: SellerScope, raw: unknown, 
     const id = Number(made!.id);
     await audit(tx, scope, "courier_account.request.create", id, `environment=${input.environment}; consent=${input.textVersion}`);
     await enqueue(tx, { kind: MENGANTAR_REQUEST_JOB, storeId: scope.storeId, key: String(id), payload: { requestId: id } });
-    return (await openRequests(tx, scope.storeId))[0]!;
+    return (await openRequests(tx, scope.storeId)).find((r) => r.id === id)!;
   });
 }
 
@@ -167,7 +169,7 @@ export const mengantarAccountPort = (): MengantarAccountPort | null => port ?? (
 
 /** `retryAfterMs`: this round is not the last one. Without it the job is done, whatever the state says. */
 export type RequestRound = { state: MengantarRequestState | "gone" | "superseded"; stopped?: string; retryAfterMs?: number };
-type Claim = { id: number; storeId: number; storeName: string; userId: string; environment: "sandbox" | "production"; externalId: string; stepUpRef: string; name: string; email: string; phone: string; prior: MengantarRequestState; attempts: number; generation: number; accountId: string | null; accountRevision: number };
+type Claim = { id: number; storeId: number; storeName: string; userId: string; environment: "sandbox" | "production"; externalId: string; stepUpRef: string; name: string; email: string; phone: string; prior: MengantarRequestState; ownerIsCurrent: boolean; attempts: number; generation: number; accountId: string | null; accountRevision: number };
 
 /** Why no call may leave now, or null. A port and a courier connection of different kinds never mix, so a made-up key never meets the real provider. */
 async function stopReason(exec: Executor, environment: "sandbox" | "production", p: MengantarAccountPort | null): Promise<string | null> {
@@ -203,19 +205,17 @@ async function claim(db: Db, requestId: number, p: MengantarAccountPort | null):
     };
     const why = r.storeStatus !== "active" ? "store_inactive" : await stopReason(tx, r.environment, p);
     if (why) return stop(why);
-    const close = async (code: string): Promise<RequestRound> => {
-      const state = r.prior === "unknown" ? "restricted" : "closed"; // an account may exist: a person looks at it
+    const end = async (state: "closed" | "restricted", code: string): Promise<RequestRound> => {
       await tx.update(REQ).set({ state, resultCode: code, generation: r.generation + 1, updatedAt: now() }).where(eq(REQ.id, r.id));
       return { state };
     };
     const [account] = await tx.select({ status: SHIP.status, revision: SHIP.revision }).from(SHIP).where(and(eq(SHIP.storeId, r.storeId), eq(SHIP.kind, "seller_owned")));
-    if (account?.status === "active") return close("own_key");
-    if (r.prior === "queued") {
-      const [owner] = await tx.select({ id: user.id }).from(user).innerJoin(membership, and(eq(membership.userId, user.id), eq(membership.storeId, r.storeId), eq(membership.role, "owner"))).where(and(eq(user.id, r.userId), eq(user.email, r.email), eq(user.emailVerified, true)));
-      if (!owner) return close("owner_changed");
-    }
+    if (account?.status === "active") return end("closed", "own_key");
+    const [owner] = await tx.select({ id: user.id }).from(user).innerJoin(membership, and(eq(membership.userId, user.id), eq(membership.storeId, r.storeId), eq(membership.role, "owner"))).where(and(eq(user.id, r.userId), eq(user.email, r.email), eq(user.emailVerified, true)));
+    // The money of the account goes to whoever holds that e-mail. An account that exists already waits for a person; after `unknown` the lookup decides.
+    if (!owner && r.prior !== "unknown") return end(r.accountId ? "restricted" : "closed", "owner_changed");
     const [c] = await tx.update(REQ).set({ state: r.prior === "queued" ? "unknown" : r.prior, attempts: r.attempts + 1, generation: r.generation + 1, leaseUntil: inMs(LEASE_MS), nextTryAt: null, resultCode: null, updatedAt: now() }).where(eq(REQ.id, r.id)).returning({ attempts: REQ.attempts, generation: REQ.generation });
-    return { ...r, ...c!, accountRevision: account?.revision ?? 0 };
+    return { ...r, ...c!, ownerIsCurrent: !!owner, accountRevision: account?.revision ?? 0 };
   });
 }
 
@@ -225,9 +225,15 @@ async function settle(exec: Executor, c: Claim, set: Partial<Record<keyof typeof
   return rows.length === 1;
 }
 
-const answer = async <T extends { outcome: string }>(call: () => Promise<T>): Promise<T | { outcome: "unknown" }> => {
+/** What `result_code` can hold; any other code is only "it did not connect". */
+const resultCode = (code: string) => (/^[a-z_]{1,40}$/.test(code) ? code : "not_connected");
+/** The account ids the row can hold. Anything else is an answer that says nothing. */
+const usable = (r: { accountId?: string }) => r.accountId === undefined || (r.accountId.trim() !== "" && r.accountId.length <= 100);
+
+const answer = async <T extends { outcome: string; accountId?: string }>(call: () => Promise<T>): Promise<T | { outcome: "unknown" }> => {
   try {
-    return await call();
+    const r = await call();
+    return usable(r) ? r : { outcome: "unknown" };
   } catch {
     return { outcome: "unknown" }; // the text of the error is never read: it may carry what the provider said
   }
@@ -235,6 +241,14 @@ const answer = async <T extends { outcome: string }>(call: () => Promise<T>): Pr
 
 /** One round of a request: look up, open, prove the account is ours, fetch its key, connect. Every provider call is outside a transaction. */
 export async function runMengantarRequest(db: Db, requestId: number, p: MengantarAccountPort | null = mengantarAccountPort()): Promise<RequestRound> {
+  try {
+    return await round(db, requestId, p);
+  } catch (err) {
+    throw new MengantarRequestFailed(err);
+  }
+}
+
+async function round(db: Db, requestId: number, p: MengantarAccountPort | null): Promise<RequestRound> {
   const claimed = await claim(db, requestId, p);
   if (!("externalId" in claimed) || !p) return claimed as RequestRound;
   const c = claimed;
@@ -253,9 +267,13 @@ export async function runMengantarRequest(db: Db, requestId: number, p: Menganta
         return done("restricted", { resultCode: "restricted" });
       case "blocked":
         // About Bukalaris, not about this store: its attempt does not count, and every other request stops at its next claim.
-        await db.update(providerLiveSetting).set({ accountRequestsBlockedAt: sql`coalesce(${providerLiveSetting.accountRequestsBlockedAt}, now())` }).where(eq(providerLiveSetting.provider, "mengantar"));
-        console.log(JSON.stringify({ ts: new Date().toISOString(), level: "error", event: "shipping.account_request.blocked", storeId: c.storeId }));
-        return { ...(await done(known(), { resultCode: "blocked", attempts: c.attempts - 1 })), stopped: "blocked" };
+        // Only while the claim is current: an old answer does not stop everybody again after the stop was cleared.
+        return db.transaction(async (tx): Promise<RequestRound> => {
+          if (!(await settle(tx, c, { state: known(), resultCode: "blocked", attempts: c.attempts - 1 }))) return { state: "superseded" };
+          await tx.update(providerLiveSetting).set({ accountRequestsBlockedAt: sql`coalesce(${providerLiveSetting.accountRequestsBlockedAt}, now())` }).where(eq(providerLiveSetting.provider, "mengantar"));
+          console.log(JSON.stringify({ ts: new Date().toISOString(), level: "error", event: "shipping.account_request.blocked", storeId: c.storeId }));
+          return { state: known(), stopped: "blocked" };
+        });
       default:
         return again(c.accountId ? "key_pending" : "unknown", "unknown");
     }
@@ -267,6 +285,7 @@ export async function runMengantarRequest(db: Db, requestId: number, p: Menganta
     const found = await answer(() => p.find(c.externalId));
     if (found.outcome === "found") [accountId, proven] = [found.accountId, true];
     else if (found.outcome !== "none") return refused(found);
+    if (!c.ownerIsCurrent) return done(accountId ? "restricted" : "closed", { resultCode: "owner_changed", generation: c.generation + 1 });
   }
   if (!accountId) {
     const opened = await answer(() => p.open({ externalId: c.externalId, name: c.name, email: c.email, phone: c.phone }));
@@ -299,8 +318,17 @@ export async function runMengantarRequest(db: Db, requestId: number, p: Menganta
     return { state: "connected" };
   } catch (err) {
     if (!(err instanceof DomainError)) throw err;
-    if (err.code === "account_not_empty") return done("restricted", { resultCode: err.code });
-    return again("key_pending", err.code);
+    if (err.code === "account_not_empty") return done("restricted", { resultCode: "account_not_empty" });
+    return again("key_pending", resultCode(err.code));
+  }
+}
+
+/** An error nobody expected, without its text: that may name an account id or repeat what the provider said, and the job keeps the message. */
+export class MengantarRequestFailed extends Error {
+  constructor(err: unknown) {
+    const code = err instanceof Error ? ((err.cause as { code?: unknown } | undefined)?.code ?? (err as { code?: unknown }).code) : undefined;
+    super(`mengantar request failed: ${typeof code === "string" && /^[A-Za-z0-9_]{1,40}$/.test(code) ? code : "unexpected"}`);
+    this.name = "MengantarRequestFailed";
   }
 }
 

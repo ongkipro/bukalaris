@@ -33,6 +33,7 @@ CREATE TABLE "store_mengantar_request" (
 	"updated_at" timestamp with time zone DEFAULT now() NOT NULL,
 	CONSTRAINT "store_mengantar_request_external_uq" UNIQUE("external_id"),
 	CONSTRAINT "store_mengantar_request_consent_uq" UNIQUE("consent_id"),
+	CONSTRAINT "store_mengantar_request_step_up_uq" UNIQUE("step_up_ref"),
 	CONSTRAINT "store_mengantar_request_external_chk" CHECK ("store_mengantar_request"."environment" in ('sandbox', 'production') and "store_mengantar_request"."external_id" ~ ('^bukalaris:' || "store_mengantar_request"."environment" || ':[0-9a-f-]{36}$')),
 	CONSTRAINT "store_mengantar_request_state_chk" CHECK ("store_mengantar_request"."state" in ('queued', 'unknown', 'key_pending', 'restricted', 'connected', 'email_taken', 'needs_input', 'cancelled', 'closed')),
 	CONSTRAINT "store_mengantar_request_values_chk" CHECK ("store_mengantar_request"."attempts" >= 0 and "store_mengantar_request"."generation" >= 0 and coalesce("store_mengantar_request"."result_code", 'x') ~ '^[a-z_]{1,40}$' and coalesce("store_mengantar_request"."result_field", 'name') in ('name', 'email', 'phone') and length(coalesce("store_mengantar_request"."provider_account_id", 'x')) between 1 and 100),
@@ -114,6 +115,11 @@ BEGIN
   IF v_app AND NEW.state NOT IN ('cancelled', 'closed') THEN
     RAISE EXCEPTION 'the seller login only cancels or closes a request' USING ERRCODE = 'insufficient_privilege';
   END IF;
+  -- Closing belongs to a pasted key: without its step-up in this transaction, closing would only make room for a second account.
+  IF v_app AND NEW.state = 'closed' AND NOT EXISTS (SELECT 1 FROM public.store_step_up_proof pr WHERE pr.store_id = NEW.store_id
+       AND pr.action_key = 'integrations.provider_key' AND pr.subject_kind = 'store' AND pr.subject_id = 'mengantar' AND pr.consumed_at = pg_catalog.now()) THEN
+    RAISE EXCEPTION 'a request is closed by a pasted key only' USING ERRCODE = 'insufficient_privilege';
+  END IF;
   RETURN NEW;
 END $$;--> statement-breakpoint
 REVOKE ALL ON FUNCTION public.mengantar_request_guard() FROM PUBLIC, bukalaris_app, bukalaris_platform;--> statement-breakpoint
@@ -138,6 +144,18 @@ BEGIN
   END IF;
   -- T-241 (ADR-0018 decision 7), every login: how a key arrived moves only with the key, and a key from a request needs that request.
   IF v_provider = 'mengantar' THEN
+    -- A web process of the version before does not know the column: what a seller pastes over a requested key is an own key (its step-up is asked for below).
+    IF v_app AND TG_OP = 'UPDATE' AND v_old->>'connected_via' = 'request' AND v_new->>'connected_via' = 'request'
+       AND v_new->>'sealed_key' IS NOT NULL AND v_new->>'sealed_key' IS DISTINCT FROM v_old->>'sealed_key' THEN
+      NEW.connected_via := 'own_key';
+      v_new := pg_catalog.to_jsonb(NEW);
+    END IF;
+    -- The worker re-seals a stored key under another ring key and does nothing else with it (removing it would change the hint). That the text inside is the same cannot be seen from here.
+    IF TG_OP = 'UPDATE' AND v_old->>'kind' = 'seller_owned' AND v_old->>'sealed_key' IS NOT NULL AND NOT v_app AND NOT pg_catalog.pg_has_role(session_user, 'bukalaris_owner', 'MEMBER')
+       AND ((v_new->>'key_hint', v_new->>'environment', v_new->>'kind') IS DISTINCT FROM (v_old->>'key_hint', v_old->>'environment', v_old->>'kind')
+            OR (v_new->>'sealed_key' IS DISTINCT FROM v_old->>'sealed_key' AND v_new->>'key_id' IS NOT DISTINCT FROM v_old->>'key_id')) THEN
+      RAISE EXCEPTION 'the worker only re-seals a stored key' USING ERRCODE = 'insufficient_privilege';
+    END IF;
     v_fresh := v_new->>'sealed_key' IS NOT NULL AND (v_old->>'sealed_key' IS NULL OR v_old->>'connected_via' IS DISTINCT FROM v_new->>'connected_via');
     IF TG_OP = 'UPDATE' AND v_new->>'connected_via' IS DISTINCT FROM v_old->>'connected_via' AND v_new->>'sealed_key' IS NOT DISTINCT FROM v_old->>'sealed_key' THEN
       RAISE EXCEPTION 'how a key arrived moves only with the key' USING ERRCODE = 'insufficient_privilege';
@@ -153,6 +171,8 @@ BEGIN
         IF NOT EXISTS (SELECT 1 FROM public.store_mengantar_request r
                          JOIN public.store_mengantar_consent c ON c.store_id = r.store_id AND c.id = r.consent_id
                          JOIN public.store_step_up_proof pr ON pr.id = r.step_up_ref AND pr.store_id = r.store_id AND pr.user_id = c.user_id
+                         JOIN public."user" u ON u.id = c.user_id AND u.email = c.account_email AND u.email_verified
+                         JOIN public.membership m ON m.store_id = r.store_id AND m.user_id = c.user_id AND m.role = 'owner'
                         WHERE r.store_id = (v_new->>'store_id')::bigint AND r.environment = v_new->>'environment' AND r.step_up_ref = (v_new->>'step_up_ref')::uuid
                           AND r.state = 'connected' AND r.connected_at = pg_catalog.now()
                           AND pr.action_key = 'integrations.provider_key' AND pr.subject_kind = 'store' AND pr.subject_id = 'mengantar_request' AND pr.consumed_at IS NOT NULL) THEN

@@ -1,5 +1,5 @@
 {
-  "id": "b3104974-f0fa-411a-a283-0dcc6e803942",
+  "id": "af87ece4-6509-4107-8aef-bc1cb3e1f19d",
   "prevId": "920ca5f0-3620-4982-a005-edd2f0d344cb",
   "version": "7",
   "dialect": "postgresql",
@@ -23564,6 +23564,13 @@
           "nullsNotDistinct": false,
           "columns": [
             "consent_id"
+          ]
+        },
+        "store_mengantar_request_step_up_uq": {
+          "name": "store_mengantar_request_step_up_uq",
+          "nullsNotDistinct": false,
+          "columns": [
+            "step_up_ref"
           ]
         }
       },
