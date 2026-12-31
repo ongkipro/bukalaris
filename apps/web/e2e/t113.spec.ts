@@ -48,7 +48,7 @@ async function holdOrder(orderId: number): Promise<() => Promise<void>> {
  * account row is written as the superuser in one transaction with a step-up proof consumed in it, the shape the database guard accepts; the owner's
  * step-up UI is T-104's spec and the step-up rule of this list is proven in test/t113-bank-transfer.test.ts.
  */
-function bankTransferStore(slug: string, email: string, accountNumber: string) {
+function bankTransferStore(slug: string, email: string, accountNumber: string, couriers = [{ courierCode: "JNE", enabled: true, codEnabled: false }]) {
   return node<{ storeId: number; productSlug: string }>(`
     const { sellerContext } = await import("./src/platform/scoped.ts");
     const { createProduct } = await import("./src/seller/commerce/catalog.ts");
@@ -68,7 +68,7 @@ function bankTransferStore(slug: string, email: string, accountNumber: string) {
       [sealed.sealedKey, sealed.keyId, keyFingerprint("shipping_credentials", mkey), keyHint(mkey), sacc.id]);
     await confirmDedicatedAccount(ctx.scope, { confirmed: true });
     await setPickupAddress(ctx.scope, { addressText: "Jl. Braga No. 10, Bandung", contactName: "Budi Pemilik", contactPhone: "081234567890" });
-    await saveCourierRules(ctx.scope, { couriers: [{ courierCode: "JNE", enabled: true, codEnabled: false }] });
+    await saveCourierRules(ctx.scope, { couriers: ${JSON.stringify(couriers)} });
     await admin.$client.begin(async (tx) => {
       const [p] = await tx.unsafe("insert into store_step_up_proof (store_id, user_id, session_id, action_key, subject_kind, subject_id, expires_at, consumed_at) values ($1, $2, 'e2e-t113', 'integrations.bank_account', 'store', 'bank_transfer', now() + interval '5 minutes', now()) returning id", [s.id, u.id]);
       await tx.unsafe("insert into store_bank_account (store_id, bank_code, account_number, holder_name, created_by, step_up_ref) values ($1, 'BCA', $2, 'Budi Pemilik', $3, $4)", [s.id, '${accountNumber}', u.id, p.id]);
@@ -171,4 +171,49 @@ test("bank transfer: the buyer pays the seller's own account and sends a private
   await expect(bp.getByTestId("order-status")).not.toHaveText("Menunggu pembayaran");
   await evidence(bp, info, "t113-order-status-paid");
   await buyerCtx.close();
+});
+
+test("courier and payment stay a pair that can be ordered: the last choice holds, the other one follows and says why (T-237)", async ({ page }, info) => {
+  const store = seedFixtureStore("t237");
+  const { productSlug } = bankTransferStore(store.slug, store.email, `71${randomBytes(4).readUInt32BE() % 100_000_000}`.padEnd(10, "0"), [
+    { courierCode: "JNE", enabled: true, codEnabled: true },
+    { courierCode: "SiCepat", enabled: true, codEnabled: true }, // the seller allows it, the courier refuses COD on this route
+  ]);
+  await page.goto(`/s/${store.slug}/produk/${productSlug}`);
+  await page.getByRole("button", { name: "Tambah ke keranjang" }).click();
+  await page.getByRole("link", { name: "Checkout" }).click();
+  await chooseDestination(page);
+  const jne = page.getByRole("radio", { name: /JNE Express/ });
+  const sicepat = page.getByRole("radio", { name: /SiCepat/ });
+  const cod = page.getByRole("radio", { name: "Bayar di tempat (COD)" });
+  const transfer = page.getByRole("radio", { name: "Transfer bank" });
+  const why = page.getByTestId("choice-follow");
+  // It opens with a courier that serves the chosen payment.
+  await expect(jne).toBeChecked();
+  await expect(cod).toBeChecked();
+  await expect(sicepat).toHaveAccessibleName(/Tidak melayani COD/);
+  await expect(why).toHaveCount(0);
+
+  await sicepat.check();
+  await expect(transfer).toBeChecked();
+  await expect(why).toHaveText("SiCepat Ekspres tidak melayani COD, jadi pembayaran diganti ke transfer bank.");
+  await evidence(page, info, "t237-courier-without-cod");
+  await cod.check();
+  await expect(jne).toBeChecked();
+  await expect(why).toHaveText("SiCepat Ekspres tidak melayani COD, jadi kurir diganti ke JNE Express.");
+  // A pair that works changes nothing else, and the reason goes.
+  await transfer.check();
+  await expect(jne).toBeChecked();
+  await expect(why).toHaveCount(0);
+
+  // The server still refuses the pair when a browser sends it anyway.
+  await page.getByLabel("Nama").fill("Budi Santoso");
+  await page.getByLabel("Nomor HP").fill(testPhone());
+  await page.getByLabel("Alamat lengkap").fill("Jl. Merdeka No. 1, Bandung 40111");
+  await page.evaluate(() => {
+    for (const el of document.querySelectorAll<HTMLInputElement>("input[name=courier], input[name=paymentMethod]")) if (el.value === "cod" || el.dataset.courierLabel?.startsWith("SiCepat")) el.checked = true;
+  });
+  await page.getByRole("button", { name: "Buat pesanan" }).click();
+  await expect(page.getByRole("main").getByRole("alert").first()).toContainText("tidak melayani COD");
+  await expect(page.getByRole("heading", { name: "Pesanan diterima" })).toHaveCount(0);
 });
