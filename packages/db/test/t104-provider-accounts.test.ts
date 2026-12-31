@@ -198,7 +198,7 @@ describe("T-104 seller provider accounts: sealed keys, environment, connection c
     expect(await asApp(sql`update store_payment_account set sealed_key = ${sealed.sealedKey}, key_id = ${sealed.keyId}, key_fingerprint = 'hmac:x', key_hint = 'x' where id = ${row.id}`)).toBe("42501");
     expect(await asApp(sql`update store_payment_account set environment = 'production' where id = ${row.id}`)).toBe("42501");
     expect(await asApp(sql`update store_payment_account set sealed_key = null, key_id = null, sealed_at = null, key_fingerprint = null, key_hint = null, status = 'needs_key', step_up_ref = ${used} where id = ${row.id}`)).toBe("42501"); // an old, already consumed proof
-    expect(await asApp(sql`update store_shipping_account set status = 'active' where kind = 'partner_managed'`)).toBe("42501"); // never a Partner or master row
+    expect(await asApp(sql`update store_shipping_account set status = 'active' where kind = 'platform_master'`)).toBe("42501"); // never a master row
     const t = await makeStore("toko-b");
     expect(await code(withStore(db, t.storeId, (tx) => tx.execute(sql`insert into store_payment_account (store_id, environment, status, sealed_key, key_id, sealed_at, key_fingerprint, key_hint) values (${t.storeId}, 'sandbox', 'active', 'x.y.z', 'testpay', now(), 'f', 'h')`)))).toBe("42501");
     expect((await payRow(s.storeId))!.sealedKey).toBe(row.sealedKey);

@@ -3994,6 +3994,14 @@ Source: [ADR-0013](adr/ADR-0013-seller-owned-shipping-and-payment-accounts.md), 
 - Scope: (1) the refund account and the review form on `/o/<token>` lose what was typed when the server refuses; (2) so do reasons asked in a dialog; (3) names of about 190 characters without a space widen `/seller/navigation`, the storefront product page and the landing preview; (4) the security policy reports a hidden `<svg>` of React on `/admin/logs` and `/seller/analytics?bagian=produk`, without visible effect; (5) `/admin/accounts` answers 500 to a search above 512 characters; (6) an unknown id in the detail of audit and logs answers 200; (7) `/admin/stores/new` says "Slug" where `docs/design/ADMIN-UI.md` says "Alamat link", which five browser tests read; (8) the page of an invalid order link has a decorative icon that the other empty pages no longer have, and no way on; (9) moved to T-237; (10) a cancelled order gives its voucher use back but not its part of a flash sale quota (kept on purpose so far, `promotions/checkout.ts`), so a few cancelled orders can use a small quota up: seen on staging, 9 of 10 used by two trial orders, both cancelled. Question for the owner: give it back too?
 - Done when: each has a test that failed before its repair, or a line that says why it stays.
 
+### T-239 — No store is registered with the courier aggregator by itself
+- Status: Done 2027-01-01 (owner request)
+- Primary requirement: PR-24
+- Risk Level: R3
+- Scope: migration `0075` stops giving a new store a waiting Partner row and closes the rows that still wait (`disabled`, which the database never lets go back); the two schedules that registered every store and compared the list are gone. An operator can still recover an account that exists. Nothing changes for a store on its own account.
+- Why: the schedules did nothing only because no live connection existed. The first one installed would have registered every store without asking its owner.
+- Done when: `packages/db/test/t239-no-auto-partner.test.ts` passes; the migration on a copy with 626 orders closes the waiting rows and changes nothing else.
+
 ### T-237 — Courier and payment in checkout stay a pair that can be ordered
 - Status: Done 2027-01-01 (owner request)
 - Primary requirement: PR-9

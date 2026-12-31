@@ -12,12 +12,10 @@ import { shippingControl, storeShippingAccount, type ProviderEnvironment, type S
 import { storeShippingSync } from "./schema-fulfillment.ts";
 import { courierServicePolicy, order, store } from "../schema.ts";
 import { keyFingerprint, resealSweep, sealShippingKey, shippingKeyring, unsealShippingKey } from "./credentials.ts";
-import { FakePartnerTransport, PartnerClient, PartnerError, PARTNER_CONFLICT_ROUNDS_MAX, PARTNER_EMAIL_ATTEMPTS, PARTNER_MAX_PAGES, PARTNER_PROVISION_LEASE_MS, partnerRetryDelayMs, PARTNER_SWEEP_BATCH, type PartnerCredentials } from "./mengantar/partner.ts";
+import { FakePartnerTransport, PartnerClient, PartnerError, PARTNER_CONFLICT_ROUNDS_MAX, PARTNER_EMAIL_ATTEMPTS, PARTNER_PROVISION_LEASE_MS, partnerRetryDelayMs, type PartnerCredentials } from "./mengantar/partner.ts";
 import { mengantarRotationRecorded } from "./mengantar/gate.ts";
 
 export const SHIPPING_ACCOUNT_PROVISION = "shipping.account.provision";
-export const SHIPPING_ACCOUNT_SYNC = "shipping.account.sync";
-export const SHIPPING_ACCOUNT_SWEEP = "shipping.account.sweep";
 export const SHIPPING_CREDENTIAL_RESEAL = "shipping.credentials.reseal";
 // One allowlist used by seller, checkout and console. Sealed columns and registration e-mail cannot accidentally enter a DTO.
 export const SHIPPING_ACCOUNT_VIEW = {
@@ -39,7 +37,7 @@ function defaultPartnerClient(db: Db): PartnerClient {
   if (!partnerClientAvailable()) throw new PartnerError("PROVIDER_UNAVAILABLE");
   return new PartnerClient(db, partnerOverride ?? fakePartner);
 }
-/** False in production while no live adapter is installed (there is none yet): the worker schedules then do nothing instead of failing every minute into dead jobs. */
+/** False in production while no live adapter is installed (there is none yet). */
 export function partnerClientAvailable(): boolean {
   return !!partnerOverride || process.env.NODE_ENV !== "production";
 }
@@ -177,20 +175,6 @@ export async function shippingAccountHealth(op: OperatorScope, raw: unknown = {}
   return { stores: rows.map((r) => ({ ...r, accounts: accounts.filter((x) => x.storeId === r.storeId) })), accounts, counts, total, page: at.page, pages: at.pages, rotationRecorded: mengantarRotationRecorded(), providerCalls: "disabled" as const, mode: "fake" as const };
 }
 
-/** JOB-08: bounded list reconciliation. A foreign or mismatched remote seller can never disable another store's binding. */
-export async function syncShippingAccounts(db: Db, client: PartnerClient = defaultPartnerClient(db)) {
-  let checked = 0;
-  for (let page = 1; page <= PARTNER_MAX_PAGES; page++) {
-    const response = await client.list(page);
-    for (const seller of response.sellers) {
-      const updated = await db.update(storeShippingAccount).set({ ...(seller.active ? {} : { status: "disabled" as const }), lastResult: seller.active ? "ready" : "SELLER_DEACTIVATED", lastCheckedAt: new Date() }).where(and(eq(storeShippingAccount.kind, "partner_managed"), eq(storeShippingAccount.externalUserId, seller.externalUserId), eq(storeShippingAccount.mengantarSellerId, seller.sellerId))).returning({ id: storeShippingAccount.id });
-      checked += updated.length;
-    }
-    if (!response.hasMore) break;
-  }
-  return { checked };
-}
-
 /**
  * JOB-23: one envelope per committed transaction, original store/account/kind AAD retained; old keys stay until all rows have moved. A row
  * that does not open, or whose write is refused, is skipped (its code logged, never the message) and the sweep continues past it (T-133,
@@ -227,15 +211,4 @@ export async function resealShippingCredentials(db: Db, limit = 100): Promise<{ 
     },
     limit,
   );
-}
-
-/** The automatic part of "every store gets a Bukalaris-generated account": a bounded sweep over pending bindings whose retry time has come. One failure never stops the batch. */
-export async function sweepPendingAccounts(db: Db, client: PartnerClient = defaultPartnerClient(db)) {
-  const due = await db.select({ storeId: storeShippingAccount.storeId }).from(storeShippingAccount).where(sql`${storeShippingAccount.kind} = 'partner_managed' and ${storeShippingAccount.status} = 'pending' and (${storeShippingAccount.nextRetryAt} is null or ${storeShippingAccount.nextRetryAt} <= now()) and (${storeShippingAccount.provisioningUntil} is null or ${storeShippingAccount.provisioningUntil} <= now()) and not ${conflictRoundsExhausted}`).orderBy(asc(storeShippingAccount.id)).limit(PARTNER_SWEEP_BATCH);
-  const outcomes: { storeId: number; outcome: string }[] = [];
-  for (const { storeId } of due) {
-    try { outcomes.push({ storeId, outcome: (await provisionShippingAccount(db, storeId, client)).outcome }); }
-    catch (err) { outcomes.push({ storeId, outcome: err instanceof PartnerError ? err.code : "ERROR" }); if (err instanceof PartnerError && err.code === "RATE_LIMITED") break; }
-  }
-  return outcomes;
 }

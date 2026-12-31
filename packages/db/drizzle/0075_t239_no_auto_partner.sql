@@ -1,0 +1,14 @@
+-- T-239: no store is registered with the courier aggregator by itself. A new store gets no waiting Partner row any more, and the rows that still wait
+-- are closed for good: the identities of accounts are retained (shipping_account_guard), and `disabled` cannot be left again.
+SET LOCAL lock_timeout = '5s';--> statement-breakpoint
+CREATE OR REPLACE FUNCTION public.shipping_store_bootstrap() RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+BEGIN
+  INSERT INTO public.store_shipping_account (store_id, kind, status, external_user_id)
+  VALUES (NEW.id, 'platform_master', 'active', 'store:' || NEW.id::text)
+  ON CONFLICT (store_id, kind) DO NOTHING;
+  RETURN NEW;
+END $$;--> statement-breakpoint
+UPDATE public.store_shipping_account SET status = 'disabled', provisioning_until = NULL, next_retry_at = NULL, updated_at = pg_catalog.now()
+WHERE kind = 'partner_managed' AND status = 'pending' AND sealed_key IS NULL AND mengantar_seller_id IS NULL;--> statement-breakpoint
+-- Ticks of the two schedules that no longer exist would only fail for want of a handler.
+DELETE FROM public.job WHERE kind IN ('shipping.account.sweep', 'shipping.account.sync') AND status = 'pending';

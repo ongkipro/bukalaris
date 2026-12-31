@@ -1,17 +1,15 @@
 import { createHash } from "node:crypto";
 import { eq, sql } from "drizzle-orm";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { registeredKinds } from "../src/ops/jobs/jobs.ts";
-import "../src/shipping/jobs.ts"; // the worker's registrations (a module that needs the services alone never adds schedules)
-import { resealShippingCredentials, selectShippingAccount, sellerShippingAccounts, setPartnerTransport, shippingAccountHealth, provisionShippingAccount, queueShippingAccountRecovery, sweepPendingAccounts, syncShippingAccounts } from "../src/shipping/accounts.ts";
+import { resealShippingCredentials, selectShippingAccount, sellerShippingAccounts, setPartnerTransport, shippingAccountHealth, provisionShippingAccount, queueShippingAccountRecovery } from "../src/shipping/accounts.ts";
 import { sealShippingKey, shippingKeyring, unsealShippingKey } from "../src/shipping/credentials.ts";
 import { MengantarClient, MengantarError } from "../src/shipping/mengantar/client.ts";
 import { mengantarRotationRecorded, MengantarEntryGateError } from "../src/shipping/mengantar/gate.ts";
-import { FakePartnerTransport, PartnerClient, PartnerError, PARTNER_MAX_PAGES, PARTNER_REGISTRATIONS_PER_DAY, PARTNER_REQUESTS_PER_MINUTE, signPartnerBody, takePartnerBudget, type PartnerRequest, type PartnerTransport } from "../src/shipping/mengantar/partner.ts";
+import { FakePartnerTransport, PartnerClient, PartnerError, PARTNER_REGISTRATIONS_PER_DAY, PARTNER_REQUESTS_PER_MINUTE, signPartnerBody, takePartnerBudget, type PartnerRequest, type PartnerTransport } from "../src/shipping/mengantar/partner.ts";
 import { storeShippingAccount } from "../src/shipping/schema-accounts.ts";
 import { withStore } from "../src/platform/tenant.ts";
-import { admin, db, makeOperator, makeStore, openMengantarGate, platform } from "./helpers.ts";
-import { accountsOf, fakeTransport, KNOWN_SECRET_CANARY } from "./t48-fixtures.ts";
+import { admin, db, makeOperator, makeStore as makeBareStore, openMengantarGate, platform } from "./helpers.ts";
+import { accountsOf, fakeTransport, KNOWN_SECRET_CANARY, partnerRow } from "./t48-fixtures.ts";
 
 // T-48: Partner Mengantar accounts against the FAKE transport. No request leaves the process: the fake has no fetch, and every real client case below
 // uses a stub `fetch` that counts calls. Credentials are canaries so a leak into any DTO, row, log or error is a failing assertion.
@@ -23,11 +21,16 @@ afterEach(() => {
   for (const k of ENV_KEYS) saved[k] === undefined ? delete process.env[k] : (process.env[k] = saved[k]);
   vi.restoreAllMocks();
 });
+async function makeStore(...a: Parameters<typeof makeBareStore>) {
+  const s = await makeBareStore(...a);
+  await partnerRow(s.storeId);
+  return s;
+}
 const partnerRows = async (storeId: number) => (await accountsOf(storeId)).filter((a) => a.kind === "partner_managed");
 const registrationsOf = (t: FakePartnerTransport) => t.calls.filter((c) => c.path === "/api/partner/v1/sellers");
 
 describe("provisioning: one Bukalaris-generated account per store, idempotent, sealed", () => {
-  it("every store gets a master and a pending partner binding named store:<id>; provisioning registers through the Partner API with a per-store routing e-mail and seals the key", async () => {
+  it("a pending partner binding named store:<id> registers through the Partner API with a per-store routing e-mail and seals the key", async () => {
     const s = await makeStore("toko-a");
     expect((await accountsOf(s.storeId)).map((a) => [a.kind, a.status, a.externalUserId])).toEqual([["platform_master", "active", `store:${s.storeId}`], ["partner_managed", "pending", `store:${s.storeId}`]]);
     const { transport, client } = fakeTransport();
@@ -166,7 +169,6 @@ describe("credentials never leave the sealed column (canary tests)", () => {
     expect(await resealShippingCredentials(platform)).toEqual({ changed: 0, failed: 0 });
     process.env.KEYRING_SHIPPING_CREDENTIALS = next; // old key retired once no envelope carries it
     expect(unsealShippingKey(after.sealedKey!, after.keyId!, s.storeId, after.id)).toMatch(/^fake-/);
-    expect(registeredKinds()).toContain("shipping.credentials.reseal");
   });
 });
 
@@ -315,50 +317,15 @@ describe("key lifecycle, disablement and JOB-08 reconciliation", () => {
     expect(await code(Promise.resolve(platform.update(storeShippingAccount).set({ status: "active" }).where(eq(storeShippingAccount.id, disabled.id))))).toBe("23514");
     expect((await selectShippingAccount({ exec: db, storeId: s.storeId })).kind).toBe("platform_master");
   });
-
-  it("JOB-08 reconciliation is bounded, matches store AND seller id, and a foreign or mismatched remote seller never disables a binding", async () => {
-    const a = await makeStore("toko-a");
-    const b = await makeStore("toko-b");
-    const { transport, client } = fakeTransport();
-    await provisionShippingAccount(platform, a.storeId, client());
-    await provisionShippingAccount(platform, b.storeId, client());
-    transport.sellers.get(`store:${a.storeId}`)!.active = false;
-    transport.sellers.get(`store:${b.storeId}`)!.sellerId = "someone-else"; // the remote id no longer matches what we hold for store b
-    transport.sellers.get(`store:${b.storeId}`)!.active = false;
-    transport.sellers.set("store:999999", { sellerId: "fake-store:999999", apiKey: "x", email: "x@y.invalid", active: false });
-    expect(await syncShippingAccounts(platform, client())).toMatchObject({ checked: 1 });
-    expect((await partnerRows(a.storeId))[0]!.status).toBe("disabled");
-    expect((await partnerRows(b.storeId))[0]!.status).toBe("active");
-    for (let i = 0; i < 300; i++) transport.sellers.set(`store:${1_000_000 + i}`, { sellerId: `f${i}`, apiKey: "x", email: "x@y.invalid", active: true });
-    const before = transport.calls.filter((c) => c.path.endsWith("/list")).length;
-    await syncShippingAccounts(platform, client());
-    expect(transport.calls.filter((c) => c.path.endsWith("/list")).length - before).toBe(PARTNER_MAX_PAGES);
-    expect(registeredKinds()).toContain("shipping.account.sync");
-  });
 });
 
-describe("automatic provisioning sweep (every store, bounded) and the production guard", () => {
-  it("provisions every pending store; one failure does not stop the batch, backs that store off for later, and the next sweep retries it only when due", async () => {
-    const stores = [await makeStore("toko-a"), await makeStore("toko-b"), await makeStore("toko-c")];
-    const { transport, client } = fakeTransport();
-    transport.failNextWith = "network down";
-    expect((await sweepPendingAccounts(platform, client())).map((o) => o.outcome)).toEqual(["PROVIDER_UNAVAILABLE", "active", "active"]);
-    const [first] = await partnerRows(stores[0]!.storeId);
-    expect(first).toMatchObject({ status: "pending", lastResult: "PROVIDER_UNAVAILABLE" });
-    expect(first!.nextRetryAt!.getTime()).toBeGreaterThan(Date.now() + 10 * 60_000);
-    expect(await sweepPendingAccounts(platform, client())).toEqual([]); // not due yet: no provider call at all
-    await admin.execute(sql`update store_shipping_account set next_retry_at = now() - interval '1 second' where id = ${first!.id}`);
-    expect((await sweepPendingAccounts(platform, client())).map((o) => o.outcome)).toEqual(["active"]);
-    expect(registeredKinds()).toContain("shipping.account.sweep");
-  });
-
+describe("the production guard", () => {
   it("a worker without a live adapter in production refuses to provision instead of minting fake accounts and keys", async () => {
     const s = await makeStore("toko-a");
     setPartnerTransport(null);
     vi.stubEnv("NODE_ENV", "production");
     try {
       await expect(provisionShippingAccount(platform, s.storeId)).rejects.toMatchObject({ code: "PROVIDER_UNAVAILABLE" });
-      await expect(sweepPendingAccounts(platform)).rejects.toMatchObject({ code: "PROVIDER_UNAVAILABLE" });
     } finally {
       vi.unstubAllEnvs();
     }
