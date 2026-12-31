@@ -3538,7 +3538,7 @@ the one failure was the sign-in limit above. Screens were read at 320 px and des
 
 - The owner decided that COD must not change by itself. Couriers without COD are locked while it is chosen, with a line that says how to unlock them. The rewritten T-237 test failed on the build of `main` at the lock and passes now, also with JavaScript off and with a refused cart.
 
-## 2027-01-01 — A cancelled order gives its flash sale quota back (T-238, D-133, not merged)
+## 2027-01-01 — A cancelled order gives its flash sale quota back (T-238, D-133, #108)
 
 - Migration `t238_flash_quota` adds `flash_sale_redemption.released_at`, a column grant for the app and the worker's login, the trigger `promotion_flash_release`, and one branch in each of the two promotion guards. The guard that lets only the owner of the tables lower a voucher counter holds `sold_count` too.
 - `releaseFlash` runs in both status writers, before the stock. It takes the shared promotion lock and the flash sale rows by variant, as checkout does. The buyer's cancellation takes them before the voucher.
@@ -3565,6 +3565,7 @@ the one failure was the sign-in limit above. Screens were read at 320 px and des
 - Broken once more on purpose, each time the named test failed: no `WHEN` ("the release counts once by itself"), the counter guard for the app only ("the worker login cannot lower"), a release under a released booking ("a failed delivery and a courier booking"), no voucher release ("cancelling, ordering and saving the sale at once").
 - Production build of the web app, then `t46` and `t231-buyer-cancel` in the browser: 4 passed at desktop width, 4 passed at 320 px.
 - #106 (D-132, `887052a1`) merged with all eight checks green; this branch stands on it.
+- #108 (`ac74f8a4`) merged with all eight checks green and installed on staging, data kept, 76 migrations. Tried there with the last piece of a sale of ten: ordered, 10 of 10 sold and the normal price shown; cancelled by the buyer, 9 of 10 and the flash price back.
 
 ## 2027-01-01 — No store is registered with the courier aggregator by itself (T-239, #107, not merged)
 
