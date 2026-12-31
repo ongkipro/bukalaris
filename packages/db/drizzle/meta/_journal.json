@@ -530,8 +530,15 @@
     {
       "idx": 75,
       "version": "7",
-      "when": 1798747917519,
-      "tag": "0075_t239_no_auto_partner",
+      "when": 1798747981203,
+      "tag": "0075_t238_flash_quota",
+      "breakpoints": true
+    },
+    {
+      "idx": 76,
+      "version": "7",
+      "when": 1798747982203,
+      "tag": "0076_t239_no_auto_partner",
       "breakpoints": true
     }
   ]

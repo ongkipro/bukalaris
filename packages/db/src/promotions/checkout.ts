@@ -126,6 +126,22 @@ export async function recordPromotionRedemptions(tx: Executor, storeId: number, 
   if (plan.flashes.length) await tx.insert(flashSaleRedemption).values(plan.flashes.map((f) => ({ storeId, orderId, itemId: f.itemId, quantity: f.quantity, goodsDiscountIdr: f.goodsDiscount })));
 }
 
+/** Holds the flash sale rows of an order in the order a checkout takes them: the promotion lock, then the rows by variant. The voucher and the stock come after it. */
+export async function lockOrderFlash(tx: Executor, storeId: number, orderId: number): Promise<boolean> {
+  const used = await tx.select({ id: flashSaleRedemption.itemId }).from(flashSaleRedemption).where(and(eq(flashSaleRedemption.storeId, storeId), eq(flashSaleRedemption.orderId, orderId), isNull(flashSaleRedemption.releasedAt)));
+  if (!used.length) return false;
+  await lockPromotions(tx, storeId, "shared");
+  await tx.select({ id: flashSaleItem.id }).from(flashSaleItem).where(and(eq(flashSaleItem.storeId, storeId), inArray(flashSaleItem.id, used.map((u) => u.id)))).orderBy(asc(flashSaleItem.variantId), asc(flashSaleItem.id)).for("update");
+  return true;
+}
+
+/** D-133: the flash sale quota of an order cancelled before delivery comes back, whoever ended it. Call it once the order is `cancelled` and before its
+ *  stock moves; the database lowers the counter, once per row and only for such an order. Never for a replaced order, a return or a failed delivery. */
+export async function releaseFlash(tx: Executor, storeId: number, orderId: number): Promise<void> {
+  if (!(await lockOrderFlash(tx, storeId, orderId))) return;
+  await tx.update(flashSaleRedemption).set({ releasedAt: new Date() }).where(and(eq(flashSaleRedemption.storeId, storeId), eq(flashSaleRedemption.orderId, orderId), isNull(flashSaleRedemption.releasedAt)));
+}
+
 /** Holds the voucher of an order before its stock moves: a checkout takes the voucher first and the stock second, and the other way round would deadlock. */
 export async function lockOrderVoucher(tx: Executor, storeId: number, orderId: number): Promise<void> {
   const [used] = await tx.select({ id: discountRedemption.discountId }).from(discountRedemption).where(and(eq(discountRedemption.storeId, storeId), eq(discountRedemption.orderId, orderId)));
@@ -133,7 +149,7 @@ export async function lockOrderVoucher(tx: Executor, storeId: number, orderId: n
 }
 
 /** D-124: the voucher use of an order its buyer ended counts no more; the database allows it once and only for such an order. Without the phone it was
- *  counted under, only the total comes back, never a use of somebody else. A flash sale quota stays used. */
+ *  counted under, only the total comes back, never a use of somebody else. */
 export async function releaseVoucher(tx: Executor, storeId: number, orderId: number, buyerPhone: string | null): Promise<void> {
   const own = and(eq(discountRedemption.storeId, storeId), eq(discountRedemption.orderId, orderId), isNull(discountRedemption.releasedAt));
   if (!(await tx.select({ id: discountRedemption.orderId }).from(discountRedemption).where(own)).length) return;
