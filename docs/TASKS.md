@@ -3998,9 +3998,9 @@ Source: [ADR-0013](adr/ADR-0013-seller-owned-shipping-and-payment-accounts.md), 
 - Status: Done 2027-01-01 (owner request)
 - Primary requirement: PR-9
 - Risk Level: R2
-- Scope: checkout only. The choice the buyer made last stays; when it cannot go with the other one, the other one follows and the page says why (`order-totals.tsx`). A courier without COD moves the payment to bank transfer or online payment; COD moves the courier to the one checkout opens with, which serves COD. The totals and what the server accepts did not change.
+- Scope: checkout only. COD stays chosen, a courier without it is locked with the reason, and choosing COD moves such a courier (D-132). The first version (#104, #105) moved the payment to bank transfer instead. The totals and what the server accepts did not change.
 - Correction: T-235 said that checkout opens with such a pair. It does not: the script used on staging had clicked the row that says "Tidak melayani COD" itself. What was real: after choosing that courier, COD stayed chosen and the order was refused.
-- Known limit: without JavaScript nothing follows; the row of the courier says that it does not serve COD and the server refuses the pair.
+- Known limit: without JavaScript nothing is locked; the row of the courier says that it does not serve COD and the server refuses the pair.
 - Repair of the first version (#104): the rule read the couriers from the totals, which are missing while the cart itself is refused (a flash sale quota that is too small). It reads the rows now; found by the trial on staging.
 - Done when: the T-237 test in `apps/web/e2e/t113.spec.ts` passes; each half failed on the code before it.
 
