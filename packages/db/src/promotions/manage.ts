@@ -81,7 +81,7 @@ export async function saveVoucher(scope: SellerScope, raw: unknown, id?: number)
 }
 /** The quick switch of the list: only the seller's own on/off, never the window, the quota or the counters. `from`: only when it still stands there ("Urungkan"). */
 export async function setPromotionStatus(scope: SellerScope, kind: "voucher" | "flash", id: number, status: "active" | "disabled", from?: "active" | "disabled") {
-  requireCap(scope, "promotions.manage");
+  requireCap(scope, status === "disabled" ? "promotions.stop" : "promotions.manage");
   const table = kind === "voucher" ? discount : flashSale;
   await withStore(scope.exec, scope.storeId, async (tx) => {
     await lockPromotions(tx, scope.storeId);
@@ -134,7 +134,7 @@ export async function sellerPromotions(scope: SellerScope) {
   return withStore(scope.exec, scope.storeId, async (tx) => {
     const [hub] = await tx.select().from(promoHub).where(eq(promoHub.storeId, scope.storeId));
     // `orders` are all orders the voucher was used in, the rows its order filter opens. `givenIdr` leaves out cancelled and returned orders, which cost the
-    // store no discount although the use stays counted (D-84 item 7). `salesIdr` is the goods value of the reports: no test order, none cancelled.
+    // store no discount although the use stays counted, unless the buyer ended the order (D-84 item 7, D-124). `salesIdr` is the goods value of the reports: no test order, none cancelled.
     const used = new Map((await tx
       .select({
         id: discountRedemption.discountId,

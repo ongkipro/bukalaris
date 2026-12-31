@@ -1,6 +1,6 @@
 "use server";
 
-import { db, defaultProviders, DomainError, getOrderForLink, PROOF_MAX_BYTES, PROOF_MAX_FILES, requestPaymentCheck, resolveBuyerOrder, retryOrderPayment, submitRefundDestination, submitReview, unlinkProofFile, uploadPaymentProof, writeProofFile } from "@bukalaris/db";
+import { cancelByBuyer, db, defaultProviders, DomainError, getOrderForLink, PROOF_MAX_BYTES, PROOF_MAX_FILES, requestPaymentCheck, resolveBuyerOrder, retryOrderPayment, submitRefundDestination, submitReview, unlinkProofFile, uploadPaymentProof, writeProofFile } from "@bukalaris/db";
 import { savedAt, userError, withError } from "@/lib/errors";
 import { clientIp, servesStore } from "@/lib/storefront";
 import { redirect } from "next/navigation";
@@ -49,6 +49,11 @@ export async function recheckPaymentByLinkAction(token: string) {
 }
 export async function retryPaymentByLinkAction(token: string) {
   await byLink(token, (ref, ip) => retryOrderPayment(db(), ref, defaultProviders().payment, { clientIp: ip }), () => savedAt(`/o/${token}`, "payment", "retry"));
+}
+
+/** D-124: the buyer ends an order nobody confirmed or paid yet. The answer stands at the status: once the order moved on, the form is gone. */
+export async function cancelByLinkAction(token: string, f: FormData) {
+  await byLink(token, (ref) => cancelByBuyer(db(), ref, f.get("reason")), () => savedAt(`/o/${token}`, "status-heading", "batal"), "?untuk=batal#status-heading");
 }
 
 /** T-170: the buyer's review of one line. The service checks RL-REVIEW, that the order is completed and real, and that the line belongs to it. */

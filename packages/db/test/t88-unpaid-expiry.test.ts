@@ -4,6 +4,7 @@ import { issueSellerStepUp } from "../src/ledger/stepup.ts";
 import { verifyLedger } from "../src/ledger/verify.ts";
 import { enqueue, enqueuePlatform, runOnce } from "../src/ops/jobs/jobs.ts";
 import { getOrderForLink, signOrderLink } from "../src/ops/jobs/notify.ts";
+import { cancelByBuyer } from "../src/seller/commerce/buyer-cancel.ts";
 import { PAYMENT_VERIFY, recordPaymentInquiry } from "../src/payments/attempts.ts";
 import { addBankAccount, BANK_ACCOUNT_STEP_UP } from "../src/payments/bank-transfer.ts";
 import { acceptPaymentCallback } from "../src/payments/callback.ts";
@@ -330,6 +331,13 @@ describe("T-88 expiry of unpaid AutoLaris orders", () => {
     expect(await sweep()).toBe(1);
     expect(await statusOf(orderId)).toBe("cancelled");
     expect((await admin.select({ used: discount.usedCount }).from(discount).where(eq(discount.id, v.id)))[0]).toEqual({ used: 1 });
+  });
+
+  it("the buyer cannot end an order that has an online bill: money may be on its way (T-231)", async () => {
+    const s = await ownStore("tagihan");
+    const { orderId } = await overdue(s);
+    expect(await cancelByBuyer(db, { storeId: s.storeId, orderId }, "mind").then(() => "ok", (e: { code?: string }) => e.code)).toBe("not_cancellable");
+    expect(await statusOf(orderId)).toBe("awaiting_payment");
   });
 
   it("in a live provider mode the sweep is off while the paid words are unverified: no call, no cancellation", async () => {

@@ -1,5 +1,5 @@
 import { timingSafeEqual } from "node:crypto";
-import { and, asc, eq, inArray, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, isNull, sql } from "drizzle-orm";
 import type { Executor } from "../client.ts";
 import { buyerFingerprintsAllKeys } from "../buyer/fingerprint.ts";
 import { normalizePhone } from "../buyer/normalize.ts";
@@ -124,4 +124,20 @@ export async function checkoutPromotions(tx: Executor, storeId: number, lines: r
 export async function recordPromotionRedemptions(tx: Executor, storeId: number, orderId: number, plan: PromotionPlan) {
   if (plan.voucher) await tx.insert(discountRedemption).values({ storeId, orderId, discountId: plan.voucher.id, goodsDiscountIdr: plan.voucher.goodsDiscount, shippingDiscountIdr: plan.voucher.shippingDiscount });
   if (plan.flashes.length) await tx.insert(flashSaleRedemption).values(plan.flashes.map((f) => ({ storeId, orderId, itemId: f.itemId, quantity: f.quantity, goodsDiscountIdr: f.goodsDiscount })));
+}
+
+/** Holds the voucher of an order before its stock moves: a checkout takes the voucher first and the stock second, and the other way round would deadlock. */
+export async function lockOrderVoucher(tx: Executor, storeId: number, orderId: number): Promise<void> {
+  const [used] = await tx.select({ id: discountRedemption.discountId }).from(discountRedemption).where(and(eq(discountRedemption.storeId, storeId), eq(discountRedemption.orderId, orderId)));
+  if (used) await tx.select({ id: discount.id }).from(discount).where(and(eq(discount.storeId, storeId), eq(discount.id, used.id))).for("update");
+}
+
+/** D-124: the voucher use of an order its buyer ended counts no more; the database allows it once and only for such an order. Without the phone it was
+ *  counted under, only the total comes back, never a use of somebody else. A flash sale quota stays used. */
+export async function releaseVoucher(tx: Executor, storeId: number, orderId: number, buyerPhone: string | null): Promise<void> {
+  const own = and(eq(discountRedemption.storeId, storeId), eq(discountRedemption.orderId, orderId), isNull(discountRedemption.releasedAt));
+  if (!(await tx.select({ id: discountRedemption.orderId }).from(discountRedemption).where(own)).length) return;
+  const phone = buyerPhone === null ? null : normalizePhone(buyerPhone);
+  await tx.execute(sql`select set_config('bukalaris.voucher_keys', ${phone ? buyerFingerprintsAllKeys("promotion.buyer_usage", "phone", phone).join(",") : ""}, true)`);
+  await tx.update(discountRedemption).set({ releasedAt: new Date() }).where(own);
 }

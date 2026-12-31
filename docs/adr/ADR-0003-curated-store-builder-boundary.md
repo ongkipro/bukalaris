@@ -1,6 +1,6 @@
 ## ADR-0003: Curated seller content and builder boundary
 
-- **Status:** Proposed
+- **Status:** Accepted (2026-12-31, DECISIONS D-130; accepted as a decision, not implementation evidence). Earlier text: Proposed
 - **Date:** 2026-09-17
 - **Author:** Codex planning pass
 - **Deciders:** Bukalaris product and design owners

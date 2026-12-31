@@ -3506,3 +3506,16 @@ the one failure was the sign-in limit above. Screens were read at 320 px and des
 - T-229 (D-123): every mail in one frame with everyday words; `/dev/outbox/<id>` shows a mail as it is sent. Tests that quoted the old words now quote the new ones; those about amounts still name the exact amount.
 - Two browser runs at the same time shared one file of TOTP secrets, so an operator sign-in of one failed; the file is named by port now.
 - The addresses of old records (this log, `docs/tracks/`, `docs/archive/`) are left as they were written.
+
+## 2026-12-31 — Round 3: the buyer's own cancellation and the decisions taken on instruction (T-231, T-233, T-234, not merged)
+
+- T-231 (D-124, D-125): a buyer ends an unconfirmed order on the order-status page and the voucher use comes back in the same transaction. Migration `0074` adds `discount_redemption.released_at`, two guards and one trigger. On a populated copy of the local staging data (626 orders, 81 redemptions) the counts stayed the same and no constraint was left unvalidated.
+- Found while testing: cancelling and ordering with the same voucher at once could deadlock, because checkout takes the voucher before the stock. The cancellation takes them in the same order now.
+- Broken once on purpose, each time a named test failed: the voucher lock first, the corrected phone, the waiting proof, a confirmed order, a release for any cancelled order, a second release, a counter lowered by the app, the mail rule for 429, `promotions.stop` while read-only, and the hour of emergency access.
+- T-233: a mail the provider refused for its quota is tried again after an hour, for two days, while it may still be sent. T-234: the message to a buyer after a failed delivery offers a new one.
+- D-127 to D-131 were taken by the engineering side on the owner's instruction; each says how to reverse it. T-4, T-19 and T-46 end with them.
+- Production was only read: `docs/reviews/2026-12-31-production-go-no-go.md`.
+- Database suites on 2026-12-31: t46, t50-access, channels, t231 (57); t63-accounts, owner-console, t187 (55); rls, rls-contract, t88 (85), all passed.
+- First independent review of the cancellation and voucher diff (`ai-ask review claude`, 2026-12-31): changes required. Repaired: a paid order, a waiting proof and an online bill are checked in every open status; the limit counts per store; the race test leaves uses free; tests for a paid order, a booked parcel and an order in process. Kept: after a corrected phone only the store's total comes back (D-124, accepted by the owner).
+- Second review, of the repairs only: changes required again. A trigger of the caller's own could still lower the buyers' counter once a corrected phone had left one use over, and two at once could lower it further. Now the release runs as the owner of the tables and a guard on both counters refuses everybody else, so neither the depth of a trigger nor a race matters. Without that guard a named test failed. **This last repair was not reviewed by anyone else.**
+- The second review also named an order on hold that has a proof or an online bill. It cannot exist: the database refuses `awaiting_payment` to `on_hold` (`order_status_guard`). The check stands in the service anyway. Voucher use after an expiry and after a replacement is held by `t88-unpaid-expiry.test.ts` and `t222-replace-order.test.ts`.

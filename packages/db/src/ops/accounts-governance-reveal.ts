@@ -126,12 +126,14 @@ export async function openOwnerEmails(op: OperatorScope, userIds: readonly strin
 }
 
 // ── Break-glass ─────────────────────────────────────────────────────────────────────────────────────────────────────────
+/** D-129: one approval opens protected data for one hour at most. */
+const BREAK_GLASS_MAX_SECONDS = 3600;
 const requestInput = z.strictObject({
   userId: z.string().regex(/^[A-Za-z0-9_-]{8,64}$/),
   caseRef: z.unknown(),
   capabilities: z.array(z.enum(BREAK_GLASS_ALLOWLIST)).min(1).max(BREAK_GLASS_ALLOWLIST.length),
-  /** The window length is the requester's, bounded only by approval; the PRIV-9 maximum is OPEN, so no maximum is invented here. */
-  durationSeconds: z.number().int().min(1),
+  /** The window length is the requester's, at most one hour (D-129); longer work is a new request with a new approval. */
+  durationSeconds: z.number().int().min(1).max(BREAK_GLASS_MAX_SECONDS),
   reason: reasonText,
 });
 

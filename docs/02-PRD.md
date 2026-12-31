@@ -132,7 +132,7 @@ Phase naming: "Phase 1" in this section is the seller-commerce foundation. "Phas
 
 ### PR-3 — Tenant storefront
 - Decision (D-28, 2026-11-14, ADR-0014): the native storefront host is `<store-slug>.bukalaris.id`; platform surfaces stay on `bukalaris.com`; platform labels are reserved on the store domain as well. Cart, checkout, confirmation and order status are served on the store host. Implemented locally on `main` (T-102, T-103; DNS/TLS not provisioned).
-- Status: Proposed
+- Status: Accepted (2026-12-31, DECISIONS D-131; accepted as a requirement, not implementation evidence). Earlier text: Proposed
 - Owner: Bukalaris product owner
 - Statement: A buyer request shall resolve exactly one active store from a
   validated host and render only that store's published content and catalog.
@@ -167,7 +167,7 @@ Phase naming: "Phase 1" in this section is the seller-commerce foundation. "Phas
 - Historical decision (D-15, 2026-10-27 — superseded for `seller_owned` stores by D-27 / ADR-0013 above; retained only for legacy `platform_held` code): COD was offered only for courier services on the data-driven `courier_service_policy` allow-list (`cod_allowed` and `return_free`; SPX only, UNVERIFIED); prepaid orders paid through the platform AutoLaris gateway; one Bukalaris-managed shipping and money system (`partner_managed` or `platform_master`) recorded per order (T-37, T-39, T-48, T-49).
 
 ### PR-6 — Marketplace-ready catalog
-- Status: Proposed
+- Status: Deferred (2026-12-31, DECISIONS D-131; not scheduled). Earlier text: Proposed
 - Owner: Bukalaris product owner
 - Statement: A seller may submit a product for marketplace eligibility, but it
   appears on `bukalaris.com` only after platform approval.
@@ -176,7 +176,7 @@ Phase naming: "Phase 1" in this section is the seller-commerce foundation. "Phas
 - Constraints: DATA-3, IAM-3, UX-5.
 
 ### PR-7 — Buyer identity and affiliate attribution
-- Status: Proposed
+- Status: Accepted (2026-12-31, DECISIONS D-131; accepted as a requirement, not implementation evidence). Earlier text: Proposed
 - Owner: Bukalaris product owner
 - Source: Owner decisions 2026-10-27; [ADR-0010](adr/ADR-0010-global-buyer-identity.md); PR-28/ADR-0009 for attribution.
 - Statement: One platform buyer identity shall work across all Bukalaris sellers
@@ -430,7 +430,7 @@ not turn proposed policies into accepted implementation decisions.
   collects protected transaction fields and submits payment/order intent.
   Storefront tokens cannot access seller/admin APIs or arbitrary buyer orders.
 - Constraints: ARCH-7, API-8, IAM-11, DOM-4, SEC-13, UX-12.
-- Evidence: Implemented subset: channel registration, hashed one-time tokens, one-use handoff and allowlisted return link (T-19; `test/channels.test.ts`, `e2e/channels.spec.ts`) and the security headers on checkout (T-29). Open: open-session policy on revocation (IAM-11) and API rate limits.
+- Evidence: Implemented subset: channel registration, hashed one-time tokens, one-use handoff and allowlisted return link (T-19; `test/channels.test.ts`, `e2e/channels.spec.ts`) and the security headers on checkout (T-29). A cart handed off before a revocation can still be ordered (D-128).
 - Change history: 2026-09-18 — standalone hosted checkout and external storefront tokens.
 
 ### PR-17 — MCP-assisted seller catalog and content
@@ -507,7 +507,7 @@ Revenue decisions as of 2026-10-27 (historical; superseded on 2026-11-14 by D-27
 
 ### PR-18 — Plans, entitlements and platform billing
 - Decision (D-27, 2026-11-14, ADR-0013): the subscription is the platform's only revenue; there is no shipping margin, no cashback split and no fee on buyer payments. Subscription invoices are the only use of the platform's own AutoLaris account.
-- Status: Proposed (revised by owner direction 2026-10-27; replaces deferral)
+- Status: Accepted (2026-12-31, DECISIONS D-131; accepted as a requirement, not implementation evidence). Earlier text: Proposed (revised by owner direction 2026-10-27; replaces deferral)
 - Owner: Bukalaris product owner
 - Source: Owner decisions 2026-10-27; BILL-7, DATA-10.
 - Statement: Each store shall have one all-feature subscription at Rp125.000
@@ -652,7 +652,7 @@ implementation. The PR-18 deferral recorded then is superseded by the
 
 ### PR-23 — Seller ledger, COD remittance, and payouts
 - Decision (D-27, 2026-11-14, ADR-0013): for a store on seller-owned accounts the platform holds no money, so no `ledger_entry`, balance, payout, reconciliation batch or platform refund exists for it. `order_financials` is still frozen once per order, with `payment_fee_bearer` and `cod_fee_bearer` (`buyer` or `seller`) and no platform margin, cashback or affiliate deduction. Seller screens name Mengantar and AutoLaris; the white-label rule below no longer applies to them. The ledger rules below stay the contract **only for legacy `platform_held` money** that Bukalaris holds. Implemented locally on `main` (T-37, T-48 for legacy `platform_held`; T-107 for the `seller_owned` boundary).
-- Status: Proposed
+- Status: Superseded for `seller_owned` stores by D-27 (2026-12-31, DECISIONS D-131); the code for platform-held money stays unused. Earlier text: Proposed
 - Owner: Bukalaris finance owner
 - Source: Q-17, ADR-0006, ADR-0007, and Etalashop `FINANCE.md` / `0015-net-seller-proceeds-and-shipping-reconciliation.md` (adapted for Mengantar on 2026-10-26/27).
 - Statement *(legacy `platform_held` scope; unused for `seller_owned` stores under D-27)*: The platform shall freeze an immutable `order_financials` allocation per order, maintain one unified store-scoped append-only `ledger_entry` book deriving `pending` and `available` balances (including `sale` and shipping `cashback`), and release seller `sale` and `cashback` entries to `available` only when the order is delivered (`completed`) AND reconciled (D-14; `reconciled_at`, `reconciliation_source`), so that an order in transit, `returned` or `cancelled` earns no credit and no negative balance can arise; returns after delivery are outside the ledger scope in M3. It shall process store-owner payout requests (with a mandatory 72-hour hold on new/changed bank destinations, step-up proof, old-contact notice, and holder-name check, D-19) and buyer non-COD refunds with transactional locks and bank snapshots. Each store sets its goods sales tax handling in `store_tax_setting` (`price_mode` `tax_included` or `tax_added`, `sales_tax_rate_bps`; DATA-8). For legacy `platform_held` stores, shipping and payments ran in the Bukalaris-managed system (D-15) with COD restricted to the `return_free` allow-list; D-27 replaces that for all `seller_owned` stores (PR-27).
@@ -661,7 +661,7 @@ implementation. The PR-18 deferral recorded then is superseded by the
 - Evidence: Implemented locally on `main` by T-37, T-48 (legacy `platform_held` ledger, payouts and Partner accounts) and T-107 (`seller_owned` money boundary and seller-recorded refunds); `test/t37-*.test.ts`, `test/t48-*.test.ts`, `test/t107-money-boundary.test.ts`, `e2e/t37.spec.ts`, `e2e/t48.spec.ts`, `e2e/t107.spec.ts`. Nothing is deployed.
 - Change history: 2026-10-26 — specified from Etalashop finance architecture adapted to Mengantar. 2026-10-27 — COD fee base without goods sales tax, terminal-order and callback guards added; H+1 COD release replaced by delivered-and-reconciled release (D-14); interim two-systems split replaced by one unified Bukalaris-managed Partner Mengantar model with shipping `cashback` ledger (D-15) and mandatory 72-hour payout destination hold (D-19).
 ### PR-24 — Standard product taxonomy and catalog feed attributes
-- Status: Proposed
+- Status: Accepted (2026-12-31, DECISIONS D-131; accepted as a requirement, not implementation evidence). Earlier text: Proposed
 - Owner: Bukalaris product owner
 - Source: PR-12, T-40, and Etalashop `0011-product-taxonomy-google-category.md` (2026-10-26).
 - Statement: The platform shall separate store collections, free-text merchant category labels, and a platform-wide reference `product_taxonomy` (Google Product Taxonomy numeric IDs and paths) with a deterministic Indonesian keyword auto-suggester and optional apparel/feed attributes (`brand`, `gtin`, `gender`, `age_group`, `color`, `size`), emitting `g:identifier_exists = no` automatically when GTIN/MPN is absent.
@@ -681,7 +681,7 @@ implementation. The PR-18 deferral recorded then is superseded by the
 - Change history: 2026-10-26 — specified abandoned checkout capture and recovery math.
 
 ### PR-26 — Store promotions: vouchers, free-shipping threshold, flash sales, and promo hub
-- Status: Proposed
+- Status: Accepted (2026-12-31, DECISIONS D-131; accepted as a requirement, not implementation evidence). Earlier text: Proposed
 - Owner: Bukalaris product owner
 - Source: PR-2, PR-4, and Etalashop `PROMO_SPEC.md` (2026-10-26).
 - Statement: A seller shall configure scoped discount vouchers (`all`, `collection`, `product`; `percent`, `fixed`, `free_shipping`), automatic store-level free-shipping thresholds, time-boxed `flash_sale` price overrides, and a unified storefront `/promo` hub page, with all discounts validated and split into `goods_discount` and `shipping_discount` server-side at checkout.
@@ -738,7 +738,7 @@ implementation. The PR-18 deferral recorded then is superseded by the
 
 ### PR-29 — Affiliate storefront and discovery
 - Decision (D-29, 2026-11-14, ADR-0015): deferred until the seller-run programme (PR-28) has run in a pilot. Its host is decided with T-55 (D-31). T-55 is not scheduled.
-- Status: Proposed
+- Status: Deferred (2026-12-31, DECISIONS D-131; not scheduled). Earlier text: Proposed
 - Owner: Bukalaris product owner
 - Source: Owner decisions 2026-10-27; PR-6, PR-28, [ADR-0009](adr/ADR-0009-platform-owned-affiliate-programme.md).
 - Statement: An approved affiliate shall curate a platform-owned storefront from
@@ -755,7 +755,7 @@ implementation. The PR-18 deferral recorded then is superseded by the
 - Evidence: Specification only; implementation tracked under T-55.
 
 ### PR-30 — Owner console (platform back-office)
-- Status: Proposed (owner decisions 2026-10-27; startup-phase direction applies)
+- Status: Accepted (2026-12-31, DECISIONS D-131; accepted as a requirement, not implementation evidence). Earlier text: Proposed (owner decisions 2026-10-27; startup-phase direction applies)
 - Owner: Bukalaris product owner
 - Source: Owner decisions 2026-10-27; PR-1, PR-11, PR-15; [ADR-0011](adr/ADR-0011-owner-console-scope-and-account-governance.md).
 - Statement: Bukalaris staff shall operate the platform from one Owner console

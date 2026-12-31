@@ -50,6 +50,8 @@ export const CLOSED_ORDER_CHECK_INTERVAL_MS = 3_600_000;
 /** Actors of the two expiry sweeps in the order history; the seller and buyer pages read the cancel reason from them (`orderPaymentOutcome`). The bank-transfer one also settles a bill of Rp0 (`settleZeroBill`). */
 export const PAYMENT_EXPIRY_ACTOR = "system:payment-expiry";
 export const BANK_TRANSFER_SYSTEM_ACTOR = "system:bank-transfer";
+/** D-124: whoever holds the signed link of the order. */
+export const BUYER_ACTOR = "buyer:order-link";
 /** RL-AUTOLARIS-CB per signed reference (doc 16, D-33): 10 per 10 minutes; the per-IP value stays `AUTOLARIS_CALLBACK_LIMIT`. */
 export const AUTOLARIS_CALLBACK_REF_LIMIT = { name: "RL-AUTOLARIS-CB", limit: 10, windowSec: 600 } as const;
 /** RL-PAY-RECHECK (doc 16, D-33): a buyer or seller "check now" (and a buyer retry): 6 per minute per order, 30 per 10 minutes per IP. */

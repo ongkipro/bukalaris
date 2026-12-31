@@ -225,6 +225,37 @@ describe("real delivery through the transport interface (fake transport); result
     expect((await platform.select().from(job).where(eq(job.kind, MAIL_DELIVER)))[0]!.status).toBe("done");
   });
 
+  it("a mail refused for a spent quota goes out by itself an hour later, for two days; any other refusal waits for an operator (T-233)", async () => {
+    providerEnv();
+    let answer: string | null = "http_429:10004";
+    let calls = 0;
+    setMailTransport({ provider: "fake", async send() { calls++; if (answer) throw new Error(`mail provider refused: ${answer}`); return { status: "accepted", messageId: "after-quota" }; } });
+    await send();
+    const age = (column: "updated_at" | "created_at", hours: number) => platform.execute(sql`update job set ${sql.raw(column)} = now() - ${hours} * interval '1 hour' where kind = ${MAIL_DELIVER}`);
+    const run = async () => { await reconcileUnknownJobs(platform); await runOnce(platform, { workerId: "Q" }); return calls; };
+    expect(await run()).toBe(1); // sent and refused
+    expect(await run()).toBe(1); // not before an hour has passed
+    await age("updated_at", 1.1);
+    expect(await run()).toBe(2);
+    for (const other of ["http_403:10203", "http_500:10002", "network"]) {
+      answer = other;
+      await platform.execute(sql`update job set last_error = ${`Error: mail provider refused: ${other}`} where kind = ${MAIL_DELIVER}`);
+      await age("updated_at", 1.1);
+      expect(await run(), other).toBe(2);
+    }
+    await platform.execute(sql`update job set last_error = 'Error: mail provider refused: http_429:10004' where kind = ${MAIL_DELIVER}`);
+    await age("created_at", 49);
+    await age("updated_at", 1.1);
+    expect(await run()).toBe(2); // too old: an operator decides
+    await age("created_at", 2);
+    await age("updated_at", 1.1);
+    answer = null;
+    expect(await run()).toBe(3);
+    expect((await rows())[0]).toMatchObject({ deliveryStatus: "accepted", textBody: "" });
+    await age("updated_at", 1.1);
+    expect(await run()).toBe(3);
+  });
+
   it("malformed provider output is treated as unknown and never stored", async () => {
     providerEnv();
     setMailTransport({ provider: "fake", send: async () => ({ status: "accepted", messageId: "<script>x</script>" }) });

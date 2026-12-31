@@ -45,7 +45,8 @@ The `Theme` enum is `responsive` | `mobile` in code and in `openapi.yaml`
 ## API-1 — Common envelope
 
 - Owner: Bukalaris API owner
-- Contract: Draft `openapi.yaml`; route and authentication decisions remain reviewable proposals.
+- Status: Accepted (2026-12-31, DECISIONS D-131). An operation without `x-implemented` in `openapi.yaml` is still a proposal.
+- Contract: `openapi.yaml`.
 
 Every implemented operation must specify an operation ID, request schema,
 success state, expected validation/authorization/not-found/conflict/rate-limit
@@ -57,6 +58,7 @@ operation, not inferred from tag name.
 
 > **Direction change (D-27, D-30, D-31, 2026-11-14, ADR-0013, ADR-0016):** provider calls run on the store's own Mengantar and AutoLaris keys. AutoLaris is used as a payment gateway only, in its payment-only profile confirmed per store; one payment instruction is created per attempt with a reference unique per attempt, a retry keeps the old attempt, and a callback is evidence only: an order becomes paid by a status check on the store's key or by the seller's manual confirmation. Mengantar estimation applies the seller's courier, COD and province filters through one function that is called again at order submit, which re-quotes and refuses a stale price. A digital line removes COD and shipping; bank transfer to the seller's own account uses no provider. Implemented locally on `main` with fake adapters (T-104 to T-107, T-111, T-113, T-115; no live provider call).
 
+- Status: Accepted (2026-12-31, DECISIONS D-131)
 - Owner: Bukalaris integration owner
 
 AutoLaris creation persists local `reff_id` before request and reconciles with

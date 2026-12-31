@@ -17,7 +17,9 @@ export async function promotionPage() {
   return {
     data,
     writable: manage && scope.billing.writable,
-    readOnly: manage ? (scope.billing.writable ? null : "Langganan belum aktif, jadi promo belum bisa diubah.") : "Hanya pemilik toko yang bisa mengubah promo.",
+    /** D-127: ending a running promotion stays possible while the subscription is unpaid. */
+    stoppable: manage,
+    readOnly: manage ? (scope.billing.writable ? null : "Langganan belum aktif, jadi promo belum bisa dibuat atau diubah. Promo yang jalan tetap bisa dinonaktifkan.") : "Hanya pemilik toko yang bisa mengubah promo.",
     choices: {
       products: data.products.map((p) => ({ value: String(p.id), label: p.title })),
       collections: data.collections.map((c) => ({ value: String(c.id), label: c.title })),

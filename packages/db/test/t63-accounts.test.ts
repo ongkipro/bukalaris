@@ -580,6 +580,8 @@ describe("PRIV-9 break-glass: approved by a different holder, allowlisted, expir
 
   it("needs a second holder (self-approval refused); the requester activates; a grant window starts; every audit.read holder is notified in the same transaction", async () => {
     const { m, requester, approver, reviewer, c } = await setup("toko-darurat");
+    expect(await code(ask(requester, m.userId, c.id, { durationSeconds: 3601 }))).not.toBe("ok"); // D-129: one hour at most
+    expect(await code(ask(requester, m.userId, c.id, { durationSeconds: 3600 }))).toBe("ok");
     const asked = await ask(requester, m.userId, c.id);
     await expect(code(decideApproval(requester, asked.approvalId, "approve"))).resolves.toBe("self_approval");
     await expect(code(activateBreakGlass(requester, asked.approvalId))).resolves.toBe("approval_invalid"); // still pending

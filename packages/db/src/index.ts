@@ -34,6 +34,7 @@ export * from "./platform/platform.ts";
 export * from "./platform/terms.ts";
 export * from "./seller/commerce/orders.ts";
 export * from "./seller/commerce/orders-export.ts";
+export { BUYER_CANCEL_REASONS, buyerCanCancel, cancelByBuyer } from "./seller/commerce/buyer-cancel.ts"; // T-231
 export * from "./seller/commerce/inventory-export.ts";
 export { checkReturn, courierReports, endOwnWaybill } from "./seller/commerce/order-endings.ts";
 export { COD_PAYOUT_MAX, codPayoutNotes, codPayouts, markCodPaidOut, undoCodPayout, type CodPayoutRow, type CodPayoutView } from "./seller/commerce/cod-payout.ts"; // T-204

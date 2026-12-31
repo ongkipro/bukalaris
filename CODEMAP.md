@@ -85,7 +85,7 @@ docs/*
 | `packages/db/*` | 9 |
 | `packages/db/src/*` | 26 |
 | `packages/db/src/*/*` | 210 |
-| `packages/db/src/*/*/*.ts` | 59 |
+| `packages/db/src/*/*/*.ts` | 60 |
 | `packages/db/docker/*` | 3 |
 | `scripts/*` | 21 |
 | `docs/*` | 33 |
@@ -99,6 +99,7 @@ docs/*
 - Set or change a quantity price (harga grosir, diskon beli banyak): [packages/db/src/seller/commerce/quantity-price.ts](packages/db/src/seller/commerce/quantity-price.ts) — `unitPriceAt` is the one rule for cart, checkout, chat order, landing page and ad signals; SQL repeats it in `order_line_change_variant`, so change both.
 - Change or count product stock, inspect the stock ledger (ubah stok, stok opname): [packages/db/src/seller/commerce/orders.ts](packages/db/src/seller/commerce/orders.ts) — manual stock adjustments (`apps/web/src/app/(seller)/seller/inventory`) change only the variant row, never below zero, and append `stock_adjustment` history; counts lock variants in id order, like checkout.
 - Cancel or expire an unpaid order and restock, or read why it ended (batalkan pesanan, alasan batal): [packages/db/src/seller/commerce/orders.ts](packages/db/src/seller/commerce/orders.ts) — locks the order row, enforces `order_status_guard`, restocks lines once; bank-transfer expiry lives in `payments/bank-transfer.ts`.
+- Let the buyer end an order from the status page, and give the voucher use back (pembeli batal sendiri): [packages/db/src/seller/commerce/buyer-cancel.ts](packages/db/src/seller/commerce/buyer-cancel.ts) — until the seller confirms; `lockOrderVoucher` and `releaseVoucher` are in `promotions/checkout.ts`.
 - Reject, cancel or book several orders at once (tolak, batalkan, kirim massal banyak pesanan): [packages/db/src/shipping/batch.ts](packages/db/src/shipping/batch.ts) — each order goes through the single-order service; a bulk cancel refuses an order that is paid or has a transfer proof to check.
 - Finish an order sent with an own waybill, or check returned goods (selesaikan pesanan resi sendiri, barang retur layak jual atau rusak): [packages/db/src/seller/commerce/order-endings.ts](packages/db/src/seller/commerce/order-endings.ts) — owner-only ending of a `seller_owned` order; a return restocks only what `checkReturn` marks sellable.
 - See which COD the courier still has to pay out, or note that it arrived (COD belum cair, tandai sudah cair, uang COD di kurir): [packages/db/src/seller/commerce/cod-payout.ts](packages/db/src/seller/commerce/cod-payout.ts) — the store's own append-only note; it moves no money, status, commission or ledger entry.
@@ -281,6 +282,7 @@ docs/*
 
 - [packages/db/src/seller](packages/db/src/seller): seller bounded-context container housing the `commerce` domain services and schemas.
 - [packages/db/src/seller/commerce](packages/db/src/seller/commerce): store-scoped catalog, checkout, orders, digital delivery, abandoned carts, dashboard aggregates, taxonomy, and buyer privacy services.
+- [packages/db/src/seller/commerce/buyer-cancel.ts](packages/db/src/seller/commerce/buyer-cancel.ts): `buyerCanCancel` and `cancelByBuyer` for `/o/<token>`: what refuses it, the five reasons, the limit per order.
 - [packages/db/src/seller/commerce/catalog.ts](packages/db/src/seller/commerce/catalog.ts): store-scoped product and variant CRUD locking product before variants, locking kind after first order, and recording `catalog_audit` rows.
 - [packages/db/src/seller/commerce/checkout.ts](packages/db/src/seller/commerce/checkout.ts): server-authoritative `placeOrder` enforcing abuse limits, pre-lock shipping quotes, product-then-variant lock order, stock deduction, promotions, and payment attempts.
 - [packages/db/src/seller/commerce/quantity-price.ts](packages/db/src/seller/commerce/quantity-price.ts): the one quantity-price rule (harga grosir, D-112): unit price of a variant at a quantity, for cart, checkout, chat order, landing page and ad signals. SQL repeats it once, in `order_line_change_variant` (migration 0068): change both.

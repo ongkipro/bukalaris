@@ -17,7 +17,7 @@ All active tasks in the 2026-11-14/15 direction work order (`T-100` to `T-117`, 
 | Group | Tasks |
 |---|---|
 | On `main` and staging, not in production | T-223 to T-230 (Done; the deploy waits for the owner) |
-| Waits for one answer or acceptance of the owner or an adviser | T-4, T-19, T-33, T-45, T-46, T-86 |
+| Waits for one answer or acceptance of the owner or an adviser | T-33, T-45, T-86 |
 | Waits for a step in production or with a provider | T-6 (Mengantar sandbox pass), T-50 (first subscription payment), T-73 (mail proof), T-74 (retention periods), T-79 (outside alarm, key copies), T-94 (HSTS) |
 | Work left to build | T-59 (role contract step, staff invitation; T-2 and T-17 end with it), T-3, T-9, T-16, T-52, T-63, T-65, T-68, T-71, T-87, T-91 |
 | Buyer portal | T-58 (planned); T-57 and slices B and C of T-72 wait for it |
@@ -69,9 +69,7 @@ All active tasks in the 2026-11-14/15 direction work order (`T-100` to `T-117`, 
   UX contract, including suspension, publish, validation, conflict, and audit.
 
 ### T-4 — Produce versioned OpenAPI and state-machine contract
-- Status: Partial. `docs/openapi.yaml` validates (50 paths, 63 operations). Checked against the code on 2026-12-31.
-- Left: owner acceptance of API-1 and API-2, which are still drafts (`docs/09-API-SPECIFICATION.md`).
-- Closes when: `python3 docs/check-spec.py` prints PASS and the owner marks API-1 and API-2 Accepted.
+- Status: Done. `docs/openapi.yaml` validates (50 paths, 63 operations); API-1 and API-2 are accepted (D-131, 2026-12-31).
 - Status before 2026-12-31: Partial (re-checked 2026-12-15 on `task/t4-openapi-parity`; earlier report `docs/tracks/audit-partial.md`) — `docs/openapi.yaml` (50 paths, 63 operations) passes `docs/check-spec.py` with 11 `x-implemented` operations (Storefront API v1 `HTTP-05`..`HTTP-11`, channel actions `SC-21`, `requestShipment` `T-39`). Transcribed 2026-12-15 against the handlers: the Storefront API v1 notes now match `apps/web/src/app/api/storefront/v1/**` and `packages/db/src/storefront/idempotency.ts` (optional `Idempotency-Key` with `Idempotent-Replayed: true` on `createCart` and `addCartItem`, deliberately none on `updateCartItem` and `createCheckoutHandoff` per D-41; RL-STOREFRONT-API 429 with `Retry-After`, 401/403 token errors on the `storefrontToken` scheme; quantity at most 99, at most 50 initial items; the duplicate `parameters` key of `addCartItem` that silently dropped its `Idempotency-Key` parameter is merged); and the implemented order, payment-attempt and shipment state machines are component schemas `OrderStatus`, `PaymentAttemptRequestState`, `PaymentAttemptStatus` and `ShipmentStatus` with `x-state-machine` (from `TRANSITIONS`/`applyProviderTransition` in `packages/db/src/seller/commerce/orders.ts` and `order_status_guard` as last redefined in migration 0025; `payment_attempt` request state/status with `storeInstruction`, `markCreationOutcome`, `recordPaymentInquiry`; `SHIPMENT_STATUSES`, `fulfillment.ts` and `PARCEL_STATE_MAP`). `HTTP-12` hand-off exchange, `HTTP-17` AutoLaris callback, `HTTP-23` issue export, `HTTP-26` Mengantar webhook, `HTTP-27` referral link, `HTTP-32` checkout resume and the `HTTP-15` feeds were re-read and stay in the docs/09 "Operational handlers (not in OpenAPI)" row by that document's convention (named in `info.description`); whether any of them joins the `/api/v1` contract belongs to the API-1/API-2 acceptance. Still open: HTTP pagination of the Storefront product list and `Idempotency-Key` on Seller/Admin routes (unbuilt work; those surfaces have no HTTP routes), live provider callback/webhook schemas (external fact), owner acceptance of API-1/API-2 and the ADR-0001..0003 disposition under T-86 (owner decisions).
 - Follow-up 2026-12-15 (`task/t16-product-list-pagination`): HTTP pagination of the Storefront product list is built and specified (`listStorefrontProducts` `limit`/`cursor`/`q`/`collection`, `PublicProductList.next_cursor`; T-16, D-47). `Idempotency-Key` on Seller/Admin routes stays open with those surfaces' HTTP routes.
 - Follow-up 2026-12-15 (`task/t4-storefront-pages-bounded`): the `listStorefrontProducts` `x-implemented` note named `listPublishedProducts`, removed by D-51; it now names `listPublishedProductPage` (`packages/db/src/storefront/content.ts`). Storefront API behaviour unchanged; `docs/check-spec.py` PASS.
@@ -285,9 +283,7 @@ proposals until reconciled with those decisions and implementation evidence.
 - Added assertions (second documentation pass): offsite dumps are encrypted client-side before upload (OPEN, recommended, not decided; 14) and keep owners and ACLs; the provisional availability, RPO and RTO numbers in 14 are OPEN (recommended, not decided). After T-70 the synthetic probe is host-aware per OBS-6 and no longer tests path-mode URLs. The restore rehearsal asserts grants per role and replays erasure records (SEC-23; checked in T-59).
 
 ### T-19 — Deliver external storefront channel and hosted checkout contract
-- Status: Partial; live in production. Channels, tokens, hand-off and return are built. Checked against the code on 2026-12-31.
-- Left: one owner decision (IAM-11): after a channel is revoked, a cart that was already handed off can still be ordered. Today it can (`exchangeHandoff` in `packages/db/src/storefront/channels.ts`).
-- Closes when: the owner's answer is in `docs/DECISIONS.md` and a named test in `packages/db/test/channels.test.ts` proves it.
+- Status: Done; live in production. Channels, tokens, hand-off and return are built. D-128: a cart handed off before a revocation can still be ordered (`packages/db/test/channels.test.ts`, 2026-12-31).
 - Status before 2026-12-31: Partial (re-checked 2026-10-28; report `docs/tracks/audit-partial.md`) — channel registration (`SC-21` `/seller/channels` in `apps/web/src/app/(seller)/seller/channels/page.tsx:1`), `blsk_<prefix>_<secret>` hashed tokens, one-use 10-minute checkout handoff (`HTTP-11`/`HTTP-12`, `SF-10` `/checkout/h/invalid`), and allowlisted post-checkout return links (`channelReturnTarget` in `packages/db/src/storefront/channels.ts:216-235`) are implemented and hardened by T-59 (`resolve_channel_store` and `resolve_handoff_store` on the app pool under `FORCE ROW LEVEL SECURITY` in `packages/db/src/platform/resolvers.ts:36,42` and `isolation-registry.ts:73-74`) and T-70 (separate checkout origin `surfaceOriginsFromEnv(process.env).checkoutOrigin` in `apps/web/src/app/api/storefront/v1/carts/[cartId]/checkout-handoffs/route.ts:14` and DOM-5 host dispatch in `packages/db/src/platform/host.ts:326-331`). Proven by `test/channels.test.ts`, `test/rls-contract.test.ts`, `test/host.test.ts`, `e2e/channels.spec.ts`, and `e2e/host-mode.spec.ts`. Still open: IAM-11 policy on whether revoking a channel invalidates an already-exchanged checkout cookie session (owner decision); Storefront API / handoff HTTP rate limiting is built and `Idempotency-Key` replay on `createCheckoutHandoff` is decided against (follow-up below, D-41).
 - Follow-up 2026-12-14 (`task/storefront-api-hardening`): Storefront API and handoff rate limiting are built (RL-STOREFRONT-API, see T-16). `Idempotency-Key` replay on createCheckoutHandoff is decided against (D-41 item 2: the code is stored only as a hash; a retry mints a new one-use code). Still open: the IAM-11 revocation policy (owner decision).
 - Primary requirement: PR-16
@@ -795,9 +791,7 @@ until an observed, sanitized call is recorded (skill `mengantar-api`).
   cross-store denial, and privacy redaction.
 
 ### T-46 — Store promotions: vouchers, free-shipping threshold, flash sales, and promo hub
-- Status: Partial; live in production. Codes chosen by the seller came with T-181 (D-97), stopping several at once with T-200, and an expired order keeps its voucher use (D-84). Checked against the code on 2026-12-31.
-- Left: a store with an unpaid subscription cannot stop a running promotion (`promotions.manage` is not in `BILLING_READ_ONLY_ALLOWED`, `packages/db/src/platform/scoped.ts`); the owner decides. A custom promo address and vouchers bound to a buyer have no request behind them.
-- Closes when: the owner's answer is in `docs/DECISIONS.md` and, if yes, `pnpm --filter @bukalaris/db test t46-promotions.test.ts` proves that a read-only store can stop but not start or change a promotion.
+- Status: Done; the first part is live in production, the last part (D-127: a store that is behind can end a promotion) waits for the next deploy. `t46-promotions.test.ts` holds it; without the rule its test "only the owner writes" failed (2026-12-31). A custom promo address and vouchers bound to a buyer have no request behind them.
 - Status before 2026-12-31: Delivered locally 2026-10-28 (committed in `302cfa4` on `main`; migration 0015 section T-46; `packages/db/src/promotions/**`, seller `/seller/promotions`, storefront `/s/[store]/promo`, checkout voucher field; report `docs/tracks/t46.md`). Independent review done; fixed: a concurrent double submit of ONE request now returns the one order (the second waited on the first's counter and got a voucher refusal), every phone spelling counts once for the per-buyer cap via the canonical key, the automatic free-shipping threshold never blocks a checkout and does not consume a free-shipping voucher it replaces. DEFERRED: custom hub slug (reserved paths and redirects decision), recycling a voucher use after cancellation or return (abuse versus fairness decision), sales-tax modes with discounts at checkout (T-65 wiring, `order_total_chk` needs an added-tax term), identity-bound voucher caps (T-58), an unpaid seller cannot stop a running promotion because `promotions.manage` is refused while read-only (decision: allow a disable-only write; recommended yes), banner image deletion shows a raw foreign-key error (refuse with a DomainError). Redeem limits (20 per 10 min per IP, 10 per 10 min per phone) are conservative defaults chosen by the builder, not owner figures.
 - Follow-up 2026-12-14 (`task/hardening-batch1`): banner image deletion now refused with `DomainError` `media_in_use` instead of the raw `promo_hub_banner_fk` error (`packages/db/src/storefront/content.ts` `removeProductMedia`); test `t46-promotions.test.ts` "review P3: deleting the promo banner image…", mutation-checked.
 - Follow-up 2026-12-23 (D-86): the seller types a voucher percent as a percent; the stored basis points are unchanged. Validation rules without their own text answer in Indonesian. Tests: `test/zod-messages.test.ts`, `test/t46-*.test.ts`, `e2e/t46.spec.ts`.
@@ -1201,8 +1195,8 @@ Owner console = the renamed Owner console (host `owner.bukalaris.com`). Startup 
 
 ### T-63 — Account governance: stores and seller team accounts (lifecycle, optional verification, support actions, cases)
 - Status: Partial; live in production. Affiliate accounts came with T-72 slice A, the store ledger with T-37. Checked against the code on 2026-12-31.
-- Left: staff invitation (T-59b), the longest duration and review of break-glass access (PRIV-9), and two risk rules without data (`payout_age`, `affiliate_fraud` in `packages/db/src/ops/accounts-governance-stores.ts`).
-- Closes when: T-59 is Done, the owner records the break-glass limit in `docs/DECISIONS.md`, both rules are built or removed, and `pnpm --filter @bukalaris/db test t63-governance.test.ts t63-staff.test.ts` passes.
+- Left: staff invitation (T-59b), the review deadline of break-glass access (PRIV-9; its longest duration is one hour since D-129), and two risk rules without data (`payout_age`, `affiliate_fraud` in `packages/db/src/ops/accounts-governance-stores.ts`).
+- Closes when: T-59 is Done, the review deadline is in `docs/DECISIONS.md`, both rules are built or removed, and `pnpm --filter @bukalaris/db test t63-governance.test.ts t63-staff.test.ts` passes.
 - Status before 2026-12-31: Delivered locally 2026-10-28 for stores and seller team accounts (committed in `302cfa4` on `main`; migration 0013 section T-63; `ops/accounts-governance*.ts`, `(operator)/admin/{cases,accounts,risk,staff}`, `account/support-recovery/[token]`; report `docs/tracks/t63.md`). Independent review done; fixed: the platform login has no INSERT on `support_recovery_link` (links are created by `support_recovery_create()`), `console_reset_user_mfa` needs an executed four-eyes approval for store owners and staff, a case without a subject authorises no target. DEFERRED: staff invitation and account creation (T-59b: operator identity tables and their own Better Auth instance; until then the platform login can still write approval and operator tables, the definer functions raise the bar but do not close it), SA-17 store ledger statement and SA-53 (built since, T-37; no data for `seller_owned` stores, D-27), resend verification (decision: enable Better Auth e-mail verification), break-glass duration maximum and review deadline (PRIV-9 OPEN), four SA-18 risk rules (need T-50/T-48/T-37/T-52 data), per-action fresh-code step-up (needs the SA-34 setting), affiliate and buyer kinds (T-72).
 - Primary requirement: PR-30
 - Constraints: IAM-15, IAM-10, PRIV-9, PRIV-2, DATA-14, UX-22, ADR-0005 (T-59 amendment), ADR-0011, SA-16 to SA-18, SA-20, SA-23, SA-24 (seller team kind). Startup relaxation: the verification record is optional and never blocks store creation, approval, activation, billing or payout; no tax gate here. No impersonation, no password or token display, no bulk personal-data export. Money, tax and break-glass specifics belong to their owning tasks.
@@ -1549,8 +1543,8 @@ Common contract for T-80 to T-94: Allowed Paths are scope ceilings, not instruct
 
 ### T-86 — Finish ADR, specification status and OpenAPI reconciliation
 - Status: Partial. ADRs and tasks were compared with the code on 2026-12-31 and carry dated notes.
-- Left: the owner's answer on what is not accepted yet: ADR-0001 to ADR-0003, API-1, API-2, and PR-3, 6, 7, 18, 23 to 26 and 29 to 31.
-- Closes when: every one of these has a final status with a line in `docs/DECISIONS.md`; `python3 docs/check-spec.py` and `pnpm map:check` pass.
+- Left: the final status of PR-25 (Q-11) and PR-31 (tax); both wait for an adviser. The rest was settled on 2026-12-31 (D-130, D-131).
+- Closes when: both have a final status with a line in `docs/DECISIONS.md`; `python3 docs/check-spec.py` and `pnpm map:check` pass.
 - Status before 2026-12-31: Planned (Documentation remainder; owner disposition required for unaccepted ADRs)
 - Direction change 2026-11-15 (documents only): includes the status lines and supersession links of ADR-0006, ADR-0007, ADR-0008 and ADR-0009 after D-27 to D-29, and the ADR folder move if T-114 is approved.
 - Primary requirement: PR-14
@@ -3976,3 +3970,27 @@ Source: [ADR-0013](adr/ADR-0013-seller-owned-shipping-and-payment-accounts.md), 
 - Scope: `/` on the platform host after a study of geraiexpress.com: the visitor's own shop name on the shop, one COD order in steps, three themes, the way of the money, prices, own characters and pictures.
 - Constraints: `docs/design/PUBLIC-SITE.md`; prices from `plan.ts` with PPN; no QRIS or card, no figures about customers or income; an own look, not a copy of GeraiExpress; works without JavaScript.
 - Done when: the page was reviewed at 320, 390, 768 and 1366 px in every state, `public-site.spec.ts` passes, and staging shows it.
+
+### T-231 — The buyer cancels before the seller confirms
+- Status: In progress (2026-12-31): built with its tests; two independent reviews asked for changes and every finding is repaired or answered (`BUILD-LOG.md`), the last repair without a review. The merge waits for the owner, then staging
+- Primary requirement: PR-4
+- Risk Level: R3
+- Scope: "Batalkan pesanan ini" on `/o/<token>` with five reasons, the voucher use given back (migration `0074`), the mails of both sides, and the way back to the store.
+- Constraints: D-124, D-125; one status writer; the app role cannot lower a voucher counter by itself; works without JavaScript.
+- Done when: `t231-buyer-cancel.test.ts` and `t231-buyer-cancel.spec.ts` pass, each invariant failed a named test when it was broken on purpose, `0074` ran on a copy with data, the review has no open finding, and the flow was tried on staging.
+
+### T-233 — A mail stopped by a spent quota goes out by itself
+- Status: In progress (2026-12-31): built with its test on `task/after-100`
+- Primary requirement: Q-16
+- Risk Level: R1
+- Scope: a mail that Cloudflare refused with 429 is sent again an hour after each refusal, for two days, while its link still works (`registerReconciler` in `packages/db/src/ops/jobs/mail.ts`). Before, somebody had to press "Kirim ulang" in `/admin/ops`.
+- Constraints: only a 429 proves that nothing was sent and passes by itself; 401, 403, 5xx and a lost connection still wait for a person (D-106).
+- Done when: the T-233 test in `t73-mailer.test.ts` passes and fails when the 429 rule is widened.
+
+### T-234 — A buyer whose parcel could not be delivered can answer at once
+- Status: In progress (2026-12-31): built on `task/after-100`
+- Primary requirement: PR-5
+- Risk Level: R0
+- Scope: while the courier reports that a parcel could not be handed over, the seller button on `/o/<token>` opens a chat that says on which day the buyer can receive it. Today only the seller is told; a mail to the buyer about it is not built.
+- Constraints: one way to the seller per page; the message holds no name or address; the status changes only through the courier or the seller.
+- Done when: a browser test finds the message on an order with a failed delivery.

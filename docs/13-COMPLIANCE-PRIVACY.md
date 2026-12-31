@@ -450,8 +450,8 @@ in ADR-0010; statutory interpretations remain UNVERIFIED.
   purpose returns no buyer hits, and the per-store breakdown of a buyer's linked
   orders is refused without them; (j) an identity with a `platform_operator` row
   is never a reveal or account-support target.
-- Constraints: IAM-5, IAM-10, IAM-15, SEC-11, PRIV-2, PRIV-8, DATA-14. Numeric
-  reveal window, break-glass duration, review deadline and any retention period
+- Constraints: IAM-5, IAM-10, IAM-15, SEC-11, PRIV-2, PRIV-8, DATA-14. Break-glass
+  lasts one hour at most (D-129). The reveal window, review deadline and any retention period
   are OPEN and set by the privacy owner; tests use the configured value.
 
 ### Purpose catalogue and default exposure

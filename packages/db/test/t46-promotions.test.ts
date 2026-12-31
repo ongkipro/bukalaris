@@ -4,7 +4,7 @@ import { checkoutPromotionPreview, checkoutShippingOptions, checkoutSummary, che
 import { createProduct } from "../src/seller/commerce/catalog.ts";
 import { addProductMedia, createCollection, removeProductMedia } from "../src/storefront/content.ts";
 import { setCartLine } from "../src/storefront/storefront.ts";
-import { saveFlashSale, savePromoHub, saveVoucher, sellerPromotions } from "../src/promotions/manage.ts";
+import { saveFlashSale, setPromotionStatus, savePromoHub, saveVoucher, sellerPromotions } from "../src/promotions/manage.ts";
 import { cardFlashPrices, flashPrices, storefrontPromotions } from "../src/promotions/storefront.ts";
 import { discount, discountBuyerUsage, discountRedemption, flashSale, flashSaleItem, flashSaleRedemption, promoHub } from "../src/promotions/schema-promotions.ts";
 import { createDb } from "../src/client.ts";
@@ -401,6 +401,11 @@ describe("T-46 store isolation, capabilities and billing", () => {
     for (const write of [saveVoucher(late, percent()), savePromoHub(late, { enabled: true, title: "Promo", subtitle: "", bannerMediaId: null, bannerCtaLabel: "", bannerCtaHref: "", freeShipEnabled: false, freeShipThresholdIdr: 0, percentRounding: "floor", featuredCollectionIds: [] })])
       expect(await code(write)).toBe("billing_read_only");
     await expect(sellerPromotions(late)).resolves.toMatchObject({ vouchers: [{ id: v.id }] });
+    // D-127: a debt never forces a store to keep giving a discount; it may end one, and nothing else.
+    expect(await code(setPromotionStatus(staff, "voucher", v.id, "disabled"))).toBe("forbidden");
+    await setPromotionStatus(late, "voucher", v.id, "disabled");
+    expect(await code(setPromotionStatus(late, "voucher", v.id, "active"))).toBe("billing_read_only");
+    await setPromotionStatus(owner, "voucher", v.id, "active");
     // billing is not consulted by the buyer path: with the trial long over the seller is read-only, yet the voucher still redeems
     await setSubscription(s.storeId, { trialEndsAt: new Date(Date.now() - 20 * 86_400_000) });
     expect((await s.sellerAt()).billing.writable).toBe(false);

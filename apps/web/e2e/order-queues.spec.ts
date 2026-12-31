@@ -178,6 +178,14 @@ test("the buyer of a parcel in trouble is one tap away on a phone", async ({ pag
   }
   await noSideScroll(page);
   await evidence(page, info, "queue-parcel-trouble");
+
+  // The buyer can say when, from the page of the order (T-234).
+  force(`update store set whatsapp = '6281234567890' where id = ${s.storeId}`);
+  await page.getByRole("button", { name: "Buat tautan status" }).click();
+  const status = decodeURIComponent((await page.getByTestId("send-status-link").getAttribute("href"))!.replaceAll("+", " ")).match(/\/o\/[\w.-]+/)![0];
+  await page.goto(status);
+  await expect(page.getByTestId("order-contact")).toHaveText("Atur pengantaran ulang");
+  expect(decodeURIComponent((await page.getByTestId("order-contact").getAttribute("href"))!)).toContain(`pesanan #${s.orderId} belum berhasil diantar. Saya bisa menerima`);
 });
 
 test("an order that waits for the courier's answer shows it by itself, and never while something is typed or the tab is hidden", async ({ page, browser }, info) => {

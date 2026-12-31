@@ -38,7 +38,7 @@ const fieldsOf = (v: Awaited<ReturnType<typeof promotionPage>>["data"]["vouchers
 
 export default async function VouchersPage({ searchParams }: PageProps<"/seller/promotions">) {
   const sp = await searchParams;
-  const { data, writable, readOnly, choices } = await promotionPage();
+  const { data, writable, stoppable, readOnly, choices } = await promotionPage();
   const tabs = byRunState(data.vouchers, sp.tab, PATH);
   const list = pageOf(tabs.shown, parsePage(sp.page));
   const toPage = (n: number) => listHref(PATH, tabs.current.value, n);
@@ -81,9 +81,10 @@ export default async function VouchersPage({ searchParams }: PageProps<"/seller/
           <TableBody>
             {list.rows.map((v) => {
               const edit = panel(`edit-${v.id}`);
+              // The uses that count towards the limit; an order its buyer ended is still among the orders behind the link (D-124).
               const uses = (
                 <>
-                  {v.orders ? <Link href={`/seller/orders?voucher=${v.id}`} aria-label={`Buka ${angka(v.orders)} pesanan dengan voucher ${v.code}`} className="font-medium text-foreground underline underline-offset-4">{angka(v.orders)}</Link> : 0}
+                  {v.orders ? <Link href={`/seller/orders?voucher=${v.id}`} aria-label={`Buka ${angka(v.orders)} pesanan dengan voucher ${v.code}`} className="font-medium text-foreground underline underline-offset-4">{angka(v.usedCount)}</Link> : 0}
                   {v.usageLimit ? ` dari ${angka(v.usageLimit)}` : ""}
                 </>
               );
@@ -99,7 +100,7 @@ export default async function VouchersPage({ searchParams }: PageProps<"/seller/
                   <TableCell place="state"><RunBadge rule={v} /></TableCell>
                   <TableCell numeric>
                     {uses}
-                    {v.usageLimit ? <svg aria-hidden viewBox="0 0 64 4" className="mt-1.5 ml-auto block h-1 w-16 rounded-full bg-muted"><rect width={Math.min(64, (v.orders / v.usageLimit) * 64)} height="4" rx="2" className={v.orders >= v.usageLimit ? "fill-warning" : "fill-primary"} /></svg> : null}
+                    {v.usageLimit ? <svg aria-hidden viewBox="0 0 64 4" className="mt-1.5 ml-auto block h-1 w-16 rounded-full bg-muted"><rect width={Math.min(64, (v.usedCount / v.usageLimit) * 64)} height="4" rx="2" className={v.usedCount >= v.usageLimit ? "fill-warning" : "fill-primary"} /></svg> : null}
                   </TableCell>
                   <TableCell place="amount" numeric className="sm:max-xl:hidden" data-testid="voucher-sales"><span className="text-xs text-muted-foreground sm:hidden">Penjualan </span>{rupiah(v.salesIdr)}</TableCell>
                   <TableCell numeric className="text-muted-foreground sm:max-xl:hidden" data-testid="voucher-given">{rupiah(v.discountGivenIdr)}</TableCell>
@@ -108,7 +109,7 @@ export default async function VouchersPage({ searchParams }: PageProps<"/seller/
                   <TableCell place="menu" className="text-right">
                     <span className="inline-flex items-center">
                       <CopyButton value={v.code} label={`kode voucher ${v.code}`} />
-                      {writable && <SwitchMenu kind="voucher" rule={v} name={`voucher ${v.code}`} back={toPage(list.page)} more={[{ label: "Duplikat", icon: <CopyPlusIcon />, href: panel(`salin-${v.id}`) }]} />}
+                      {(writable || (stoppable && v.status === "active")) && <SwitchMenu kind="voucher" rule={v} name={`voucher ${v.code}`} back={toPage(list.page)} more={writable ? [{ label: "Duplikat", icon: <CopyPlusIcon />, href: panel(`salin-${v.id}`) }] : []} />}
                     </span>
                   </TableCell>
                 </TableRow>

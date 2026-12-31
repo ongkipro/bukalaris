@@ -1,6 +1,6 @@
 ## ADR-0001: Canonical multi-tenant commerce core
 
-- **Status:** Proposed
+- **Status:** Accepted (2026-12-31, DECISIONS D-130; accepted as a decision, not implementation evidence). Earlier text: Proposed
 - **Date:** 2026-09-17
 - **Author:** Codex planning pass
 - **Deciders:** Bukalaris product and architecture owners

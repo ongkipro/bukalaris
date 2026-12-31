@@ -33,11 +33,13 @@ export const discount = pgTable("discount", {
 
 export const discountBuyerUsage = pgTable("discount_buyer_usage", {
   storeId: sid(), discountId: bigint("discount_id", { mode: "number" }).notNull(), phoneFingerprint: text("phone_fingerprint").notNull(), usedCount: integer("used_count").notNull().default(1),
-}, (t) => [primaryKey({ columns: [t.storeId, t.discountId, t.phoneFingerprint] }), foreignKey({ name: "discount_buyer_usage_fk", columns: [t.storeId, t.discountId], foreignColumns: [discount.storeId, discount.id] }), check("discount_buyer_count_chk", sql`${t.usedCount} >= 1`)]);
+}, (t) => [primaryKey({ columns: [t.storeId, t.discountId, t.phoneFingerprint] }), foreignKey({ name: "discount_buyer_usage_fk", columns: [t.storeId, t.discountId], foreignColumns: [discount.storeId, discount.id] }), check("discount_buyer_count_chk", sql`${t.usedCount} >= 0`)]);
 
 export const discountRedemption = pgTable("discount_redemption", {
   storeId: sid(), orderId: bigint("order_id", { mode: "number" }).primaryKey(), discountId: bigint("discount_id", { mode: "number" }).notNull(),
   goodsDiscountIdr: money("goods_discount_idr"), shippingDiscountIdr: money("shipping_discount_idr"), createdAt: time("created_at").defaultNow(),
+  /** T-231 (D-124): the buyer ended the order before the seller confirmed it, so this use no longer counts. */
+  releasedAt: timestamp("released_at", { withTimezone: true }),
 }, (t) => [foreignKey({ name: "discount_redemption_order_fk", columns: [t.storeId, t.orderId], foreignColumns: [order.storeId, order.id] }), foreignKey({ name: "discount_redemption_discount_fk", columns: [t.storeId, t.discountId], foreignColumns: [discount.storeId, discount.id] }), check("discount_redemption_amount_chk", sql`${t.goodsDiscountIdr} >= 0 and ${t.shippingDiscountIdr} >= 0`)]);
 
 export const flashSale = pgTable("flash_sale", {
