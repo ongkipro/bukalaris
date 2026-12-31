@@ -107,7 +107,7 @@ function MemberStatus({ m, write, blocked }: { m: Awaited<ReturnType<typeof list
           action: blockAffiliateAction.bind(null, m.affiliateId),
           confirm: {
             title: `Blokir ${m.displayName} dari tokomu?`,
-            message: "Tautan dan kodenya berhenti di tokomu dan ia tidak bisa mengajukan lagi. Komisi yang sudah tercatat tetap harus dibayar.",
+            message: "Tautannya berhenti di tokomu dan ia tidak bisa mengajukan lagi. Komisi yang sudah tercatat tetap harus dibayar.",
             ask: { name: "reason", label: "Alasan (hanya untuk catatan tokomu)", placeholder: "Alasan singkat", minLength: 1, maxLength: 300 },
           },
         },

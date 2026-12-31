@@ -17,7 +17,7 @@ import { surfaceOriginsFromEnv } from "@bukalaris/db/host";
 import { CreditCardIcon, ExternalLinkIcon, ShieldCheckIcon } from "lucide-react";
 import Link from "next/link";
 import { switchStore } from "./actions";
-import { LateOrdersBar } from "./late-orders-bar";
+import { BillingBannerLink, LateOrdersBar } from "./late-orders-bar";
 import { sellerActions, sellerNav, sellerSettings } from "./nav";
 import { lateHref } from "./orders/narrowing";
 
@@ -104,13 +104,13 @@ export default async function SellerLayout({ children }: LayoutProps<"/seller">)
                   ? <>Kamu masih bisa mengubah data sampai <strong>{tanggal(ctx.scope.billing.graceEndsAt)}</strong>. Setelah itu Seller Admin hanya bisa dibaca; toko tetap berjalan.</>
                   : <>Seller Admin hanya bisa dibaca sampai langganan {gatewayEnabled() ? "dibayar" : "diperpanjang"}; toko tetap berjalan.</>}
               </span>
-              <Link href="/seller/billing" className="shrink-0 font-medium underline underline-offset-4">{gatewayEnabled() ? "Lihat tagihan dan bayar" : "Lihat langganan"}</Link>
+              <BillingBannerLink label={gatewayEnabled() ? "Lihat tagihan dan bayar" : "Lihat langganan"} />
             </aside>
           )}
           {ctx.scope.billing.state === "trial" && daysLeft !== null && daysLeft <= TRIAL_NOTICE_DAYS && (
             <aside aria-label="Langganan toko" data-testid="trial-line" className="mb-6 flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 rounded-lg bg-accent px-4 py-2.5 text-sm print:hidden">
               <span>{daysLeft === 0 ? "Masa coba habis hari ini." : `Masa coba habis ${daysLeft} hari lagi.`}</span>
-              <Link href="/seller/billing" className="inline-flex min-h-6 shrink-0 items-center font-medium underline underline-offset-4">{gatewayEnabled() ? "Lihat tagihan dan bayar" : "Lihat langganan"}</Link>
+              <BillingBannerLink label={gatewayEnabled() ? "Lihat tagihan dan bayar" : "Lihat langganan"} />
             </aside>
           )}
           {closed && (

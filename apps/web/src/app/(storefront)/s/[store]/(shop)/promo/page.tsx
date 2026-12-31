@@ -108,8 +108,9 @@ export default async function PromoPage({ params }: PageProps<"/s/[store]/promo"
             </section>
           )}
           {promo.featured.length > 0 && (
-            <nav aria-label="Koleksi promo">
-              <ul className="flex flex-wrap gap-x-6 text-sm">{promo.featured.map((c) => <li key={c.id}><Link href={`${base}/kategori/${c.slug}`} className="inline-flex min-h-11 items-center font-medium underline-offset-4 hover:underline">{c.title}</Link></li>)}</ul>
+            <nav aria-label="Koleksi promo" className="grid gap-2">
+              <p className="text-sm font-medium text-muted-foreground">Koleksi promo</p>
+              <ul className="flex flex-wrap gap-2 text-sm">{promo.featured.map((c) => <li key={c.id}><Link href={`${base}/kategori/${c.slug}`} className="inline-flex min-h-11 items-center rounded-full bg-muted px-4 font-medium text-foreground transition-colors hover:bg-border/70">{c.title}</Link></li>)}</ul>
             </nav>
           )}
         </div>

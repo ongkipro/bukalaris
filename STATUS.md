@@ -1,6 +1,6 @@
 # Bukalaris — status
 
-Updated: 2026-12-31. `main` is at `git log -1 origin/main` and holds T-159 to T-230 (#87 to #100); migrations up to `0073`. Repository PUBLIC on GitHub. **Online since 2026-12-31 at https://bukalaris.com, with one operator and no store yet.**
+Updated: 2027-01-01. `main` is at `git log -1 origin/main` and holds T-159 to T-234 (#87 to #102); migrations up to `0074`. Repository PUBLIC on GitHub. **Online since 2026-12-31 at https://bukalaris.com, with one operator and no store yet.**
 
 **Merged with #95 (`223e6e83`, 2026-12-30):** T-211 to T-217: encrypted offsite backup, flash price and video on landing pages, quantity price (migration `0068`), the gaps of a page-by-page audit, and a checkout with less text and no affiliate code (D-113), and a phone view with a bottom bar and a sticky order button (D-114), and landing pages without a FAQ (D-115). Checks are in `BUILD-LOG.md` 2026-12-29. The owner confirmed D-112 (quantity price) on 2026-12-29.
 
@@ -16,13 +16,15 @@ Updated: 2026-12-31. `main` is at `git log -1 origin/main` and holds T-159 to T-
 
 **Merged with #101 (`f6125599`, 2026-12-31):** TASKS, ADRs and this file match what runs in production; documents only.
 
-**Resume point (Round 3, 2026-12-31).** In order: (1) the pull request of T-231 to T-234: the buyer's own cancellation, the voucher use that comes back, repairs of the bug sweep and D-127 to D-131, with migration `0074`; (2) the pull request of stage U7 (every page looked at, by AGY, reviewed here) from the worktree `ux2`; (3) staging on the server from the `main` that holds both; (4) the owner tries cash on delivery, bank transfer, cancelling and the voucher on a phone; (5) one production deploy, asked first: `docs/reviews/2026-12-31-production-go-no-go.md`. New findings go to `docs/TASKS.md` until this is closed.
+**Merged with #102 (`4f104310`, 2027-01-01):** a buyer cancels before the seller confirms and gets the voucher use back (T-231, D-124, migration `0074`), eight repairs of a bug sweep (T-232), a mail that outlives a spent quota (T-233), a message after a failed delivery (T-234), and D-127 to D-131.
+
+**Resume point (Round 3, 2027-01-01).** Left, in order: (1) the pull request of stage U7 (T-236); (2) staging on the server from the `main` that holds it; (3) the owner tries cash on delivery, bank transfer, cancelling and the voucher on a phone; (4) one production deploy, asked first: `docs/reviews/2026-12-31-production-go-no-go.md`. New findings go to `docs/TASKS.md` until this is closed.
 
 **Production, prepared on 2026-12-24:** the server with Coolify, PostgreSQL 17 without a public port (five roles; 50 migrations then, 72 since the first deploy), hourly backups on the server with a proven restore and an encrypted copy outside it since 2026-12-31, the application's settings, and the sender domain for mail (D-106). Procedure and order: `docs/DEPLOY-COOLIFY.md`.
 
 **Review of T-204 to T-209:** two independent passes on 2026-12-26; findings and what was not covered are under T-209 in `docs/TASKS.md`. The owner confirmed D-110.
 
-**Checks:** all eight CI checks passed on #99 and on #100 before their merges (2026-12-31).
+**Checks:** all eight CI checks passed on #99 to #102 before their merges.
 
 **Payment at launch:** bank transfer, confirmed by the owner on 2026-12-28; the gateway stays off (D-79).
 

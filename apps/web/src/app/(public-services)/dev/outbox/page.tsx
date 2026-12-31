@@ -26,7 +26,7 @@ export default async function DevOutboxPage() {
               <p className="mt-2 text-xs text-muted-foreground">Isi email sudah dihapus otomatis setelah pengiriman atau batas waktu tautan berakhir.</p>
             ) : (
               <>
-              <p className="mt-2 text-sm"><a href={`/dev/outbox/${m.id}`} target="_blank" rel="noreferrer" className="font-medium underline underline-offset-4">Lihat tampilannya</a></p>
+              <p className="mt-2 text-sm"><a href={`/dev/outbox/${m.id}`} target="_blank" rel="noreferrer" className="inline-flex min-h-11 items-center font-medium underline underline-offset-4 sm:min-h-6">Lihat tampilannya</a></p>
               <pre className="mt-2 whitespace-pre-wrap wrap-anywhere rounded-md bg-muted/40 p-3 font-mono text-xs">{m.textBody}</pre>
               </>
             )}

@@ -105,7 +105,7 @@ export default async function OrderReturnsPage({ searchParams }: PageProps<"/sel
             <SortMenu value={sort ?? ""} options={[{ value: "", label: "Terbaru dulu", href: href({ sort: undefined }) }, { value: "oldest", label: "Terlama dulu", href: href({ sort: "oldest" }) }]} />
           </ListToolbar>
           {amount && <p className="text-sm text-muted-foreground" data-testid="returns-sum">
-            {period ? <>{amount} · dipesan {daysOf(period)}</> : <Link href={href({ period: summed })} className="inline-flex min-h-6 items-center underline-offset-4 hover:underline max-sm:min-h-11">{amount} · dipesan {daysOf(summed)}</Link>}
+            {period ? <>{amount} · dipesan {daysOf(period)}</> : <Link href={href({ period: summed })} className="inline-block py-1 underline-offset-4 hover:underline max-sm:py-3">{amount} · dipesan {daysOf(summed)}</Link>}
           </p>}
         </div>
       )}
