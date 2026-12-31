@@ -103,3 +103,37 @@ test("navigation menu works by keyboard on narrow (320 px) and wide viewports", 
   await expect(page).toHaveURL(/\/kontak$/);
   await expect(nav.getByRole("link", { name: "Kontak" })).toHaveAttribute("aria-current", "page");
 });
+
+test("the home page puts the visitor's shop name everywhere, runs one COD order to the end, and is complete without JavaScript (T-230)", async ({ page, browser }, info) => {
+  await page.goto("/");
+  await page.getByLabel("Nama toko").fill('Kopi <b>Senja</b> & Kue');
+  const hero = page.locator("#beranda");
+  await expect(hero).toContainText("Kopi <b>Senja</b> & Kue"); // text, never markup
+  await expect(hero).toContainText("kopi-b-senja-b-kue.bukalaris.id");
+  const invite = await page.getByRole("link", { name: "Minta undangan lewat WhatsApp" }).getAttribute("href");
+  expect(new URL(invite!).searchParams.get("text")).toContain('"Kopi <b>Senja</b> & Kue"');
+  await page.getByRole("button", { name: "Buka toko" }).click();
+  await expect(page.getByRole("button", { name: "Toko buka" })).toHaveAttribute("aria-pressed", "true");
+
+  const cod = page.locator("#simulasi-cod");
+  for (const text of ["Siapkan uang tunai pas", "CONTOH-8421", "Kurir sampai di rumah Sinta.", "Bukalaris tidak memotong apa pun."]) {
+    await cod.getByRole("button", { name: "Tahap berikutnya" }).click();
+    await expect(cod).toContainText(text);
+  }
+  await cod.getByRole("button", { name: "Ulangi simulasi" }).click();
+  await expect(cod).toContainText("Menunggu konfirmasi");
+  for (const theme of ["Minimalis", "Galeri"]) {
+    await page.locator("#tiga-tema").getByRole("button", { name: theme }).click();
+    await expect(page.locator("#tiga-tema")).toContainText("Kopi <b>Senja</b> & Kue");
+    expect(await noOverflow(page), theme).toBe(true);
+  }
+
+  const context = await browser.newContext({ javaScriptEnabled: false, baseURL: info.project.use.baseURL });
+  const plain = await context.newPage();
+  await plain.goto("/");
+  await expect(plain.locator("#simulasi-cod")).toContainText("Menunggu konfirmasi");
+  await expect(plain.locator("#harga")).toContainText("Rp138.750");
+  await expect(plain.getByRole("button", { name: "Tahap berikutnya" })).toBeHidden();
+  await expect(plain.getByRole("link", { name: "Chat WhatsApp" })).toBeVisible();
+  await context.close();
+});

@@ -27,7 +27,7 @@ const WEB_SKIP = [/\/\(operator\)\//, /\/api\//, /\/route\.ts$/, /\.test\.tsx?$/
 const WEB_BRAND_NAMED = [/\/\(seller\)\/seller\//];
 /** D-109 (owner, 2026-12-25): the public pages for a future seller and the legal pages may name Mengantar, the account a seller must bring. Mengantar only, and only
  *  these pages: the affiliate terms, the contact page, the shared layout and every buyer page still name no provider. */
-const WEB_MENGANTAR_NAMED = /\/\(platform\)\/(?:(?:cara-mulai|harga|tentang|syarat-ketentuan|kebijakan-privasi|fitur(?:\/[^/]+)?)\/)?page\.tsx$/;
+const WEB_MENGANTAR_NAMED = /\/\(platform\)\/(?:(?:cara-mulai|harga|tentang|syarat-ketentuan|kebijakan-privasi|fitur(?:\/[^/]+)?)\/)?page\.tsx$|\/components\/site\/home-(?:playground|sections)\.tsx$/;
 /** The names a web file must not show; null when it may name both providers. */
 const webBrand = (file: string) => (WEB_BRAND_NAMED.some((r) => r.test(file)) ? null : WEB_MENGANTAR_NAMED.test(file) ? /autolaris/i : BRAND);
 /** Message-scan exemptions from the BRAND rule only: transport/adapter code whose messages are scrubbed by `whiteLabel` at display (internal ids are still refused). */
@@ -89,6 +89,7 @@ describe("T-48 fix 4: seller and buyer copy never names the provider or an inter
     for (const page of ["page.tsx", "cara-mulai/page.tsx", "fitur/page.tsx", "fitur/pengiriman-cod/page.tsx", "harga/page.tsx", "tentang/page.tsx", "syarat-ketentuan/page.tsx", "kebijakan-privasi/page.tsx"]) {
       expect([page, at(`(platform)/${page}`, "Akun Mengantar milikmu"), at(`(platform)/${page}`, "Bayar lewat AutoLaris"), at(`(platform)/${page}`, "Lihat ADR-0013")]).toEqual([page, 0, 1, 1]);
     }
+    for (const [text, n] of [["Akun Mengantar milikmu", 0], ["Bayar lewat AutoLaris", 1]] as const) expect(at("../components/site/home-playground.tsx", text)).toBe(n); // the parts of the home page
     for (const page of ["(platform)/layout.tsx", "(platform)/kontak/page.tsx", "(platform)/syarat-afiliasi/page.tsx", "(storefront)/s/[store]/page.tsx", "(checkout)/checkout/page.tsx", "(public-services)/o/[token]/page.tsx"]) {
       expect([page, at(page, "Akun Mengantar milikmu")]).toEqual([page, 1]);
     }

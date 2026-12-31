@@ -43,7 +43,7 @@ test("WEB-01: / is the brand page with the name, the tagline and a working Masuk
   await page.goto("/");
   await expect(page.getByRole("banner").getByRole("link", { name: "Bukalaris" })).toBeVisible();
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Buka toko langsung laris");
-  await expect(page.getByRole("main")).toContainText("tempat penjual di Indonesia membuka toko online");
+  await expect(page.getByRole("main")).toContainText("Bukalaris tidak memegang uangmu dan tidak memotong hasil jualanmu.");
   await expect(page.getByRole("contentinfo").getByRole("img", { name: "Bukalaris" })).toBeVisible();
   await expect(page.getByRole("contentinfo")).toContainText("Buka Toko Langsung Laris");
   await expect(page.getByRole("contentinfo")).toContainText("CV Teknologi Memakmurkan Negeri");
@@ -115,7 +115,7 @@ test("public pages wear the D-55 values on .brand-ui; storefront, product page a
   await page.goto("/s/toko-a");
   expect(await rootTokens(page), "storefront home").toMatchObject(STOREFRONT);
   expect((await rootTokens(page)).primary).not.toBe(BRAND.primary);
-  await page.goto("/s/toko-a/products/kaos-katun-basic");
+  await page.goto("/s/toko-a/produk/kaos-katun-basic");
   expect(await rootTokens(page), "product page").toMatchObject(STOREFRONT);
   await page.getByRole("button", { name: "Tambah ke keranjang" }).click();
   await page.getByRole("link", { name: "Checkout" }).click();
@@ -157,7 +157,7 @@ test("buyer pages: the store leads checkout and its tab; fields have a 3:1 bound
   await expect(page.locator("header a").first()).toBeFocused();
   await expect.poll(outline("header a >> nth=0"), { timeout: 2_000 }).toBe("solid 2px rgb(23, 23, 23)");
 
-  await page.goto("/s/toko-a/products/kaos-katun-basic");
+  await page.goto("/s/toko-a/produk/kaos-katun-basic");
   await page.getByRole("button", { name: "Tambah ke keranjang" }).click();
   await page.getByRole("link", { name: "Checkout" }).click();
   await expectCheckout(page, "Toko Ayu");
