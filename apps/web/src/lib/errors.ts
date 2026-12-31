@@ -6,6 +6,8 @@ import { innerPath, noticeHref, noticeKey, openNotice, openUndo, sealUndo, type 
 export function userError(err: unknown): string {
   if (err instanceof DomainError || err instanceof JobManageError) return err.message;
   if (err instanceof ZodError) return err.issues[0]?.message ?? "Data tidak valid.";
+  // PostgreSQL text holds no NUL (22021), which only a pasted or scripted value has: the form says so instead of the page failing.
+  if (err instanceof Error && (err.cause as { code?: unknown } | undefined)?.code === "22021") return "Ada karakter yang tidak bisa disimpan. Ketik ulang isiannya.";
   throw err;
 }
 

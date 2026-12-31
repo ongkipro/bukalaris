@@ -13,6 +13,8 @@ import { deliveryTime, type CourierRate } from "./schemas.ts";
 
 /** Estimate-map key → buyer-facing label (docs/02 §1.1 of the Mengantar toolkit; unknown keys fall back to the key). */
 export const COURIER_LABELS: Record<string, string> = {
+  // No inherited keys: a courier typed into an address ("constructor") has no label.
+  __proto__: null!,
   JNE: "JNE Express",
   JNECargo: "JNE Trucking (JTR)",
   SiCepat: "SiCepat Ekspres",

@@ -67,7 +67,7 @@ docs/*
 | `apps/web/*` | 12 |
 | `apps/web/src/*` | 6 |
 | `apps/web/src/lib/*` | 40 |
-| `apps/web/src/components/*` | 86 |
+| `apps/web/src/components/*` | 87 |
 | `apps/web/src/app/(seller)/seller/*` | 41 |
 | `apps/web/src/app/(operator)/admin/*` | 29 |
 | `apps/web/src/app/(affiliate-portal)/affiliate/*` | 7 |
@@ -618,6 +618,7 @@ docs/*
 - [apps/web/src/components/store-logo.tsx](apps/web/src/components/store-logo.tsx): a store's logo in the storefront, checkout and buyer frames; a square mark shows the store name beside it, a wide logo carries the name itself.
 - [apps/web/src/components/notice.tsx](apps/web/src/components/notice.tsx): server-verified `?error=` / `?saved=` redirect result banner guaranteeing at most one alert or status region per page.
 - [apps/web/src/components/platform-notices.tsx](apps/web/src/components/platform-notices.tsx): the band of platform notices in Seller Admin, also the preview in the console.
+- [apps/web/src/components/no-script.tsx](apps/web/src/components/no-script.tsx): what a browser without JavaScript sees in place of a dialog, a menu or a panel; never a `<noscript>` around a form.
 - [apps/web/src/components/notice-message.tsx](apps/web/src/components/notice-message.tsx): browser-safe alert/status banner component shared by `Notice` and client-side Better Auth forms.
 - [apps/web/src/components/password-input.tsx](apps/web/src/components/password-input.tsx): password input adding a hydrated show/hide toggle (`aria-pressed`) without leaving a dead button when JavaScript is off.
 - [apps/web/src/components/qr-svg.tsx](apps/web/src/components/qr-svg.tsx): pure inline SVG QR code renderer with a 4-module quiet zone on a white plate for dark-mode scanning.

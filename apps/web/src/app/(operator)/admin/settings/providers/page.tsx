@@ -14,7 +14,6 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { NativeSelect } from "@/components/ui/native-select";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { CsrfField } from "@/lib/auth-csrf-form";
 import { consoleGate } from "@/lib/console-gate";
 import { capabilityLabel } from "@/lib/console-labels";
 import { rupiah, tanggal } from "@/lib/format";
@@ -117,8 +116,7 @@ export default async function ProvidersPage({ searchParams }: PageProps<"/admin/
 
             {canManage ? (
               <div className="grid gap-6">
-                <form action={recordAutoLarisSandboxPassAction} className="grid gap-3 md:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] md:items-end" aria-label="Catat uji sandbox AutoLaris">
-                  <CsrfField />
+                <KeepForm action={recordAutoLarisSandboxPassAction} className="grid gap-3 md:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] md:items-end" aria-label="Catat uji sandbox AutoLaris">
                   <div className="grid min-w-0 gap-1.5">
                     <Label htmlFor="al-sandbox-evidence">Bukti uji sandbox</Label>
                     <Input id="al-sandbox-evidence" name="evidence" required minLength={3} maxLength={500} placeholder="mis. laporan uji sandbox 2026-12-03" />
@@ -128,11 +126,10 @@ export default async function ProvidersPage({ searchParams }: PageProps<"/admin/
                     <Input id="al-sandbox-reason" name="reason" required minLength={3} maxLength={500} placeholder="mis. Semua kanal sandbox lolos" />
                   </div>
                   <SubmitButton variant="outline" pendingText="Mencatat…">Catat uji sandbox</SubmitButton>
-                </form>
+                </KeepForm>
 
                 {sw?.enabled ? (
-                  <form action={setAutoLarisProductionAction} className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-end" aria-label="Tutup panggilan produksi AutoLaris">
-                    <CsrfField />
+                  <KeepForm action={setAutoLarisProductionAction} className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-end" aria-label="Tutup panggilan produksi AutoLaris">
                     <input type="hidden" name="enabled" value="off" />
                     <div className="grid min-w-0 gap-1.5">
                       <Label htmlFor="al-off-reason">Alasan penutupan</Label>
@@ -145,20 +142,18 @@ export default async function ProvidersPage({ searchParams }: PageProps<"/admin/
                     >
                       Tutup panggilan produksi
                     </ConfirmSubmit>
-                  </form>
+                  </KeepForm>
                 ) : (
                   <div className="grid gap-6">
-                    <form action={requestAutoLarisProductionAction} className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-end" aria-label="Ajukan pembukaan produksi AutoLaris">
-                      <CsrfField />
+                    <KeepForm action={requestAutoLarisProductionAction} className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-end" aria-label="Ajukan pembukaan produksi AutoLaris">
                       <div className="grid min-w-0 gap-1.5">
                         <Label htmlFor="al-req-reason">Alasan pembukaan</Label>
                         <Input id="al-req-reason" name="reason" required minLength={5} maxLength={500} placeholder="mis. Uji sandbox lolos, siap pilot" />
                       </div>
                       <SubmitButton pendingText="Mengajukan…">Ajukan pembukaan</SubmitButton>
-                    </form>
+                    </KeepForm>
 
-                    <form action={setAutoLarisProductionAction} className="grid gap-3 md:grid-cols-[10rem_minmax(0,1fr)_auto] md:items-end" aria-label="Terapkan pembukaan produksi AutoLaris">
-                      <CsrfField />
+                    <KeepForm action={setAutoLarisProductionAction} className="grid gap-3 md:grid-cols-[10rem_minmax(0,1fr)_auto] md:items-end" aria-label="Terapkan pembukaan produksi AutoLaris">
                       <input type="hidden" name="enabled" value="on" />
                       <div className="grid min-w-0 gap-1.5">
                         <Label htmlFor="al-approval-id">ID persetujuan{approvalParam ? ` (#${approvalParam})` : ""}</Label>
@@ -169,7 +164,7 @@ export default async function ProvidersPage({ searchParams }: PageProps<"/admin/
                         <Input id="al-apply-reason" name="reason" required minLength={3} maxLength={500} placeholder="mis. Disetujui operator kedua" />
                       </div>
                       <SubmitButton variant="outline" pendingText="Menerapkan…">Buka panggilan produksi</SubmitButton>
-                    </form>
+                    </KeepForm>
                   </div>
                 )}
               </div>

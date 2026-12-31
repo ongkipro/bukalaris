@@ -29,7 +29,6 @@ import {
   responseOutcomeLabel,
   responseOutcomeTone,
 } from "@/lib/affiliate";
-import { CsrfField } from "@/lib/auth-csrf-form";
 import { sellerScope } from "@/lib/context";
 import { BANKS } from "@/lib/finance";
 import { rupiah, tanggal } from "@/lib/format";
@@ -251,8 +250,7 @@ export default async function SellerAffiliateDetailPage({
           description="Otomatis masuk ke pembayaran berikutnya."
           action={
             <SidePanel name="koreksi" title="Catat koreksi manual" triggerVariant="outline" trigger={<><PlusIcon data-icon="inline-start" aria-hidden />Catat koreksi</>}>
-              <form action={recordCorrectionAction.bind(null, affiliateId)} className={panelFormClass} aria-label="Catat koreksi komisi">
-                <CsrfField />
+              <KeepForm action={recordCorrectionAction.bind(null, affiliateId)} className={panelFormClass} aria-label="Catat koreksi komisi">
                 <PanelBody>
                   <p role="note" className="rounded-lg bg-warning-soft px-3 py-2.5 text-sm">
                     Alasannya dibaca afiliator. Jangan tulis nama, kontak, alamat, atau nomor pesanan pembeli.
@@ -287,7 +285,7 @@ export default async function SellerAffiliateDetailPage({
                 <PanelFooter>
                   <SubmitButton pendingText="Menyimpan…">Simpan koreksi</SubmitButton>
                 </PanelFooter>
-              </form>
+              </KeepForm>
             </SidePanel>
           }
           className="text-sm"

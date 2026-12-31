@@ -1,3 +1,4 @@
+import { KeepForm } from "@/components/keep-form";
 import { Pager } from "@/components/pager";
 import { parsePage } from "@/lib/paging";
 import { ConfirmSubmit } from "@/components/confirm-submit";
@@ -131,8 +132,7 @@ function AttemptRow({ a, now, hasGateway }: { a: SellerAttemptView; now: Date; h
       )}
       {open && (
         <Disclosure title="Konfirmasi pembayaran manual">
-          <form action={confirmPaymentAction} className="grid gap-3" aria-label={`Konfirmasi manual tagihan ${a.attemptNo} pesanan ${a.orderId}`}>
-            <CsrfField />
+          <KeepForm action={confirmPaymentAction} className="grid gap-3" aria-label={`Konfirmasi manual tagihan ${a.attemptNo} pesanan ${a.orderId}`}>
             <input type="hidden" name="attemptId" value={a.id} />
             <p className="text-xs text-muted-foreground">Pakai hanya kalau uangnya sudah terlihat di akun AutoLaris atau rekeningmu.</p>
             <div className="grid gap-2">
@@ -144,7 +144,7 @@ function AttemptRow({ a, now, hasGateway }: { a: SellerAttemptView; now: Date; h
               <Input id={`evidence-${a.id}`} name="evidence" required minLength={3} maxLength={500} autoComplete="off" />
             </div>
             <ConfirmSubmit className="justify-self-start" message={`Konfirmasi pembayaran pesanan #${a.orderId} secara manual? Catatan ini tidak bisa diubah.`}>Konfirmasi lunas</ConfirmSubmit>
-          </form>
+          </KeepForm>
         </Disclosure>
       )}
     </li>

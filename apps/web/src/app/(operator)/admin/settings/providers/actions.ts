@@ -94,7 +94,7 @@ export async function publishFeeRateAction(_: KeepFormState, f: FormData): Promi
   redirect(done(error, "fee_rate_published", version > 0 ? `&version=${version}` : ""));
 }
 
-export async function recordAutoLarisSandboxPassAction(f: FormData) {
+export async function recordAutoLarisSandboxPassAction(_: KeepFormState, f: FormData): Promise<KeepFormState> {
   let error: string | undefined;
   try {
     const { op } = await consoleActionOp("/admin/settings/providers", "providers.manage");
@@ -106,10 +106,11 @@ export async function recordAutoLarisSandboxPassAction(f: FormData) {
   } catch (err) {
     error = userError(err);
   }
+  if (error) return { error };
   redirect(done(error, "sandbox_pass"));
 }
 
-export async function requestAutoLarisProductionAction(f: FormData) {
+export async function requestAutoLarisProductionAction(_: KeepFormState, f: FormData): Promise<KeepFormState> {
   let error: string | undefined;
   let approvalId = 0;
   try {
@@ -120,10 +121,11 @@ export async function requestAutoLarisProductionAction(f: FormData) {
   } catch (err) {
     error = userError(err);
   }
+  if (error) return { error };
   redirect(done(error, "production_requested", approvalId > 0 ? `&approval=${approvalId}` : ""));
 }
 
-export async function setAutoLarisProductionAction(f: FormData) {
+export async function setAutoLarisProductionAction(_: KeepFormState, f: FormData): Promise<KeepFormState> {
   const enabled = text(f, "enabled") === "on";
   let error: string | undefined;
   try {
@@ -146,5 +148,6 @@ export async function setAutoLarisProductionAction(f: FormData) {
   } catch (err) {
     error = userError(err);
   }
+  if (error) return { error };
   redirect(done(error, enabled ? "production_on" : "production_off"));
 }

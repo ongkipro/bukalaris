@@ -57,7 +57,7 @@ export function PageHeader({
       <div className="flex flex-wrap items-start justify-between gap-x-6 gap-y-3 sm:flex-nowrap">
         <div className="grid min-w-0 gap-1">
           <div data-page-title className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
-            <h1 className="min-w-0 text-xl font-bold tracking-[-0.02em] text-balance sm:text-2xl">{title}</h1>
+            <h1 className="min-w-0 text-xl font-bold tracking-[-0.02em] text-balance [overflow-wrap:anywhere] sm:text-2xl">{title}</h1>
             {badge}
           </div>
           {/* Descriptions carry URLs and ids: let any token break rather than widen the page at 320 px. */}

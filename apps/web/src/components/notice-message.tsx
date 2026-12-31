@@ -16,7 +16,7 @@ const LOOK = {
 export function NoticeMessage({ tone, id, toast = false, children }: { tone: keyof typeof LOOK; id?: string; toast?: boolean; children: ReactNode }) {
   const { icon: Icon, className } = LOOK[tone];
   return (
-    <p id={id} role={tone === "error" ? "alert" : "status"} data-notice={toast && tone === "success" ? "toast" : undefined} className={`flex items-start gap-2.5 rounded-lg px-3.5 py-3 text-sm ${className}`}>
+    <p id={id} role={tone === "error" ? "alert" : "status"} data-notice={toast && tone === "success" ? "toast" : undefined} className={`col-span-full flex items-start gap-2.5 rounded-lg px-3.5 py-3 text-sm ${className}`}>
       <Icon className="mt-0.5 size-4 shrink-0" aria-hidden />
       <span className="min-w-0 break-words">{children}</span>
     </p>

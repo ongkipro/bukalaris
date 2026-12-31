@@ -1,6 +1,7 @@
 "use client";
 
 import { ConfirmDialog, type Ask } from "@/components/confirm-dialog";
+import { NoScript } from "@/components/no-script";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
@@ -35,9 +36,9 @@ export function AskButton({ action, label, icon, title, message, ask, danger = f
           start(async () => { await action(form); });
         }}
       />
-      <noscript>
+      <NoScript>
         <PlainAsk action={action} label={label} title={title} message={message} ask={ask} danger={danger} />
-      </noscript>
+      </NoScript>
     </>
   );
 }

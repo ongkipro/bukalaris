@@ -115,7 +115,7 @@ export default async function SellerIncomePage({ searchParams }: PageProps<"/sel
   const basisSentence = `${basisText.charAt(0).toUpperCase()}${basisText.slice(1)}.`;
   const stateName = state && (state === "open" ? "Belum dibayar pembeli" : MONEY_STATE_LABEL[state]);
   const cursor = typeof sp.cursor === "string" ? parseId(sp.cursor) : NaN;
-  const paged = Number.isSafeInteger(cursor);
+  const paged = Number.isSafeInteger(cursor) && cursor > 0;
 
   const [result, couriers] = await Promise.all([
     sellerIncome(scope, { range: resolved.input, ...filter, sort, cursor: paged ? cursor : undefined }, now),

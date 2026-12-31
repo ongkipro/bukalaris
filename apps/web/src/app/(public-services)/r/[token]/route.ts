@@ -1,7 +1,6 @@
 import { addReferralClick, captureReferralClick, classifyClickRequest, db, type ClickOutcome } from "@bukalaris/db";
 import { surfaceCookieNames } from "@bukalaris/db/host";
 import { clientIp, hostStoreScope, storefrontHome } from "@/lib/storefront";
-import { notFound } from "next/navigation";
 import { NextResponse, type NextRequest } from "next/server";
 
 /**
@@ -12,6 +11,8 @@ import { NextResponse, type NextRequest } from "next/server";
  * HttpOnly, SameSite=Lax. No IP, user agent, referrer or full URL is stored. A selector is never authority: checkout re-validates every id against the database.
  */
 const FOREIGN = new Error("referral link of another store");
+/** A route handler has no not-found page: without a body the shopper gets the browser's own error page. One text for every dead link. */
+const DEAD_LINK = `<!doctype html><html lang="id"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="robots" content="noindex"><title>Tautan tidak berlaku</title></head><body><main><h1>Tautan tidak berlaku</h1><p>Tautan ini salah atau sudah tidak dipakai. Minta tautan baru ke orang yang membagikannya.</p><p><a href="/">Buka halaman utama</a></p></main></body></html>`;
 
 export async function GET(req: NextRequest, ctx: RouteContext<"/r/[token]">) {
   const { token } = await ctx.params;
@@ -32,7 +33,7 @@ export async function GET(req: NextRequest, ctx: RouteContext<"/r/[token]">) {
             if (err === FOREIGN) return null;
             throw err;
           });
-  if (!outcome) notFound();
+  if (!outcome) return new NextResponse(DEAD_LINK, { status: 404, headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store" } });
   const { storeSlug, productPath } = outcome.target;
   const res = new NextResponse(null, {
     status: 302,

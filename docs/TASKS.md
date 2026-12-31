@@ -19,7 +19,7 @@ All active tasks in the 2026-11-14/15 direction work order (`T-100` to `T-117`, 
 | On `main` and staging, not in production | T-223 to T-230 (Done; the deploy waits for the owner) |
 | Waits for one answer or acceptance of the owner or an adviser | T-33, T-45, T-86 |
 | Waits for a step in production or with a provider | T-6 (Mengantar sandbox pass), T-50 (first subscription payment), T-73 (mail proof), T-74 (retention periods), T-79 (outside alarm, key copies), T-94 (HSTS) |
-| Work left to build | T-59 (role contract step, staff invitation; T-2 and T-17 end with it), T-3, T-9, T-16, T-52, T-63, T-65, T-68, T-71, T-87, T-91 |
+| Work left to build | T-235 (small findings), T-59 (role contract step, staff invitation; T-2 and T-17 end with it), T-3, T-9, T-16, T-52, T-63, T-65, T-68, T-71, T-87, T-91 |
 | Buyer portal | T-58 (planned); T-57 and slices B and C of T-72 wait for it |
 | Built, off until the owner sets a token | T-15 (sellers' own domains; the fallback origin on Cloudflare is active since 2026-12-31) |
 
@@ -3978,6 +3978,21 @@ Source: [ADR-0013](adr/ADR-0013-seller-owned-shipping-and-payment-accounts.md), 
 - Scope: "Batalkan pesanan ini" on `/o/<token>` with five reasons, the voucher use given back (migration `0074`), the mails of both sides, and the way back to the store.
 - Constraints: D-124, D-125; one status writer; the app role cannot lower a voucher counter by itself; works without JavaScript.
 - Done when: `t231-buyer-cancel.test.ts` and `t231-buyer-cancel.spec.ts` pass, each invariant failed a named test when it was broken on purpose, `0074` ran on a copy with data, the review has no open finding, and the flow was tried on staging.
+
+### T-232 — Bug sweep of Round 3
+- Status: In progress (2026-12-31): eight defects repaired; the merge waits with T-231
+- Primary requirement: PR-1
+- Risk Level: R2
+- Scope: a script error where a form stands in for a dialog without JavaScript (`components/no-script.tsx`); 404 in place of 500 for an address with NUL or a broken escape (`platform/host.ts`); `cursor=0` and an unknown courier in the address; a typed NUL answered in words; typed text kept when the server refuses (affiliates, order, provider settings, manual payment); the success text of a paid digital order; long titles without spaces; a readable page for a dead referral link.
+- Done when: `system-sweep.spec.ts`, `host.test.ts` and all browser projects pass in CI.
+- Not covered: signed webhooks, valid invite and recovery links, and the rest of the form tests of the Owner console.
+
+### T-235 — Small findings of the bug sweep
+- Status: Planned (2026-12-31); none blocks the first store
+- Primary requirement: PR-1
+- Risk Level: R2
+- Scope: (1) the refund account and the review form on `/o/<token>` lose what was typed when the server refuses; (2) so do reasons asked in a dialog; (3) names of about 190 characters without a space widen `/seller/navigation`, the storefront product page and the landing preview; (4) the security policy reports a hidden `<svg>` of React on `/admin/logs` and `/seller/analytics?bagian=produk`, without visible effect; (5) `/admin/accounts` answers 500 to a search above 512 characters; (6) an unknown id in the detail of audit and logs answers 200.
+- Done when: each has a test that failed before its repair, or a line that says why it stays.
 
 ### T-233 — A mail stopped by a spent quota goes out by itself
 - Status: In progress (2026-12-31): built with its test on `task/after-100`
