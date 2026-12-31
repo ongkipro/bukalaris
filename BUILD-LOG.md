@@ -3532,3 +3532,8 @@ the one failure was the sign-in limit above. Screens were read at 320 px and des
 - #103 (stage U7, `cad0ea91`) merged with all eight checks green.
 - T-237: the earlier note that checkout opens with COD and a courier without it was wrong. Opened on staging without touching a choice, it shows JNE with COD; the trial script had clicked SiCepat itself, because it looked for a radio with "COD" in its name. The real gap: a buyer who chose SiCepat kept COD and was refused. Now the other choice follows the last one, with the reason. The new browser test failed on the old build at that point and passes on the new one.
 - #104 (`cacf7ea7`) merged with all eight checks green and installed on `stag-on.bukalaris.com`, data kept, 75 migrations. All demo logins answer and checkout opens with JNE and COD. The trial then stopped: with three of a product whose flash sale had one left, the payment did not follow the courier. The rule depended on the totals, which do not exist for a refused cart. Repaired in the next pull request; the test has that case and failed on #104 at that line.
+- #105 (`59529a4c`) merged with all eight checks green and installed on staging; the trial there passed, buyer flow and all demo logins (recorded on #105). Round 3 is closed.
+
+## 2027-01-01 — Round 4: COD stays chosen (D-132)
+
+- The owner decided that COD must not change by itself. Couriers without COD are locked while it is chosen, with a line that says how to unlock them. The rewritten T-237 test failed on the build of `main` at the lock and passes now, also with JavaScript off and with a refused cart.
