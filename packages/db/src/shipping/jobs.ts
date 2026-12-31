@@ -8,6 +8,8 @@ import { provisionShippingAccount, SHIPPING_ACCOUNT_PROVISION, SHIPPING_CREDENTI
 // A store-scoped recovery job, queued only by the Owner console for an account that exists: no schedule registers a store by itself (T-239). And the key
 // re-seal under the leading ring key (JOB-23). Both replay-safe: each is idempotent on its own rows.
 registerHandler(SHIPPING_ACCOUNT_PROVISION, async ({ db }, j) => { await provisionShippingAccount(db, j.storeId); }, { replaySafe: true });
+// A worker of the version before may write one more tick of the two retired schedules while it is being replaced: such a tick ends here and does nothing.
+for (const kind of ["shipping.account.sweep", "shipping.account.sync"]) registerPlatformHandler(kind, async () => {}, { replaySafe: true });
 registerSchedule({ kind: SHIPPING_CREDENTIAL_RESEAL, period: "hour", catchUp: 0 });
 // JOB-23: the account keys first, then the Webhook Secret envelopes, the second even when the first fails (T-133, `resealShippingKeys`).
 registerPlatformHandler(SHIPPING_CREDENTIAL_RESEAL, async ({ db }) => { await resealShippingKeys(db); }, { replaySafe: true });
