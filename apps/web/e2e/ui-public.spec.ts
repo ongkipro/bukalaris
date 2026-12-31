@@ -44,7 +44,8 @@ test("WEB-01: / is the brand page with the name, the tagline and a working Masuk
   await expect(page.getByRole("banner").getByRole("link", { name: "Bukalaris" })).toBeVisible();
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Buka toko langsung laris");
   await expect(page.getByRole("main")).toContainText("tempat penjual di Indonesia membuka toko online");
-  await expect(page.getByRole("contentinfo")).toContainText("bukalaris.com | Buka toko langsung laris");
+  await expect(page.getByRole("contentinfo").getByRole("img", { name: "Bukalaris" })).toBeVisible();
+  await expect(page.getByRole("contentinfo")).toContainText("Buka Toko Langsung Laris");
   await expect(page.getByRole("contentinfo")).toContainText("CV Teknologi Memakmurkan Negeri");
   await page.getByRole("link", { name: "Masuk", exact: true }).click();
   await expect(page).toHaveURL((u) => u.pathname === "/login");

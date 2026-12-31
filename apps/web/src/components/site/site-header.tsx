@@ -1,11 +1,12 @@
 "use client";
 
+import { Logo } from "@/components/brand/logo";
 import { cn } from "cn";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { CloseIcon, MenuIcon } from "./icons";
-import { PRIMARY_NAV, SITE } from "./site-config";
+import { PRIMARY_NAV } from "./site-config";
 
 function isActivePath(pathname: string, href: string): boolean {
   if (href === "/") return pathname === "/";
@@ -38,9 +39,9 @@ export function SiteHeader({ loginUrl }: { loginUrl: string }) {
           href="/"
           aria-current={pathname === "/" ? "page" : undefined}
           onClick={() => setOpen(false)}
-          className="inline-flex min-h-11 items-center rounded-md px-1 text-xl leading-none font-bold tracking-tight text-white transition-opacity hover:opacity-90"
+          className="inline-flex min-h-11 items-center rounded-md px-1 text-white transition-opacity hover:opacity-90"
         >
-          {SITE.name}
+          <Logo />
         </Link>
 
         <nav aria-label="Navigasi utama" className="hidden items-center gap-1 md:flex">

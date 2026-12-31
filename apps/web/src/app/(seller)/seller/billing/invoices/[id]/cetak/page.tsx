@@ -1,3 +1,4 @@
+import { Logo } from "@/components/brand/logo";
 import { PageHeader } from "@/components/page-header";
 import { SITE } from "@/components/site/site-config";
 import { bpsPercent, invoiceStatusLabel, periode, settlementLabel, termLabel, voidReasonLabel } from "@/lib/billing";
@@ -45,7 +46,7 @@ export default async function InvoiceSheetPage({ params }: PageProps<"/seller/bi
       <article aria-label={`Tagihan ${invoice.number}`} data-testid="invoice-sheet" className="grid w-full gap-6 rounded-lg border bg-white p-4 text-sm text-black sm:p-10 print:gap-5 print:rounded-none print:border-0 print:p-0">
         <header className="flex flex-wrap items-start justify-between gap-x-8 gap-y-4">
           <div className="min-w-0">
-            <p className="text-xl font-semibold">{SITE.name}</p>
+            <Logo className="h-5 text-primary" />
             <p className="mt-1 font-medium">{company.legalName ?? SITE.company.legalName}</p>
             {issuer.map((line) => <p key={line} className="text-xs [overflow-wrap:anywhere]">{line}</p>)}
           </div>

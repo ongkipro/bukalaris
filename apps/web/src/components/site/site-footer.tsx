@@ -1,3 +1,4 @@
+import { Logo } from "@/components/brand/logo";
 import Link from "next/link";
 import { LEGAL_NAV, SITE } from "./site-config";
 
@@ -18,7 +19,8 @@ export function SiteFooter({ loginUrl, affiliateUrl }: { loginUrl: string; affil
     <footer className="mt-auto border-t border-border bg-white py-10 sm:py-12">
       <div className="mx-auto grid w-full max-w-6xl gap-8 px-4 sm:px-8 md:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)_minmax(0,1fr)]">
         <div className="grid content-start gap-2">
-          <p className="text-base font-bold tracking-tight text-foreground">{SITE.brandLine}</p>
+          <Logo className="h-6 text-primary" />
+          <p className="text-base font-semibold text-foreground">{SITE.slogan}</p>
           <p className="max-w-sm text-sm leading-relaxed text-muted-foreground">
             Platform toko online untuk penjual di Indonesia. Dikembangkan dan dijalankan oleh{" "}
             <a

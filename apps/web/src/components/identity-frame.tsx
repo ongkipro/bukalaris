@@ -1,3 +1,4 @@
+import { Logo } from "@/components/brand/logo";
 import { LegalLinks } from "@/components/site/legal-links";
 import { SITE } from "@/components/site/site-config";
 import { cn } from "cn";
@@ -14,7 +15,7 @@ export function IdentityFrame({ stepsTitle, steps, children }: { stepsTitle?: st
     <div className={cn("brand-ui flex flex-1 flex-col bg-background text-foreground", steps && "lg:flex-row")}>
       <header className={cn("bg-primary px-4 py-4 text-primary-foreground", steps && "lg:order-last lg:w-1/2 lg:px-14 lg:py-0")}>
         <div className={cn("mx-auto w-full max-w-md", steps && "lg:sticky lg:top-0 lg:flex lg:min-h-dvh lg:flex-col lg:py-12")}>
-          <p className="text-xl leading-none font-bold tracking-[-0.02em] lg:text-2xl">Bukalaris</p>
+          <Logo className="lg:h-6" />
           {steps && <div className="hidden lg:my-auto lg:block lg:py-10">
             <p id="identity-steps" className="text-2xl leading-tight font-semibold tracking-[-0.02em]">{stepsTitle}</p>
             <ol aria-labelledby="identity-steps" className="mt-8">
@@ -42,7 +43,7 @@ export function IdentityFrame({ stepsTitle, steps, children }: { stepsTitle?: st
         </main>
         <footer className="pb-8">
           <div className="mx-auto w-full max-w-md text-sm text-muted-foreground">
-            <p>bukalaris.com | Buka toko langsung laris</p>
+            <p>{SITE.brandLine}</p>
             <p>Dikelola {SITE.company.brand} ({SITE.company.legalName})</p>
             <LegalLinks />
           </div>
