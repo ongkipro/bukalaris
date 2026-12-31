@@ -3991,7 +3991,7 @@ Source: [ADR-0013](adr/ADR-0013-seller-owned-shipping-and-payment-accounts.md), 
 - Status: Planned (2026-12-31); none blocks the first store
 - Primary requirement: PR-1
 - Risk Level: R2
-- Scope: (1) the refund account and the review form on `/o/<token>` lose what was typed when the server refuses; (2) so do reasons asked in a dialog; (3) names of about 190 characters without a space widen `/seller/navigation`, the storefront product page and the landing preview; (4) the security policy reports a hidden `<svg>` of React on `/admin/logs` and `/seller/analytics?bagian=produk`, without visible effect; (5) `/admin/accounts` answers 500 to a search above 512 characters; (6) an unknown id in the detail of audit and logs answers 200; (7) `/admin/stores/new` says "Slug" where `docs/design/ADMIN-UI.md` says "Alamat link", which five browser tests read; (8) the page of an invalid order link has a decorative icon that the other empty pages no longer have, and no way on; (9) moved to T-237.
+- Scope: (1) the refund account and the review form on `/o/<token>` lose what was typed when the server refuses; (2) so do reasons asked in a dialog; (3) names of about 190 characters without a space widen `/seller/navigation`, the storefront product page and the landing preview; (4) the security policy reports a hidden `<svg>` of React on `/admin/logs` and `/seller/analytics?bagian=produk`, without visible effect; (5) `/admin/accounts` answers 500 to a search above 512 characters; (6) an unknown id in the detail of audit and logs answers 200; (7) `/admin/stores/new` says "Slug" where `docs/design/ADMIN-UI.md` says "Alamat link", which five browser tests read; (8) the page of an invalid order link has a decorative icon that the other empty pages no longer have, and no way on; (9) moved to T-237; (10) a cancelled order gives its voucher use back but not its part of a flash sale quota (kept on purpose so far, `promotions/checkout.ts`), so a few cancelled orders can use a small quota up: seen on staging, 9 of 10 used by two trial orders, both cancelled. Question for the owner: give it back too?
 - Done when: each has a test that failed before its repair, or a line that says why it stays.
 
 ### T-237 — Courier and payment in checkout stay a pair that can be ordered
@@ -4001,7 +4001,8 @@ Source: [ADR-0013](adr/ADR-0013-seller-owned-shipping-and-payment-accounts.md), 
 - Scope: checkout only. The choice the buyer made last stays; when it cannot go with the other one, the other one follows and the page says why (`order-totals.tsx`). A courier without COD moves the payment to bank transfer or online payment; COD moves the courier to the one checkout opens with, which serves COD. The totals and what the server accepts did not change.
 - Correction: T-235 said that checkout opens with such a pair. It does not: the script used on staging had clicked the row that says "Tidak melayani COD" itself. What was real: after choosing that courier, COD stayed chosen and the order was refused.
 - Known limit: without JavaScript nothing follows; the row of the courier says that it does not serve COD and the server refuses the pair.
-- Done when: the T-237 test in `apps/web/e2e/t113.spec.ts` passes; it failed on the code before.
+- Repair of the first version (#104): the rule read the couriers from the totals, which are missing while the cart itself is refused (a flash sale quota that is too small). It reads the rows now; found by the trial on staging.
+- Done when: the T-237 test in `apps/web/e2e/t113.spec.ts` passes; each half failed on the code before it.
 
 ### T-236 — Every page and sub page photographed once more (stage U7)
 - Status: Done 2027-01-01 (owner request); built by AGY, reviewed here

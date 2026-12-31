@@ -175,7 +175,7 @@ test("bank transfer: the buyer pays the seller's own account and sends a private
 
 test("courier and payment stay a pair that can be ordered: the last choice holds, the other one follows and says why (T-237)", async ({ page }, info) => {
   const store = seedFixtureStore("t237");
-  const { productSlug } = bankTransferStore(store.slug, store.email, `71${randomBytes(4).readUInt32BE() % 100_000_000}`.padEnd(10, "0"), [
+  const { productSlug, storeId } = bankTransferStore(store.slug, store.email, `71${randomBytes(4).readUInt32BE() % 100_000_000}`.padEnd(10, "0"), [
     { courierCode: "JNE", enabled: true, codEnabled: true },
     { courierCode: "SiCepat", enabled: true, codEnabled: true }, // the seller allows it, the courier refuses COD on this route
   ]);
@@ -216,4 +216,19 @@ test("courier and payment stay a pair that can be ordered: the last choice holds
   await page.getByRole("button", { name: "Buat pesanan" }).click();
   await expect(page.getByRole("main").getByRole("alert").first()).toContainText("tidak melayani COD");
   await expect(page.getByRole("heading", { name: "Pesanan diterima" })).toHaveCount(0);
+
+  // It holds too while the cart itself is refused and no total exists: two in the cart, one left in the flash sale.
+  node(`await admin.$client.begin(async (tx) => {
+    const [f] = await tx.unsafe("insert into flash_sale (store_id, title, starts_at, ends_at) values (${storeId}, 'T237', now() - interval '1 minute', now() + interval '1 hour') returning id");
+    await tx.unsafe("insert into flash_sale_item (store_id, flash_sale_id, product_id, variant_id, sale_price_idr, stock_cap) select store_id, " + f.id + ", product_id, id, 90000, 1 from variant where store_id = ${storeId}");
+  }); return null;`);
+  await page.goto(`/s/${store.slug}/produk/${productSlug}`);
+  await page.getByRole("button", { name: "Tambah ke keranjang" }).click();
+  await page.getByRole("link", { name: "Checkout" }).click();
+  await chooseDestination(page);
+  await expect(page.getByRole("alert").filter({ hasText: "Kuota flash sale tidak cukup" }).first()).toBeVisible();
+  await sicepat.check();
+  await expect(transfer).toBeChecked();
+  await cod.check();
+  await expect(jne).toBeChecked();
 });

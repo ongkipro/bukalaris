@@ -1,8 +1,8 @@
 # Production: go or no-go (2026-12-31)
 
-For the owner. Checked on 2026-12-31 at night, read only. Nothing here is an approval: a deploy, a live call, a token, an account or a restart still needs a yes for that step.
+For the owner. Checked on 2026-12-31 at night, read only; part A brought up to date on 2027-01-01. Nothing here is an approval: a deploy, a live call, a token, an account or a restart still needs a yes for that step.
 
-**Recommendation: go for one deploy, no-go for the first store.** Deploy once after Round 3 has its review and the checkout was tried on staging. No store exists in production, so the risk of that deploy is small. The first store waits for part B.
+**Recommendation: go for one deploy, no-go for the first store.** Deploy once after the owner tried the checkout on staging. Round 3 is merged (#101 to #105). It had two independent reviews; the last repair after them, the guard on voucher counters, had none, and the owner accepted that. No store exists in production, so the risk of that deploy is small. The first store waits for part B.
 
 "Not verifiable from here" means that only the owner or a provider can see it.
 
@@ -10,9 +10,9 @@ For the owner. Checked on 2026-12-31 at night, read only. Nothing here is an app
 
 | # | Item | State now | Recommendation | Who | Step | Check that closes it |
 |---|---|---|---|---|---|---|
-| A1 | Production is behind `main` | Verified: production runs `0bd70434` with 72 migrations, 0 stores and 1 operator; web, worker and cleanup are up | One deploy with everything of Round 3, not two | Owner says yes for the commit | Answer in one line (below) | 75 migrations in the database, `/api/ready` 200, probe 30 of 30 |
+| A1 | Production is behind `main` | Verified: production runs `0bd70434` with 72 migrations, 0 stores and 1 operator; web, worker and cleanup are up | One deploy of `main` with everything of Round 3, not two | Owner says yes for the commit | Answer in one line (below) | 75 migrations in the database, `/api/ready` 200, probe 30 of 30 |
 | A2 | Migrations `0072` to `0074` | Verified on copies with data (up to 626 orders): they add and widen, no amount changed. The old version was not run against the new schema | Backup, then the migrate job, then web and worker | Agent, after A1 | — | The dump opens with `pg_restore --list`; `migrate` ends with 0 |
-| A3 | Checkout on staging | Open: staging has #100, not Round 3 | Try it there before the deploy | Agent; the owner may look | — | COD order, bank transfer, cancellation by the buyer and a voucher used again, all on `stag-on` |
+| A3 | Checkout on staging | Round 3 is on staging and was tried at 390 px on `4f104310`: COD order with a voucher, cancellation, voucher used again, bank transfer. The same trial runs again on the last commit and is noted on #105 | The owner tries it once on a phone before the deploy | Owner | — | COD order, bank transfer, cancellation by the buyer and a voucher used again, all on `stag-on` |
 | A4 | Way back | The schema can stay. Without stores nothing else is needed; with stores the old version breaks custom themes, blog links and the Indonesian addresses | Go back only while there is no store; afterwards repair forward | Agent | — | — |
 
 ## B. The first store, in the order in which it blocks
@@ -34,7 +34,7 @@ Not needed for the first store: bank account for subscriptions, NPWP, address an
 
 ## C. Decisions of the TASKS and ADR pass
 
-On the owner's instruction of the same night the reversible ones were taken: C1 is built (D-127), C2 has its test (D-128), C5 is accepted (D-130), C8 is built (D-129), C9 and C10 stay as recommended. **Still open: C3, C4 and C6 (privacy, or an outside person) and C7 (its own deploy).** What was built is in the pull request of Round 3, not in production.
+On the owner's instruction of the same night the reversible ones were taken: C1 is built (D-127), C2 has its test (D-128), C5 is accepted (D-130), C8 is built (D-129), C9 and C10 stay as recommended. **Still open: C3, C4 and C6 (privacy, or an outside person) and C7 (its own deploy).** What was built is merged, not in production.
 
 | # | Question | Recommendation | Reason |
 |---|---|---|---|
@@ -55,7 +55,7 @@ Browser tests rewrote the pictures in `docs/evidence/**`. They are not part of a
 
 ## Jawab satu baris per nomor
 
-1. Deploy satu kali sesudah review dan coba di staging: ya / tunda?
+1. Deploy satu kali sesudah kamu coba di staging: ya / tunda?
 2. Dua email operator baru: (kirim lewat jalur pribadi, bukan repo)
 3. Workers Paid sudah aktif: ya / belum? Kuota email hariannya berapa?
 4. Syarat penjual dikirim ke penasihat hukum: tanggal berapa?
@@ -67,3 +67,4 @@ Browser tests rewrote the pictures in `docs/evidence/**`. They are not part of a
 10. Restart server: malam apa, jam berapa?
 11. C3, C4, C6 dan C7 ikut rekomendasi, atau ada yang beda? (C1, C2, C5, C8, C9 dan C10 sudah dijalankan; bilang kalau mau dibalik)
 12. Gambar `docs/evidence` dikembalikan ke versi lama: ya / biarkan?
+13. Kuota flash sale ikut kembali kalau pesanan dibatalkan (T-235 nomor 10): ya / tetap hangus?

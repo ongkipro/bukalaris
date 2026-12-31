@@ -57,8 +57,6 @@ export function OrderTotals({ needsShipping, goods, totals, totalsError, initial
     if (applied) setNote({ text: "Pilihanmu berubah. Terapkan voucher lagi untuk melihat total yang baru.", error: false });
   }
 
-  // A string, so that a render with equal totals does not count as a change.
-  const withoutCod = Object.entries(totals?.couriers ?? {}).filter(([, t]) => t.cod === null).map(([courier]) => courier).join(",");
   useEffect(() => {
     const form = document.getElementById(ORDER_FORM) as HTMLFormElement | null;
     if (!form) return;
@@ -68,15 +66,15 @@ export function OrderTotals({ needsShipping, goods, totals, totalsError, initial
       setChoice({ courier: c?.value ?? null, courierLabel: c?.dataset.courierLabel ?? "", cod: pay ? pay.value === "cod" : initial.cod });
     };
     // COD and a courier without it cannot go together (the server refuses the order): the choice the buyer made last stays and the other one
-    // follows, with the reason. Without JavaScript the row of the courier says it and the server refuses the pair.
-    const refuses = withoutCod.split(",");
+    // follows, with the reason. Read from the rows, not the totals: those are missing while the cart itself is refused. Without JavaScript the row
+    // of the courier says it and the server refuses the pair.
     const settle = (last: "courier" | "paymentMethod") => {
       const c = form.querySelector<HTMLInputElement>('input[name="courier"]:checked');
       const cod = form.querySelector<HTMLInputElement>('input[name="paymentMethod"][value="cod"]:checked');
-      if (!c || !cod || !refuses.includes(c.value)) return null;
+      if (!c || !cod || !c.dataset.noCod) return null;
       const other = last === "courier"
         ? form.querySelector<HTMLInputElement>('input[name="paymentMethod"]:not([value="cod"]):enabled')
-        : [...form.querySelectorAll<HTMLInputElement>('input[name="courier"]:enabled')].find((o) => o.value === initial.courier && !refuses.includes(o.value));
+        : [...form.querySelectorAll<HTMLInputElement>('input[name="courier"]:enabled')].find((o) => o.value === initial.courier && !o.dataset.noCod);
       if (!other) return null;
       other.checked = true;
       return `${c.dataset.courierLabel} tidak melayani COD, jadi ${last === "courier" ? `pembayaran diganti ke ${other.value === "bank_transfer" ? "transfer bank" : "bayar online"}` : `kurir diganti ke ${other.dataset.courierLabel}`}.`;
@@ -97,7 +95,7 @@ export function OrderTotals({ needsShipping, goods, totals, totalsError, initial
     sync();
     form.addEventListener("change", change);
     return () => form.removeEventListener("change", change);
-  }, [initial.cod, initial.courier, hasVoucher, now, withoutCod]);
+  }, [initial.cod, initial.courier, hasVoucher, now]);
 
   const apply = () => {
     const form = document.getElementById(ORDER_FORM) as HTMLFormElement | null;
