@@ -358,7 +358,7 @@ describe("T-222: what the buyer is told and what is counted", () => {
     expect((await orderToReplace(s.owner, orderId))!.affiliate).toBe(false);
   });
 
-  it("the use of a voucher or a flash sale is not given back (D-84): the form names the voucher, and a use that is gone refuses the change with the old order intact", async () => {
+  it("the use of a voucher or a flash sale is not given back (D-117): the form names the voucher, and a use that is gone refuses the change with the old order intact", async () => {
     const s = await makeStore("ubah-a", { stock: 50 });
     const window = { startsAt: new Date(Date.now() - 3_600_000), endsAt: new Date(Date.now() + 3_600_000) };
     await saveVoucher(s.owner, { kind: "percent", scope: "all", value: 1_000, code: "SEKALI", usageLimit: 1, ...window });

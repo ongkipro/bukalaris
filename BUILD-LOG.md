@@ -3532,3 +3532,29 @@ the one failure was the sign-in limit above. Screens were read at 320 px and des
 - #103 (stage U7, `cad0ea91`) merged with all eight checks green.
 - T-237: the earlier note that checkout opens with COD and a courier without it was wrong. Opened on staging without touching a choice, it shows JNE with COD; the trial script had clicked SiCepat itself, because it looked for a radio with "COD" in its name. The real gap: a buyer who chose SiCepat kept COD and was refused. Now the other choice follows the last one, with the reason. The new browser test failed on the old build at that point and passes on the new one.
 - #104 (`cacf7ea7`) merged with all eight checks green and installed on `stag-on.bukalaris.com`, data kept, 75 migrations. All demo logins answer and checkout opens with JNE and COD. The trial then stopped: with three of a product whose flash sale had one left, the payment did not follow the courier. The rule depended on the totals, which do not exist for a refused cart. Repaired in the next pull request; the test has that case and failed on #104 at that line.
+
+## 2027-01-01 — A cancelled order gives its flash sale quota back (T-238, D-133, not merged)
+
+- Migration `t238_flash_quota` adds `flash_sale_redemption.released_at`, a column grant for the app and the worker's login, the trigger `promotion_flash_release`, and one branch in each of the two promotion guards. The guard that lets only the owner of the tables lower a voucher counter holds `sold_count` too.
+- `releaseFlash` runs in both status writers, before the stock. It takes the shared promotion lock and the flash sale rows by variant, as checkout does. The buyer's cancellation takes them before the voucher.
+- On a copy of the local staging data (626 orders, 81 voucher and 6 flash sale redemptions, 27 flash sale items, 7 pieces sold) every count stayed the same, no constraint was left unvalidated and nothing was released. In a transaction that was rolled back, the worker's login released the one cancelled order there: 3 became 1. The same statement for the five completed orders was refused.
+- Tests: `t238-flash-quota` (10) and one in `t88-unpaid-expiry`. Vitest runs: t46, t88, t222, t231, t238 (102); t191, t113, rls (96); rls-contract, the three owner-console files, fulfillment (88); demo, t37-ledger, t180, t181, t187, t89, t193, order-queues (99). All passed. No browser test and no build was run.
+- The promotion form said that voucher quota never comes back, which was wrong since D-124. Both sentences are corrected.
+- Broken once on purpose; each time the named test failed and the file was restored byte for byte:
+
+| Broken | Test that failed |
+|---|---|
+| No release in `applyTransition` | t238 "the buyer cancels", "the seller rejects or cancels", "an unpaid bank transfer expires" and six more; t88 "an expired order gives its flash sale quota back" |
+| No release in `applyProviderTransition` | t238 "the courier cancels and that ends the order" |
+| `released_at IS NULL` out of the guard | t238 "the app cannot lower sold_count, …, release twice" |
+| Lower by 1 | t238 "the buyer cancels: all 3 pieces come back once" and five more |
+| Release on a return too (service and guard) | t238 "…; a return keeps it" |
+| Replaced condition out of the service, then out of the guard | t238 "a replaced order keeps its quota" (both) |
+| Release branch below the price check | t238 "a normal price that fell to or below the flash price" |
+| Window check, then active check, out of the taking | t238 "an ended or disabled sale only counts down" (both) |
+| No guard on lowering, then no status check | t238 "the app cannot lower sold_count, release a live order" (both) |
+| No grant for the worker's login | t238 "an unpaid bank transfer expires"; t88 "an expired order gives its flash sale quota back" |
+| Stock before flash sale rows; voucher before them; rows by descending variant; no promotion lock | t238 "cancelling, ordering and saving the sale at once never deadlocks" (each time a deadlock, `40P01`) |
+
+- First independent review of this change (`ai-ask review claude`, one pass over the diff, 2027-01-01): changes required; it found no fault in the locks, the store boundary or the cancellation paths. Repaired: the trigger itself holds "once" (`WHEN` old empty, new set); every refusal is proved for the worker's login too; a failed delivery and a released booking are tested; another store cannot take a row that is free to take; the voucher count is checked beside the flash pieces. Kept and written down in the migration: a counter below the row's quantity stays as it is.
+- Broken once more on purpose, each time the named test failed: no `WHEN` ("the release counts once by itself"), the counter guard for the app only ("the worker login cannot lower"), a release under a released booking ("a failed delivery and a courier booking"), no voucher release ("cancelling, ordering and saving the sale at once").
