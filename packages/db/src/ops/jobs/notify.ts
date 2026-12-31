@@ -9,6 +9,7 @@ import type { Executor } from "../../client.ts";
 import { bankTransferDeadline } from "../../payments/transfer-deadline.ts";
 import { orderPaymentOutcome } from "../../payments/view.ts";
 import { supportContact } from "../../platform/support.ts";
+import { AUTO_NOTE, blocksHtml, escapeHtml, factRows, mailBlocks, mailFrame } from "./mail-html.ts";
 import { resolveOrderStore } from "../../platform/resolvers.ts";
 import { enqueue, registerHandler } from "./jobs.ts";
 import { replacedBy } from "../../seller/commerce/order-replace.ts";
@@ -177,8 +178,7 @@ export const BUYER_STATUS_LABEL: Record<OrderStatus, string> = {
 
 const idr = new Intl.NumberFormat("id-ID", { style: "currency", currency: "IDR", maximumFractionDigits: 0 });
 export const rupiah = (n: number) => idr.format(n);
-/** HTML-escape every interpolated value (titles, names, labels, tracking numbers come from users). */
-export const escapeHtml = (v: unknown) => String(v).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
+export { escapeHtml };
 const origins = () => surfaceOriginsFromEnv(process.env);
 
 type OrderForMail = NonNullable<Awaited<ReturnType<typeof loadOrder>>>;
@@ -242,12 +242,14 @@ const transferIdr = (bank: { uniqueCode: number | null }, total: number) => tota
 /** The transfer instruction of a bank-transfer order: the exact amount, its unique code when the order has one, and every frozen destination account. */
 function bankLines(o: OrderForMail): string[] {
   if (!o.bank) return [];
-  if (o.total === 0) return ["Voucher menutup seluruh tagihan, jadi tidak ada yang perlu ditransfer."];
+  if (o.total === 0) return ["Totalnya sudah ditutup voucher, jadi kamu tidak perlu transfer."];
   const code = o.bank.uniqueCode ?? 0;
   return [
-    `Transfer tepat ${rupiah(o.total + code)}${code ? ` (total pesanan ${rupiah(o.total)} + kode unik ${rupiah(code)})` : ""} ke salah satu rekening ${o.storeName} berikut sebelum ${wib.format(o.bank.expiresAt)} WIB:`,
-    ...o.bank.accounts.map((a) => `- ${a.bankCode} ${a.accountNumber} a.n. ${a.holderName}`),
-    "Setelah transfer, kirim foto bukti transfer di halaman status pesanan. Pesanan diproses setelah penjual mengonfirmasi dana masuk.",
+    `Transfer ke salah satu rekening ${o.storeName} di bawah ini sebelum ${wib.format(o.bank.expiresAt)} WIB:`,
+    `Jumlah transfer: ${rupiah(o.total + code)}`,
+    ...o.bank.accounts.map((a) => `${a.bankCode}: ${a.accountNumber} a.n. ${a.holderName}`),
+    ...(code ? [`Jumlahnya sudah termasuk kode unik ${rupiah(code)}. Jangan dibulatkan, supaya penjual cepat mengenali transfermu.`] : []),
+    "Kalau sudah transfer, kirim foto buktinya di halaman status pesanan. Pesananmu diproses setelah penjual melihat uangnya masuk.",
   ];
 }
 
@@ -265,7 +267,7 @@ function copy(event: OrderMailEvent, recipient: NotifyRecipient, o: OrderForMail
           lead: [
             `Halo ${o.buyerName}, ${o.storeName} mencatat refund untuk pesananmu.`,
             `Refund ${rupiah(refund.amountIdr)} · ${day} · ${BUYER_REFUND_METHOD_LABEL[refund.method]}`,
-            `Dibayar langsung oleh ${o.storeName} dan dicatat pada pesanan ini. Hubungi penjual bila belum kamu terima.`,
+            `Uangnya dikirim langsung oleh ${o.storeName}. Belum masuk? Hubungi penjualnya.`,
           ],
         };
       }
@@ -273,8 +275,8 @@ function copy(event: OrderMailEvent, recipient: NotifyRecipient, o: OrderForMail
         return {
           subject: `Pembayaran pesanan ${n} sudah diterima ${o.storeName}`,
           lead: [
-            `Halo ${o.buyerName}, ${o.storeName} sudah mengonfirmasi transfermu${o.bank ? ` sebesar ${rupiah(transferIdr(o.bank, o.total))}` : ""} untuk pesanan ${n}.`,
-            ...(o.hasPhysical ? ["Pesananmu akan segera disiapkan."] : []),
+            `Halo ${o.buyerName}, transfermu${o.bank ? ` sebesar ${rupiah(transferIdr(o.bank, o.total))}` : ""} untuk pesanan ${n} sudah diterima ${o.storeName}.`,
+            ...(o.hasPhysical ? ["Pesananmu segera disiapkan."] : []),
             ...(o.hasDigital ? ["Produk digitalnya bisa dibuka di halaman status pesanan, bagian Akses produk digital."] : []),
           ],
         };
@@ -284,38 +286,38 @@ function copy(event: OrderMailEvent, recipient: NotifyRecipient, o: OrderForMail
         return {
           subject: `Bukti transfer pesanan ${n} belum bisa diterima`,
           lead: [
-            `Halo ${o.buyerName}, ${o.storeName} sudah mengecek bukti transfermu dan belum bisa menerimanya.`,
+            `Halo ${o.buyerName}, ${o.storeName} sudah mengecek bukti transfermu, tapi belum bisa diterima.`,
             `Alasan dari penjual: ${rejectReason}`,
             ...(open
-              ? [`Kirim bukti yang baru di halaman status pesanan sebelum ${wib.format(o.bank.expiresAt)} WIB. Jumlah transfernya tepat ${rupiah(transferIdr(o.bank, o.total))}. Bila kamu sudah mentransfer, jangan transfer lagi, cukup kirim bukti yang benar.`]
-              : ["Batas waktu bayar pesanan ini sudah lewat, jadi bukti baru tidak bisa dikirim. Hubungi penjual bila kamu sudah mentransfer."]),
+              ? [`Kirim bukti yang baru di halaman status pesanan sebelum ${wib.format(o.bank.expiresAt)} WIB. Jumlah transfernya tepat ${rupiah(transferIdr(o.bank, o.total))}. Kalau kamu sudah transfer, jangan transfer lagi, cukup kirim bukti yang benar.`]
+              : ["Batas waktu bayar pesanan ini sudah lewat, jadi bukti baru tidak bisa dikirim. Kalau kamu sudah transfer, hubungi penjualnya."]),
           ],
         };
       }
       case "created":
         return {
           // T-222: the one message about a changed order; the old one sends no cancellation.
-          subject: o.replacesOrderId ? `Pesanan #${o.replacesOrderId} di ${o.storeName} diubah menjadi ${n}` : `Pesanan ${n} di ${o.storeName} diterima`,
+          subject: o.replacesOrderId ? `Pesanan #${o.replacesOrderId} di ${o.storeName} diubah menjadi ${n}` : `Pesanan ${n} di ${o.storeName} sudah masuk`,
           lead: [
             o.replacesOrderId
               ? `Halo ${o.buyerName}, ${o.storeName} mengubah pesananmu. Pesanan ${n} di bawah ini menggantikan pesanan #${o.replacesOrderId}, yang tidak berlaku lagi.`
-              : `Halo ${o.buyerName}, pesananmu di ${o.storeName} sudah kami terima.`,
+              : `Halo ${o.buyerName}, pesananmu di ${o.storeName} sudah masuk.`,
             ...(o.paymentMethod === "cod"
-              ? ["Bayar di tempat (COD) saat barang tiba. Penjual akan menghubungi nomor HP kamu untuk konfirmasi sebelum pesanan dikirim."]
+              ? ["Bayarnya nanti ke kurir waktu paket sampai (COD). Penjual akan menghubungi nomor HP-mu dulu sebelum pesanan dikirim.", ...(o.cod ? [`Siapkan uang: ${rupiah(o.cod.billIdr)}`] : [])]
               : o.bank
                 ? bankLines(o)
-                : ["Selesaikan pembayaran transfer sesuai instruksi di halaman konfirmasi; pesanan diproses setelah pembayaran dikonfirmasi penjual."]),
+                : ["Selesaikan transfernya sesuai petunjuk di halaman pesanan. Pesananmu diproses setelah penjual melihat uangnya masuk."]),
           ],
         };
       case "confirmed":
-        return { subject: `Pesanan ${n} dikonfirmasi oleh ${o.storeName}`, lead: [`Halo ${o.buyerName}, pesananmu sudah dikonfirmasi penjual dan akan segera disiapkan.`] };
+        return { subject: `Pesanan ${n} sudah dikonfirmasi ${o.storeName}`, lead: [`Halo ${o.buyerName}, penjual sudah mengonfirmasi pesananmu. Sebentar lagi disiapkan.`] };
       case "shipped":
         return {
           subject: `Pesanan ${n} dikirim · resi ${o.trackingNumber ?? "-"}`,
-          lead: [`Halo ${o.buyerName}, pesananmu sudah dikirim dengan ${o.courier}.`, `Nomor resi: ${o.trackingNumber ?? "-"}`],
+          lead: [`Halo ${o.buyerName}, pesananmu sudah dikirim lewat ${o.courier}.`, `Nomor resi: ${o.trackingNumber ?? "-"}`],
         };
       case "cancelled":
-        return { subject: `Pesanan ${n} dibatalkan`, lead: [`Halo ${o.buyerName}, pesananmu di ${o.storeName} dibatalkan${o.paymentExpired ? " otomatis karena pembayaran belum diterima sampai batas waktu. Bila kamu sudah membayar, hubungi penjual" : ". Hubungi penjual bila ada pertanyaan"}.`] };
+        return { subject: `Pesanan ${n} dibatalkan`, lead: [`Halo ${o.buyerName}, pesananmu di ${o.storeName} dibatalkan${o.paymentExpired ? " otomatis karena pembayarannya belum masuk sampai batas waktu. Kalau kamu sudah bayar, hubungi penjualnya" : ". Ada pertanyaan? Hubungi penjualnya"}.`] };
     }
   }
   switch (event) {
@@ -325,21 +327,21 @@ function copy(event: OrderMailEvent, recipient: NotifyRecipient, o: OrderForMail
       return o.paymentMethod === "cod"
         ? {
             subject: `[${o.storeName}] Pesanan COD ${n} menunggu konfirmasi`,
-            lead: [`Pesanan COD baru dari ${o.buyerName}.`, "Hubungi pembeli untuk konfirmasi, lalu tandai pesanan sebagai dikonfirmasi di Seller Admin sebelum diproses."],
+            lead: [`Ada pesanan COD baru dari ${o.buyerName}.`, "Hubungi pembelinya dulu. Kalau jadi, tandai pesanan ini sudah dikonfirmasi, baru disiapkan."],
           }
         : o.bank && o.total === 0
-          ? { subject: `[${o.storeName}] Pesanan baru ${n} sudah lunas`, lead: [`Pesanan baru dari ${o.buyerName}. Voucher menutup seluruh tagihan, jadi tidak ada transfer yang perlu dicek.`] }
+          ? { subject: `[${o.storeName}] Pesanan baru ${n} sudah lunas`, lead: [`Ada pesanan baru dari ${o.buyerName}. Totalnya sudah ditutup voucher, jadi tidak ada transfer yang perlu dicek.`] }
         : o.bank
-          ? { subject: `[${o.storeName}] Pesanan transfer bank ${n} menunggu pembayaran`, lead: [`Pesanan transfer bank baru dari ${o.buyerName}, ${o.bank.uniqueCode ? `jumlah transfer ${rupiah(o.total + o.bank.uniqueCode)} (termasuk kode unik ${rupiah(o.bank.uniqueCode)})` : `total ${rupiah(o.total)}`}.`, "Cek mutasi rekeningmu; setelah dana masuk, konfirmasi transfer pada pesanan di Seller Admin (dengan alasan). Bukti dari pembeli saja tidak mengubah status pesanan."] }
-          : { subject: `[${o.storeName}] Pesanan baru ${n} menunggu pembayaran`, lead: [`Pesanan transfer baru dari ${o.buyerName}.`, "Tandai sudah dibayar di Seller Admin setelah pembayaran masuk."] };
+          ? { subject: `[${o.storeName}] Pesanan transfer bank ${n} menunggu pembayaran`, lead: [`Ada pesanan transfer bank baru dari ${o.buyerName}, ${o.bank.uniqueCode ? `jumlah transfer ${rupiah(o.total + o.bank.uniqueCode)} (termasuk kode unik ${rupiah(o.bank.uniqueCode)})` : `total ${rupiah(o.total)}`}.`, "Cek mutasi rekeningmu. Kalau uangnya sudah masuk, konfirmasi transfernya di pesanan ini. Bukti dari pembeli saja belum mengubah status pesanan."] }
+          : { subject: `[${o.storeName}] Pesanan baru ${n} menunggu pembayaran`, lead: [`Ada pesanan transfer baru dari ${o.buyerName}.`, "Kalau uangnya sudah masuk, tandai sudah dibayar di Seller Admin."] };
     case "cancelled":
-      return { subject: `[${o.storeName}] Pesanan ${n} dibatalkan`, lead: [`Pesanan ${n} dari ${o.buyerName} dibatalkan${o.paymentExpired ? " otomatis karena pembayaran belum diterima sampai batas waktu" : ""}; stok sudah dikembalikan.`] };
+      return { subject: `[${o.storeName}] Pesanan ${n} dibatalkan`, lead: [`Pesanan ${n} dari ${o.buyerName} dibatalkan${o.paymentExpired ? " otomatis karena pembayarannya belum masuk sampai batas waktu" : ""}. Stoknya sudah kembali.`] };
     default:
       return { subject: `[${o.storeName}] Pesanan ${n}: ${BUYER_STATUS_LABEL[o.status]}`, lead: [`Status pesanan ${n} dari ${o.buyerName} sekarang: ${BUYER_STATUS_LABEL[o.status]}.`] };
   }
 }
 
-/** Plain text + simple inline-styled HTML (no external assets); every value is escaped in the HTML. `buyerOrigin`: the store's primary address (T-15). */
+/** Plain text + HTML in the frame of `mail-html.ts` (no external assets in a buyer's mail); every value is escaped in the HTML. `buyerOrigin`: the store's primary address (T-15). */
 export function renderMail(event: OrderMailEvent, recipient: NotifyRecipient, o: OrderForMail, to: string, refund?: RefundForMail, buyerOrigin = storeLinks(o.storeSlug).origin, rejectReason?: string): Mail {
   const { subject, lead } = copy(event, recipient, o, refund, rejectReason);
   // A cancelled order is not collected, so its mails leave out what the courier would have collected (T-137).
@@ -362,34 +364,29 @@ export function renderMail(event: OrderMailEvent, recipient: NotifyRecipient, o:
     "",
     `${linkLabel}: ${link}`,
     "",
-    "Email ini dikirim otomatis oleh Bukalaris. Jangan membalas email ini.",
+    AUTO_NOTE,
   ].join("\n");
-  const html = [
-    '<!doctype html><html lang="id"><body style="margin:0;padding:16px;font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;color:#111;background:#fff">',
-    '<div style="max-width:560px;margin:0 auto">',
-    ...lead.map((p) => `<p style="margin:0 0 12px">${escapeHtml(p)}</p>`),
-    `<h2 style="font-size:16px;margin:20px 0 8px">Pesanan #${escapeHtml(o.id)} · ${escapeHtml(o.storeName)}</h2>`,
-    '<table style="width:100%;border-collapse:collapse;font-size:14px">',
-    ...o.lines.map(
-      (l) =>
-        `<tr><td style="padding:6px 0;border-bottom:1px solid #eee">${escapeHtml(l.productTitle)} · ${escapeHtml(l.variantTitle)} × ${escapeHtml(l.quantity)}</td><td style="padding:6px 0;border-bottom:1px solid #eee;text-align:right;white-space:nowrap">${escapeHtml(rupiah(l.lineTotal))}</td></tr>`,
-    ),
-    `<tr><td style="padding:6px 0">Subtotal</td><td style="padding:6px 0;text-align:right">${escapeHtml(rupiah(o.subtotal))}</td></tr>`,
-    ...(o.goodsDiscount > 0 ? [`<tr><td style="padding:6px 0">Diskon barang</td><td style="padding:6px 0;text-align:right">-${escapeHtml(rupiah(o.goodsDiscount))}</td></tr>`] : []),
-    ...(o.hasPhysical ? [`<tr><td style="padding:6px 0">Ongkir${o.shippingDiscount > 0 ? ` (diskon ongkir ${escapeHtml(rupiah(o.shippingDiscount))})` : ""}</td><td style="padding:6px 0;text-align:right">${escapeHtml(rupiah(o.shippingFee))}</td></tr>`] : []),
-    `<tr><td style="padding:6px 0;font-weight:600">Total</td><td style="padding:6px 0;text-align:right;font-weight:600">${escapeHtml(rupiah(o.total))}</td></tr>`,
-    ...(cod
-      ? [
-          `<tr><td style="padding:6px 0">Biaya COD</td><td style="padding:6px 0;text-align:right">${escapeHtml(rupiah(cod.codFeeIdr))}</td></tr>`,
-          `<tr><td style="padding:6px 0;font-weight:600">Dibayar ke kurir</td><td style="padding:6px 0;text-align:right;font-weight:600">${escapeHtml(rupiah(cod.billIdr))}</td></tr>`,
-        ]
-      : []),
-    "</table>",
-    ...(route ? [`<p style="margin:12px 0;font-size:14px">Pengiriman: ${escapeHtml(route)}${o.trackingNumber ? ` · resi <strong>${escapeHtml(o.trackingNumber)}</strong>` : ""}</p>`] : []),
-    `<p style="margin:20px 0"><a href="${escapeHtml(link)}" style="display:inline-block;padding:10px 16px;background:#111;color:#fff;text-decoration:none;border-radius:6px">${linkLabel}</a></p>`,
-    `<p style="margin:0;font-size:12px;color:#666">Email ini dikirim otomatis oleh Bukalaris. Jangan membalas email ini.</p>`,
-    "</div></body></html>",
-  ].join("");
+  const blocks = mailBlocks(lead.join("\n"));
+  // The buyer's next step stands above the summary; the summary is there to check, not to act on.
+  const html = mailFrame({
+    title: subject.replace(/^\[[^\]]+\]\s+/, ""),
+    preview: lead[0] ?? "",
+    ...(recipient === "buyer" && { store: o.storeName }),
+    body: [
+      blocksHtml([...blocks, { kind: "action", label: linkLabel, href: link }]),
+      `<h2 style="margin:12px 0 4px;font-size:16px;line-height:1.4;font-weight:600">Pesanan #${escapeHtml(o.id)} · ${escapeHtml(o.storeName)}</h2>`,
+      factRows([
+        ...o.lines.map((l) => [`${l.productTitle} · ${l.variantTitle} ×\u00a0${l.quantity}`, rupiah(l.lineTotal)] as const),
+        ["Subtotal", rupiah(o.subtotal)],
+        ...(o.goodsDiscount > 0 ? [["Diskon barang", `-${rupiah(o.goodsDiscount)}`] as const] : []),
+        ...(o.hasPhysical ? [[`Ongkir${o.shippingDiscount > 0 ? ` (diskon ongkir ${rupiah(o.shippingDiscount)})` : ""}`, rupiah(o.shippingFee)] as const] : []),
+        ["Total", rupiah(o.total), true],
+        ...(cod ? ([["Biaya COD", rupiah(cod.codFeeIdr)], ["Dibayar ke kurir", rupiah(cod.billIdr), true]] as const) : []),
+        ...(route ? [["Pengiriman", route] as const] : []),
+        ...(route && o.trackingNumber && event !== "shipped" ? [["Nomor resi", o.trackingNumber, true] as const] : []),
+      ]),
+    ].join(""),
+  });
   return { to, subject, text, html, order: { id: o.id, recipient } };
 }
 
