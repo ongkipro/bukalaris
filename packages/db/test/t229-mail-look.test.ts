@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { AUTO_NOTE, mailBlocks, mailHtml } from "../src/ops/jobs/mail-html.ts";
 
+process.env.BETTER_AUTH_URL = "http://localhost:3000"; // only our own addresses become a button, so the tests need a fixed one
+
 const APP = "http://localhost:3000";
 
 describe("the look of a mail (D-123)", () => {
