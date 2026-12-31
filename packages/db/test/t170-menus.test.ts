@@ -5,7 +5,7 @@ import { withStore } from "../src/platform/tenant.ts";
 import { savePromoHub } from "../src/promotions/manage.ts";
 import { promoHubTitle } from "../src/promotions/storefront.ts";
 import { auditLog, collection, storeMenu, storeMenuItem } from "../src/schema.ts";
-import { createCollection, createPage, listPublishedCollections, listPublishedPages, unpublishPage, updateCollection, updatePage } from "../src/storefront/content.ts";
+import { createCollection, createPage, hasPublishedPosts, listPublishedCollections, listPublishedPages, unpublishPage, updateCollection, updatePage } from "../src/storefront/content.ts";
 import { createLandingPage, getLandingPage, publishLandingPage, unpublishLandingPage } from "../src/storefront/landing.ts";
 import { automaticMenus, getMenus, MENU_STALE_EDIT, publishedMenus, resetMenu, saveMenu, type MenuItem } from "../src/storefront/menus.ts";
 import { admin, db, makeStore, platform } from "./helpers.ts";
@@ -25,7 +25,7 @@ async function landing(s: Store, slug: string, publish: boolean) {
 /** What the storefront header and footer draw: the store's own menu, or the automatic one (as `storeShell`). */
 async function seen(sf: StorefrontScope) {
   const [own, promoTitle, collections, pages] = [await publishedMenus(sf), await promoHubTitle(sf), await listPublishedCollections(sf), await listPublishedPages(sf)];
-  const auto = automaticMenus({ promo: promoTitle, collections, pages });
+  const auto = automaticMenus({ promo: promoTitle, blog: await hasPublishedPosts(sf), collections, pages });
   return { header: own.header ?? auto.header, footer: own.footer ?? auto.footer };
 }
 const links = (items: { label: string; href: string }[]) => items.map((i) => `${i.label} ${i.href}`);
@@ -44,8 +44,8 @@ describe("T-170 automatic menu", () => {
     await page(s, "Draf", "draf", "draft");
     expect(await publishedMenus(s.sf)).toEqual({ header: null, footer: null });
     const shown = await seen(s.sf);
-    expect(links(shown.header)).toEqual(["Promo /promo", "Kaos /collections/kaos", "Cara Pesan /pages/cara-pesan"]);
-    expect(links(shown.footer)).toEqual(["Cara Pesan /pages/cara-pesan"]);
+    expect(links(shown.header)).toEqual(["Promo /promo", "Kaos /kategori/kaos", "Cara Pesan /cara-pesan"]);
+    expect(links(shown.footer)).toEqual(["Cara Pesan /cara-pesan"]);
     const { header, footer } = await getMenus(s.owner);
     expect(header).toMatchObject({ custom: false, updatedAt: "" });
     expect(header.items.map((i) => [i.label, i.target, i.live])).toEqual([["Promo", "promo", true], ["Kaos", "collection", true], ["Cara Pesan", "page", true]]);
@@ -58,18 +58,18 @@ describe("T-170 automatic menu", () => {
     await page(s, "Cara Pesan", "cara-pesan");
     const first = (await getMenus(s.owner)).header;
     await saveMenu(s.owner, "header", [...input(first.items) as object[], home], { expectedUpdatedAt: first.updatedAt });
-    expect(links((await seen(s.sf)).header)).toEqual(["Kaos /collections/kaos", "Cara Pesan /pages/cara-pesan", "Beranda "]);
+    expect(links((await seen(s.sf)).header)).toEqual(["Kaos /kategori/kaos", "Cara Pesan /cara-pesan", "Beranda "]);
 
     // The seller's own list no longer follows the catalog; the untouched footer does.
     await cat(s, "Celana", "celana");
     await page(s, "Kontak", "kontak");
-    expect(links((await seen(s.sf)).header)).toEqual(["Kaos /collections/kaos", "Cara Pesan /pages/cara-pesan", "Beranda "]);
-    expect(links((await seen(s.sf)).footer)).toEqual(["Cara Pesan /pages/cara-pesan", "Kontak /pages/kontak"]);
+    expect(links((await seen(s.sf)).header)).toEqual(["Kaos /kategori/kaos", "Cara Pesan /cara-pesan", "Beranda "]);
+    expect(links((await seen(s.sf)).footer)).toEqual(["Cara Pesan /cara-pesan", "Kontak /kontak"]);
 
     const edited = (await getMenus(s.owner)).header;
     expect(edited.custom).toBe(true);
     await resetMenu(s.owner, "header", { expectedUpdatedAt: edited.updatedAt });
-    expect(links((await seen(s.sf)).header)).toEqual(["Kaos /collections/kaos", "Celana /collections/celana", "Cara Pesan /pages/cara-pesan", "Kontak /pages/kontak"]);
+    expect(links((await seen(s.sf)).header)).toEqual(["Kaos /kategori/kaos", "Celana /kategori/celana", "Cara Pesan /cara-pesan", "Kontak /kontak"]);
     expect(await platform.select().from(storeMenuItem)).toEqual([]);
     await resetMenu(s.owner, "header"); // already automatic: nothing to forget, nothing to audit
     const actions = (await platform.select({ action: auditLog.action }).from(auditLog).where(sql`${auditLog.action} like 'menu.%'`).orderBy(auditLog.id)).map((a) => a.action);
@@ -111,8 +111,8 @@ describe("T-170 targets", () => {
       web("Instagram", " https://instagram.com/contoh?ref=1 "),
     ]);
     const { header } = await seen(s.sf);
-    expect(links(header)).toEqual(["Beranda ", "Belanja #produk", "Promo /promo", "Bantuan /pages/cara-pesan", "Instagram https://instagram.com/contoh?ref=1"]);
-    expect(links(header[1]!.children)).toEqual(["Kaos /collections/kaos", "Spesial /lp/promo-kaos"]);
+    expect(links(header)).toEqual(["Beranda ", "Belanja #produk", "Promo /promo", "Bantuan /cara-pesan", "Instagram https://instagram.com/contoh?ref=1"]);
+    expect(links(header[1]!.children)).toEqual(["Kaos /kategori/kaos", "Spesial /lp/promo-kaos"]);
   });
 
   it("an item whose target is not published is hidden from buyers with its sub-items and marked in the editor, and comes back with it", async () => {
@@ -153,7 +153,7 @@ describe("T-170 targets", () => {
 
   it("a web address must be a full https address, for the service and for the database", async () => {
     const s = await makeStore("toko-a");
-    for (const url of ["http://contoh.com", "javascript:alert(1)", "//contoh.com", "/pages/x", "contoh.com", "https://", "https://a:b@contoh.com", "https://contoh.com/a b", "data:text/html,x", "", undefined]) {
+    for (const url of ["http://contoh.com", "javascript:alert(1)", "//contoh.com", "/x", "contoh.com", "https://", "https://a:b@contoh.com", "https://contoh.com/a b", "data:text/html,x", "", undefined]) {
       await expect(saveMenu(s.owner, "footer", [{ label: "Blog", target: "url", url }]), String(url)).rejects.toMatchObject({ code: "invalid_url", message: expect.stringMatching(/"Blog".*https:\/\//) });
     }
     expect(await platform.select().from(storeMenu)).toEqual([]);
@@ -199,7 +199,7 @@ describe("T-170 access and concurrency", () => {
 
     await resetMenu(a.owner, "header");
     await saveMenu(a.owner, "header", [web("Punya A")]);
-    expect(links((await seen(b.sf)).header)).toEqual(["Milik B /collections/milik-b"]);
+    expect(links((await seen(b.sf)).header)).toEqual(["Milik B /kategori/milik-b"]);
     expect(links((await seen(a.sf)).header)).toEqual(["Punya A https://contoh.com/"]);
     expect((await getMenus(b.owner)).header.items).toMatchObject([{ label: "Milik B", title: "Milik B" }]);
     // The service's own store filter alone: the platform pool is not bound by row-level security.

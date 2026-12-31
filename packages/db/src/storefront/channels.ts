@@ -37,13 +37,13 @@ export const channelInput = z.strictObject({
       try {
         u = new URL(raw);
       } catch {
-        ctx.addIssue({ code: "custom", message: "Origin harus URL lengkap, mis. https://toko.example." });
+        ctx.addIssue({ code: "custom", message: "Alamat website harus lengkap, mis. https://toko.example." });
         return z.NEVER;
       }
       const devHttp = u.protocol === "http:" && localhost(u.hostname);
-      if (u.protocol !== "https:" && !devHttp) ctx.addIssue({ code: "custom", message: "Origin harus https:// (http hanya untuk localhost)." });
+      if (u.protocol !== "https:" && !devHttp) ctx.addIssue({ code: "custom", message: "Alamat website harus diawali https:// (http hanya untuk localhost)." });
       if (u.username || u.password || u.pathname !== "/" || u.search || u.hash)
-        ctx.addIssue({ code: "custom", message: "Origin hanya skema dan host, tanpa path." });
+        ctx.addIssue({ code: "custom", message: "Alamat website tanpa halaman di belakangnya, mis. https://toko.example." });
       return u.origin;
     }),
   // Local path only: a leading "//" or a scheme would make it an absolute URL.

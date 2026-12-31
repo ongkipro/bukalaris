@@ -65,6 +65,8 @@ export const RESERVED_ROUTE_ROOTS: Record<string, true> = {
   sitemap: true,
   robots: true,
 };
+/** D-121, D-122: a store page stands at the root of the store, so the words of the store's other addresses are taken too. */
+export const RESERVED_PAGE_SLUGS: ReadonlySet<string> = new Set([...Object.keys(RESERVED_ROUTE_ROOTS), "produk", "kategori", "cari", "keranjang", "promo", "blog", "logo"]);
 
 const DNS_LABEL_RE = /^[a-z0-9]+(-[a-z0-9]+)*$/;
 
@@ -329,6 +331,15 @@ const isProbe = (p: string) => p === "/api/health" || p === "/api/ready";
 const isSafeMethod = (m: string) => m === "GET" || m === "HEAD";
 const matchesPrefix = (pathname: string, prefix: string) => pathname === prefix || pathname.startsWith(`${prefix}/`);
 
+/** D-121 (T-227): the store's addresses are Indonesian. The English ones of before keep working: links in ads, chats and search results point at them. */
+const RENAMED_STORE_PATHS: Record<string, string> = { products: "produk", collections: "kategori", search: "cari", cart: "keranjang" };
+/** The address of today for a path inside a store (`/products/x` → `/produk/x`); any other path comes back unchanged. */
+export function currentStorePath(path: string): string {
+  const [, first = "", rest = ""] = /^\/([a-z]+)((?:[/?#][^]*)?)$/.exec(path) ?? [];
+  if (first === "pages") return /^\/[^/?#]/.test(rest) ? rest : path; // a page stands at the root (D-122)
+  return Object.hasOwn(RENAMED_STORE_PATHS, first) ? `/${RENAMED_STORE_PATHS[first]}${rest}` : path;
+}
+
 const EXPLICIT_SURFACE_PREFIXES = ["/admin", "/seller", "/affiliate", "/buyer", "/updates", "/a", "/s"];
 const isAnyExplicitSurfacePrefix = (pathname: string) => EXPLICIT_SURFACE_PREFIXES.some((p) => matchesPrefix(pathname, p));
 
@@ -398,8 +409,14 @@ export function dispatchHostPath(input: {
   }
 
   switch (surface.kind) {
-    case "local_path":
+    case "local_path": {
+      const [, root = "", inside = ""] = /^(\/s\/[^/]+)(\/[^]*)$/.exec(pathname) ?? [];
+      const now = currentStorePath(inside);
+      if (now !== inside && isSafeMethod(method)) {
+        return { action: "redirect", status: 308, location: `${proto}://${input.host}${root}${now}${search}`, surface: "local_path" };
+      }
       return { action: "pass", surface: "local_path" };
+    }
 
     case "www":
     case "store_apex": {
@@ -522,12 +539,12 @@ export function dispatchHostPath(input: {
     case "store": {
       const own: DispatchDecision = { action: "pass", surface: "store", storeSlug: surface.slug };
       // DOM-3: a storefront page, a landing page and a referral click (its cookie must live where the buyer shops) have one address. Reads only.
-      const toPrimary = (): DispatchDecision | null => {
+      const toPrimary = (path = pathname): DispatchDecision | null => {
         if (input.primaryHost === undefined || !isSafeMethod(method)) return null;
         const primary = input.primaryHost ?? `${surface.slug}.${hostRoots(input.rootDomain).store}`;
         if (primary === normalizeHostname(input.host)) return null;
         const port = /:(\d+)$/.exec((input.host ?? "").trim())?.[1];
-        return { action: "redirect", status: 308, location: `${proto}://${primary}${port ? `:${port}` : ""}${pathname}${search}`, surface: "store", toPrimary: true };
+        return { action: "redirect", status: 308, location: `${proto}://${primary}${port ? `:${port}` : ""}${path}${search}`, surface: "store", toPrimary: true };
       };
       if (pathname === "/api/signals" || pathname === "/api/visits") return own;
       // T-103 (ADR-0014 decision 5): checkout, confirmation, the recovery link and the signed order-status page run on the store
@@ -543,7 +560,7 @@ export function dispatchHostPath(input: {
         return {
           action: "redirect",
           status: 308,
-          location: `${proto}://${input.host}${stripped}${search}`,
+          location: `${proto}://${input.host}${currentStorePath(stripped)}${search}`,
           surface: "store",
         };
       }
@@ -563,8 +580,10 @@ export function dispatchHostPath(input: {
         return { action: "not_found", status: 404, surface: "store" };
       }
       // The cart stays (its cookie lives on one host), and so do the store's images (checkout allows its own origin alone).
-      const moved = ["/cart", "/media", "/logo"].some((p) => matchesPrefix(pathname, p)) ? null : toPrimary();
+      const now = currentStorePath(pathname);
+      const moved = ["/keranjang", "/media", "/logo"].some((p) => matchesPrefix(now, p)) ? null : toPrimary(now);
       if (moved) return moved;
+      if (now !== pathname && isSafeMethod(method)) return { action: "redirect", status: 308, location: `${proto}://${input.host}${now}${search}`, surface: "store" };
       return {
         action: "rewrite",
         pathname: `/s/${surface.slug}${pathname === "/" ? "" : pathname}`,

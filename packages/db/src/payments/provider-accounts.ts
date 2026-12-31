@@ -5,6 +5,7 @@ import type { Executor, Tx } from "../client.ts";
 import { consumeSellerStepUp } from "../ledger/stepup.ts";
 import { cutoverError } from "../ledger/boundary.ts";
 import { dbMailer } from "../platform/accounts.ts";
+import { surfaceOriginsFromEnv } from "../platform/host.ts";
 import { loopbackHarness } from "../platform/mail-transport.ts";
 import { DomainError, requireCap, requireRead, type SellerScope, type StorefrontScope } from "../platform/scoped.ts";
 import { assertSellerTermsAccepted } from "../platform/terms.ts";
@@ -331,7 +332,7 @@ async function auditAndNotify(tx: Tx, scope: SellerScope, provider: Provider, ch
     await dbMailer(tx).send({
       to,
       subject: `Kunci ${PROVIDER_NAME[provider]} toko ${scope.storeName} ${change === "remove" ? "dihapus" : "diubah"}`,
-      text: `Kunci API ${PROVIDER_NAME[provider]} toko ${scope.storeName} ${what} oleh ${me?.email ?? "pemilik toko"} (lingkungan: ${ENV_LABEL[environment]}). Kunci tidak pernah ditampilkan atau dikirim lewat e-mail. Jika bukan kamu, segera amankan akunmu dan periksa Akun & rekening di Seller Admin.`,
+      text: `Kunci API ${PROVIDER_NAME[provider]} toko ${scope.storeName} ${what} oleh ${me?.email ?? "pemilik toko"} (lingkungan: ${ENV_LABEL[environment]}). Isi kuncinya tidak pernah kami tampilkan atau kirim lewat email.\n\nBukan kamu? Segera ganti kata sandi akunmu, lalu cek Akun & rekening: ${surfaceOriginsFromEnv(process.env).appOrigin}/account/security`,
     });
   }
 }

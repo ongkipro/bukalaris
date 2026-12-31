@@ -109,10 +109,10 @@ export async function startSupportRecovery(op: OperatorScope, userId: string, ra
       oneTime: { purpose: "support_recovery", expiresAt },
       text: [
         `Halo ${u.name},`,
-        "Tim dukungan Bukalaris mengirim tautan pemulihan atas permintaanmu.",
-        `Buka tautan berikut untuk mengatur ulang kata sandi (berlaku ${Math.round(SUPPORT_RECOVERY_TTL_SECONDS(env) / 60)} menit, sekali pakai):`,
+        "Kamu minta bantuan masuk lagi ke akunmu, jadi tim Bukalaris mengirim link ini.",
+        `Klik link ini untuk membuat kata sandi baru (berlaku ${Math.round(SUPPORT_RECOVERY_TTL_SECONDS(env) / 60)} menit, sekali pakai):`,
         `${surfaceOriginsFromEnv(env).appOrigin}/account/support-recovery/${token}`,
-        "Abaikan email ini jika kamu tidak memintanya. Staf kami tidak pernah meminta kata sandi atau kodemu.",
+        "Tidak merasa minta? Abaikan saja email ini. Tim kami tidak pernah minta kata sandi atau kodemu.",
       ].join("\n"),
     });
     await finish(tx, row.id, "link_queued");
@@ -192,7 +192,7 @@ export interface MfaResetPayload {
 const mfaPayload = (userId: string, caseNumber: string): MfaResetPayload => ({ kind: "mfa_reset", userId, caseNumber });
 
 const noticeMail = (tx: Tx, to: string, name: string) =>
-  dbMailer(tx).send({ to, subject: "Verifikasi dua langkah akunmu direset", text: [`Halo ${name},`, "Verifikasi dua langkah akun Bukalaris kamu direset oleh tim dukungan. Kamu perlu mendaftarkannya lagi saat masuk berikutnya.", "Hubungi kami segera jika ini bukan permintaanmu."].join("\n") });
+  dbMailer(tx).send({ to, subject: "Verifikasi dua langkah akunmu direset", text: [`Halo ${name},`, "Verifikasi dua langkah akun Bukalaris kamu direset oleh tim Bukalaris. Nanti waktu masuk lagi, kamu diminta memasangnya dari awal.", "Bukan kamu yang minta? Segera hubungi kami."].join("\n") });
 
 /**
  * Ask for a second-factor reset (accounts.support). For an account that owns a store or holds an affiliate account (T-72, IAM-15) the

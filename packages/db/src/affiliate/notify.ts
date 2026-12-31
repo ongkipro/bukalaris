@@ -1,5 +1,6 @@
 import { sql } from "drizzle-orm";
 import type { Tx } from "../client.ts";
+import { AUTO_NOTE } from "../ops/jobs/mail-html.ts";
 import { rupiah } from "../ops/jobs/notify.ts";
 import { surfaceOriginsFromEnv } from "../platform/host.ts";
 import { requireMailConfiguration } from "../platform/mail-transport.ts";
@@ -12,7 +13,7 @@ import type { SellerScope } from "../platform/scoped.ts";
 type AffiliateEvent = { kind: "membership"; id: number; to: "active" | "rejected" | "suspended" } | { kind: "payment"; id: number; amountIdr: number };
 
 const DECIDED = {
-  active: { subject: "Keanggotaan afiliasi di @ aktif", text: "Kamu sekarang afiliator aktif di @. Buat tautan promosi di portal afiliasi:", path: () => "/affiliate/links" },
+  active: { subject: "Kamu sudah jadi afiliator di @", text: "Kamu sudah jadi afiliator di @. Buat link promosimu di portal afiliasi:", path: () => "/affiliate/links" },
   rejected: { subject: "Pengajuan afiliasi ke @ ditolak", text: "@ menolak pengajuan afiliasimu. Alasannya ada di portal afiliasi:", path: (id: number) => `/affiliate?panel=toko-${id}` },
   suspended: { subject: "Keanggotaan afiliasi di @ ditangguhkan", text: "@ menangguhkan keanggotaan afiliasimu. Komisi yang sudah tercatat tetap ada. Alasannya ada di portal afiliasi:", path: (id: number) => `/affiliate?panel=toko-${id}` },
 } as const;
@@ -24,8 +25,8 @@ export async function notifyAffiliate(tx: Tx, scope: SellerScope, e: AffiliateEv
   const copy =
     e.kind === "membership"
       ? { ...DECIDED[e.to], path: DECIDED[e.to].path(e.id) }
-      : { subject: "Pembayaran komisi dari @ perlu dikonfirmasi", text: `@ mencatat pembayaran komisi ${rupiah(e.amountIdr)}. Cek rekeningmu, lalu konfirmasi atau sengketakan di portal afiliasi:`, path: "/affiliate" };
+      : { subject: "Pembayaran komisi dari @ perlu dikonfirmasi", text: `@ mencatat pembayaran komisi ${rupiah(e.amountIdr)}. Cek rekeningmu. Kalau uangnya sudah masuk, konfirmasi di portal afiliasi. Kalau belum, laporkan di sana juga:`, path: "/affiliate" };
   const named = (text: string) => text.replaceAll("@", () => storeName);
-  const text = [named(copy.text), `${surfaceOriginsFromEnv(process.env).affiliateOrigin}${copy.path}`, "", "Email ini dikirim otomatis oleh Bukalaris. Jangan membalas email ini."].join("\n");
+  const text = [named(copy.text), `${surfaceOriginsFromEnv(process.env).affiliateOrigin}${copy.path}`, "", AUTO_NOTE].join("\n");
   await tx.execute(sql`select public.affiliate_notify(${e.kind}, ${e.id}::bigint, ${named(copy.subject)}, ${text}, null)`);
 }

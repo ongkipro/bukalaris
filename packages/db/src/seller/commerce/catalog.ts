@@ -1,4 +1,4 @@
-import { and, asc, count, desc, eq, exists, gt, inArray, min, sql, sum, type SQL } from "drizzle-orm";
+import { and, asc, count, desc, eq, exists, gt, inArray, like, min, sql, sum, type SQL } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { z } from "zod";
 import type { Executor } from "../../client.ts";
@@ -14,6 +14,7 @@ import { productMatching } from "./search.ts";
 import { inStore } from "../../platform/tenant.ts";
 import { lockPromotions } from "../../promotions/manage.ts";
 import { flashSale, flashSaleItem } from "../../promotions/schema-promotions.ts";
+import { freeSlug } from "../../storefront/page-starters.ts";
 import { mediaFileKeys } from "../../storefront/media-variants.ts";
 
 export { PRODUCT_KINDS, type ProductKind } from "../../schema.ts";
@@ -26,8 +27,8 @@ const slug = z
   .string()
   .trim()
   .toLowerCase()
-  .regex(/^[a-z0-9]+(-[a-z0-9]+)*$/, "Slug hanya huruf kecil, angka dan tanda hubung.")
-  .refine((s) => !/^[0-9]+$/.test(s), "Slug angka saja dicadangkan untuk ID produk.")
+  .regex(/^[a-z0-9]+(-[a-z0-9]+)*$/, "Alamat link hanya huruf kecil, angka dan tanda hubung.")
+  .refine((s) => !/^[0-9]+$/.test(s), "Alamat link tidak boleh angka saja; itu dipakai untuk ID produk.")
   .max(80);
 const status = z.enum(["draft", "active", "archived"]);
 const kind = z.enum(PRODUCT_KINDS);
@@ -287,6 +288,7 @@ export async function createProduct(scope: SellerScope, raw: unknown): Promise<n
     return await inStore(scope, async ({ exec: tx }) => {
       assertPriced(input.status, [input.variant]);
       if (input.status === "active") await assertCanActivate(tx, scope, input.kind, null);
+      if (emptySlug(raw)) input.slug = await slugFromTitle(tx, scope, input.title, null);
       if (input.slug) await assertSlugFree(tx, scope, input.slug, null);
       const [p] = await tx
         .insert(product)
@@ -302,6 +304,18 @@ export async function createProduct(scope: SellerScope, raw: unknown): Promise<n
     throw err;
   }
 }
+
+/** D-121: an address the seller left empty is made from the product's name, `-2`, `-3`… when the store uses or used it; null for a name without letters. */
+async function slugFromTitle(tx: Executor, scope: SellerScope, title: string, productId: number | null): Promise<string | null> {
+  const base = slugifyTitle(title);
+  if (!base) return null;
+  await tx.execute(sql`select pg_advisory_xact_lock(${scope.storeId})`);
+  const now = await tx.select({ slug: product.slug, id: product.id }).from(product).where(and(eq(product.storeId, scope.storeId), like(product.slug, `${base}%`)));
+  const old = await tx.select({ slug: productSlugAlias.slug, id: productSlugAlias.productId }).from(productSlugAlias).where(and(eq(productSlugAlias.storeId, scope.storeId), like(productSlugAlias.slug, `${base}%`)));
+  return freeSlug(base, [...now, ...old].flatMap((r) => (r.slug && r.id !== productId ? [r.slug] : [])));
+}
+/** Only a form that sent the field empty asks for one; a caller that leaves it out keeps the catalog id (D-8). */
+const emptySlug = (raw: unknown) => { const typed = (raw as { slug?: unknown } | null)?.slug; return typeof typed === "string" && !typed.trim(); };
 
 /**
  * A slug is free for `productId` when no other product of the store currently uses it (unique index)
@@ -362,6 +376,7 @@ export async function updateProduct(scope: SellerScope, productId: number, raw: 
       if (!before) throw new DomainError("not_found", "Produk tidak ditemukan.");
       if (expected && before.updatedAt.getTime() !== expected.getTime()) throw new DomainError("stale_edit", STALE_EDIT);
       const nextKind = fields.kind ?? before.kind;
+      if (emptySlug(raw)) fields.slug = await slugFromTitle(tx, scope, fields.title, productId);
       const nextFields = { ...fields, kind: nextKind, status: fields.status ?? before.status };
       let lockedVariants: (typeof variant.$inferSelect)[] = [];
       if (nextKind !== before.kind) {
@@ -605,7 +620,7 @@ export async function createDraftProducts(scope: SellerScope, drafts: readonly D
     for (const d of drafts) {
       const [p] = await tx
         .insert(product)
-        .values({ storeId: scope.storeId, title: d.title, description: d.description, kind: "physical", status: "draft" })
+        .values({ storeId: scope.storeId, title: d.title, description: d.description, kind: "physical", status: "draft", slug: await slugFromTitle(tx, scope, d.title, null) })
         .returning({ id: product.id, title: product.title, slug: product.slug, status: product.status, kind: product.kind });
       const variants = await tx
         .insert(variant)

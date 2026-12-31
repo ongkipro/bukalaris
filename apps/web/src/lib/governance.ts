@@ -85,7 +85,7 @@ export function savedText(saved: string | string[] | undefined): string | undefi
 export const ISSUE_LIST_PARAMS = ["status", "q", "severity", "category", "assigneeId", "pageId", "hasLog", "from", "to", "sort", "cursor"];
 export const ISSUE_STATUS_LABEL: Record<string, string> = {
   new: "Baru",
-  triaged: "Ditriage",
+  triaged: "Sudah diperiksa",
   in_progress: "Dikerjakan",
   resolved: "Selesai",
   wont_fix: "Tidak diperbaiki",

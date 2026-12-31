@@ -7,10 +7,11 @@ import { FilterForm } from "../../_components/filter-form";
 import { EmptyState, GridNotice, GridPager, ProductGrid } from "../../_components/product-grid";
 import { SortTabs } from "../../_components/sort-form";
 import { GRID_PAGE, collectionGrid, gridCursor, gridHref, gridMore, gridRobots, gridShown, offersFilter, shareMeta, storeShell } from "../../_lib";
+import { BreadcrumbJsonLd } from "../../_components/breadcrumb-json-ld";
 import { GalleryChips } from "../../_themes/galeri";
 import { cardRatings } from "../../_themes/parts";
 
-type Props = PageProps<"/s/[store]/collections/[slug]">;
+type Props = PageProps<"/s/[store]/kategori/[slug]">;
 
 /** SF-02 (D-51): one bounded page in the D-46 sort; the cursor is bound to this sort and collection. 404 unless published. */
 async function load({ params, searchParams }: Props) {
@@ -28,7 +29,7 @@ export async function generateMetadata(props: Props): Promise<Metadata> {
   return {
     ...(await shareMeta(store, {
       title: `${c.title} — ${scope.storeName}`,
-      path: gridHref(`/collections/${c.slug}`, "default", repeats ? undefined : page.cursor),
+      path: gridHref(`/kategori/${c.slug}`, "default", repeats ? undefined : page.cursor),
       description: c.description,
       image: page.products.map((p) => covers.get(p.id)).find(Boolean),
     })),
@@ -40,10 +41,11 @@ export default async function CollectionPage(props: Props) {
   const { scope, base, profile, collections, sort, filter, page, c } = await load(props);
   const ids = page.products.map((p) => p.id);
   const [covers, flash, ratings] = await Promise.all([coverImages(scope, ids), cardFlashPrices(scope, ids), cardRatings(scope, profile, ids)]);
-  const path = `${base}/collections/${c.slug}`;
+  const path = `${base}/kategori/${c.slug}`;
   const several = page.products.length > 1 || page.cursor !== undefined || page.nextCursor !== null;
   return (
     <section className="grid gap-5 @3xl:gap-6">
+      <BreadcrumbJsonLd scope={scope} steps={[{ name: c.title, path: `/kategori/${c.slug}` }]} />
       {profile.template === "galeri" ? (
         <GalleryChips base={base} collections={collections} current={c.slug} />
       ) : (

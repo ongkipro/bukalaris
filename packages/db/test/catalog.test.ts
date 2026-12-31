@@ -85,8 +85,10 @@ describe("catalog ids (T-14, PR-12, DATA-5, D-8)", () => {
     expect(await resolve(s.sf, "kaos-lama")).toBe("kaos-lama");
     expect((await platform.select().from(productSlugAlias)).map((a) => a.slug).sort()).toEqual(["kaos-baru", "kaos-final"]);
 
-    // Clearing the slug falls back to the catalog id; the readable slug becomes an alias.
-    await updateProduct(s.owner, id, { title: "Kaos", slug: "", status: "active" });
+    // An address left empty comes from the name (D-121); no address at all falls back to the catalog id. The readable slug becomes an alias.
+    await updateProduct(s.owner, id, { title: "Kaos Lengan Panjang", slug: "", status: "active" });
+    expect(await resolve(s.sf, "kaos-lama")).toBe("kaos-lengan-panjang");
+    await updateProduct(s.owner, id, { title: "Kaos", slug: null, status: "active" });
     expect(await resolve(s.sf, "kaos-lama")).toBe(catalogId);
 
     // Aliases resolve only published products of this store.
@@ -95,6 +97,27 @@ describe("catalog ids (T-14, PR-12, DATA-5, D-8)", () => {
     const b = await makeStore("toko-b");
     expect(await getPublishedProduct(b.sf, "kaos-final")).toBeNull();
     expect(await getPublishedProduct(b.sf, catalogId)).toBeNull();
+  });
+});
+
+describe("an address the seller leaves empty (D-121)", () => {
+  const v = { title: "Satu", price: 1000, stock: 1, weightGrams: 1000 };
+  it("is made from the name, numbered when the store uses or used it, and stays on a second save", async () => {
+    const s = await makeStore("toko-a");
+    const slugOf = async (id: number) => (await getProduct(s.owner, id))!.slug;
+    const a = await createProduct(s.owner, { title: "Kaos Katun Ibu & Anak", slug: "", variant: v });
+    const b = await createProduct(s.owner, { title: "Kaos Katun Ibu & Anak", slug: "", variant: v });
+    expect([await slugOf(a), await slugOf(b)]).toEqual(["kaos-katun-ibu-anak", "kaos-katun-ibu-anak-2"]);
+    await updateProduct(s.owner, a, { title: "Kaos Katun Ibu & Anak", slug: "" });
+    expect(await slugOf(a)).toBe("kaos-katun-ibu-anak");
+    // An address another product used before still leads to that product, so it is not given away.
+    await updateProduct(s.owner, a, { title: "Gamis", slug: "gamis" });
+    const c = await createProduct(s.owner, { title: "Kaos Katun Ibu & Anak", slug: "", variant: v });
+    expect(await slugOf(c)).toBe("kaos-katun-ibu-anak-3");
+    // A name without letters has none; two stores do not disturb each other.
+    expect(await slugOf(await createProduct(s.owner, { title: "123", slug: "", variant: v }))).toBeNull();
+    const other = await makeStore("toko-b");
+    expect((await getProduct(other.owner, await createProduct(other.owner, { title: "Gamis", slug: "", variant: v })))!.slug).toBe("gamis");
   });
 });
 

@@ -50,26 +50,32 @@ const TARGET_LABEL: Record<string, string> = {
   buyer: "Pembeli",
   case: "Kasus",
   cashback_rule: "Aturan cashback",
+  collection: "Koleksi",
   courier_service_policy: "Kebijakan layanan kurir",
   invoice: "Tagihan",
   issue: "Laporan masalah",
   job: "Job",
   ledger_adjustment: "Penyesuaian buku besar",
   ledger_entry: "Mutasi buku besar",
+  menu: "Menu",
   operator: "Staf",
   order: "Pesanan",
   order_ref: "Pesanan",
-  payment_channel: "Channel pembayaran",
+  page: "Halaman",
+  payment_channel: "Kanal pembayaran",
   payment_fee_rate: "Tarif biaya pembayaran",
   payment_production_switch: "Saklar produksi pembayaran",
   payout: "Penarikan",
   payout_control: "Kontrol penarikan",
   plan: "Paket langganan",
   platform_notice: "Pengumuman",
+  product: "Produk",
+  promotion: "Promo",
   provider_live_setting: "Pengaturan penyedia",
   provider_production_switch: "Saklar produksi penyedia",
   reconciliation_batch: "Batch rekonsiliasi",
   refund: "Refund",
+  review: "Ulasan",
   route: "Halaman",
   seller_terms_version: "Versi syarat penjual",
   shipping_account: "Akun pengiriman",
@@ -196,8 +202,8 @@ const AUDIT_LABEL: Record<string, string> = {
   "order.seller_refund.record": "Refund penjual dicatat",
   "order.status_link.issue": "Tautan status pembeli dibuat penjual",
   "order.transition_rejected": "Perubahan status pesanan ditolak",
-  "payment.channel.lock": "Channel pembayaran dikunci",
-  "payment.channel.unlock": "Channel pembayaran dibuka",
+  "payment.channel.lock": "Kanal pembayaran dikunci",
+  "payment.channel.unlock": "Kanal pembayaran dibuka",
   "payment.fee_rates.publish": "Tarif biaya pembayaran diterbitkan",
   "payment.manual_confirm": "Pembayaran dikonfirmasi manual",
   "payment.preferences.update": "Pilihan pembayaran toko diubah",
@@ -297,7 +303,7 @@ export const TARGET_KINDS = Object.entries(TARGET_LABEL).map(([value, label]) =>
 
 export const ACCESS_LEVEL_LABEL: Record<string, string> = { masked: "Disamarkan", full: "Nilai asli", export: "Unduhan", write: "Perubahan" };
 export const FIELD_CLASS_LABEL: Record<string, string> = { bank: "Rekening bank", email: "Email", name: "Nama", phone: "Telepon", address: "Alamat", tax_identity: "Identitas pajak", verification_evidence: "Bukti verifikasi" };
-export const PURPOSE_LABEL: Record<string, string> = { mail_delivery: "Email yang gagal", issue_triage: "Triage laporan", payout_review: "Tinjauan transfer", support_case: "Kasus dukungan", verification_review: "Tinjauan verifikasi", fraud_or_abuse_review: "Tinjauan penipuan atau penyalahgunaan" };
+export const PURPOSE_LABEL: Record<string, string> = { mail_delivery: "Email yang gagal", issue_triage: "Pemeriksaan laporan", payout_review: "Tinjauan transfer", support_case: "Kasus dukungan", verification_review: "Tinjauan verifikasi", fraud_or_abuse_review: "Tinjauan penipuan atau penyalahgunaan" };
 
 /** Worker job kinds (the handler map of packages/db/src/ops/jobs/jobs.ts). */
 const JOB_KIND_LABEL: Record<string, string> = {
@@ -465,4 +471,4 @@ const LOG_CODE_LABEL: Record<string, string> = {
 };
 export const logCodeLabel = (code: string): string | null => LOG_CODE_LABEL[code] ?? null;
 
-export const GRANT_SOURCE_LABEL: Record<string, string> = { product: "lewat produk", system_bootstrap: "bootstrap sistem", system_recovery: "pemulihan sistem" };
+export const GRANT_SOURCE_LABEL: Record<string, string> = { product: "lewat produk", system_bootstrap: "pengaturan awal server", system_recovery: "pemulihan sistem" };

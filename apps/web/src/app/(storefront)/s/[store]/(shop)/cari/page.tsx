@@ -11,12 +11,12 @@ import { GRID_PAGE, gridHref, gridMore, gridRobots, gridShown, offersFilter, sto
 import { LoadMore } from "../_components/load-more";
 import { cardRatings } from "../_themes/parts";
 
-export async function generateMetadata({ searchParams }: PageProps<"/s/[store]/search">): Promise<Metadata> {
+export async function generateMetadata({ searchParams }: PageProps<"/s/[store]/cari">): Promise<Metadata> {
   const query = await searchParams;
-  return { title: "Cari produk", robots: gridRobots(query.q === "" || isFiltered(toProductFilter(query))) };
+  return { title: "Cari produk", robots: gridRobots(query.q !== undefined || isFiltered(toProductFilter(query))) };
 }
 
-export default async function SearchPage({ params, searchParams }: PageProps<"/s/[store]/search">) {
+export default async function SearchPage({ params, searchParams }: PageProps<"/s/[store]/cari">) {
   const { store } = await params;
   const query = await searchParams;
   const { q: rawQ, sort: rawSort, tampil } = query;
@@ -31,7 +31,7 @@ export default async function SearchPage({ params, searchParams }: PageProps<"/s
   const products = browse ? (await listPublishedProductPage(scope, { limit: 8 }, "newest")).products : found;
   const fallback = noMatch ? (await listPublishedProductPage(scope, { limit: 4 }, "newest")).products : [];
   const longer = more ? gridMore(shown) : undefined;
-  const href = (s = sort, f: ProductFilter = filter, length?: number) => gridHref(`${base}/search`, s, null, length, f, q);
+  const href = (s = sort, f: ProductFilter = filter, length?: number) => gridHref(`${base}/cari`, s, null, length, f, q);
   const longerHref = longer ? href(sort, filter, longer) : undefined;
   const narrowed = products.length === 0 && isFiltered(filter);
   const ids = [...new Set([...products, ...fallback].map((p) => p.id))];
@@ -68,7 +68,7 @@ export default async function SearchPage({ params, searchParams }: PageProps<"/s
               <ul className="sf-cat-list -mt-2 grid @2xl:grid-cols-2 @2xl:gap-x-10">
                 {collections.map((c) => (
                   <li key={c.id} className="border-b border-border">
-                    <Link href={`${base}/collections/${c.slug}`} className="flex min-h-13 items-center justify-between gap-4 py-2 underline-offset-4 hover:underline">
+                    <Link href={`${base}/kategori/${c.slug}`} className="flex min-h-13 items-center justify-between gap-4 py-2 underline-offset-4 hover:underline">
                       <span className="min-w-0 wrap-anywhere">{c.title}</span>
                       <ChevronRightIcon className="size-4 shrink-0 text-muted-foreground" aria-hidden />
                     </Link>
@@ -89,7 +89,7 @@ export default async function SearchPage({ params, searchParams }: PageProps<"/s
         ) : (
           <>
             {products.length > 1 && <SortTabs sort={sort} defaultLabel="Nama A–Z" href={(s) => href(s)} />}
-            {offersFilter({ products }, filter) && <FilterForm action={`${base}/search`} filter={filter} keep={{ q, ...(sort !== "default" && { sort }) }} href={(f) => href(sort, f)} />}
+            {offersFilter({ products }, filter) && <FilterForm action={`${base}/cari`} filter={filter} keep={{ q, ...(sort !== "default" && { sort }) }} href={(f) => href(sort, f)} />}
             {products.length === 0 ? (
               <div className="grid gap-6">
                 <EmptyState
@@ -103,7 +103,7 @@ export default async function SearchPage({ params, searchParams }: PageProps<"/s
                     <ul className="sf-cat-list grid @2xl:grid-cols-2 @2xl:gap-x-10">
                       {collections.map((c) => (
                         <li key={c.id} className="border-b border-border">
-                          <Link href={`${base}/collections/${c.slug}`} className="flex min-h-13 items-center justify-between gap-4 py-2 underline-offset-4 hover:underline">
+                          <Link href={`${base}/kategori/${c.slug}`} className="flex min-h-13 items-center justify-between gap-4 py-2 underline-offset-4 hover:underline">
                             <span className="min-w-0 wrap-anywhere">{c.title}</span>
                             <ChevronRightIcon className="size-4 shrink-0 text-muted-foreground" aria-hidden />
                           </Link>

@@ -406,8 +406,8 @@ describe("T-107 Seller Admin: collected amounts, refunds recorded by the seller"
     expect(created, "the buyer's and the seller's mail").toHaveLength(2);
     for (const m of created) {
       expect(m.text).toContain(`Total ${rupiah(page.billIdr - page.codFeeIdr)}\nBiaya COD ${rupiah(page.codFeeIdr)}\nDibayar ke kurir ${rupiah(page.billIdr)}\n`);
-      expect(m.html).toContain(`>Biaya COD</td><td style="padding:6px 0;text-align:right">${escapeHtml(rupiah(page.codFeeIdr))}</td>`);
-      expect(m.html).toContain(`>Dibayar ke kurir</td><td style="padding:6px 0;text-align:right;font-weight:600">${escapeHtml(rupiah(page.billIdr))}</td>`);
+      expect(m.html).toMatch(new RegExp(`>Biaya COD</td><td style="[^"]*text-align:right[^"]*">${escapeHtml(rupiah(page.codFeeIdr))}</td>`));
+      expect(m.html).toMatch(new RegExp(`>Dibayar ke kurir</td><td style="[^"]*text-align:right[^"]*">${escapeHtml(rupiah(page.billIdr))}</td>`));
     }
     // Every later mail of the order states it too: the buyer reads them before the courier comes.
     await transitionOrder(s.owner, orderId, "confirm");

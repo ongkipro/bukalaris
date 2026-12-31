@@ -156,7 +156,7 @@ const Vouchers: HomePartView = ({ base, data: { vouchers } }) =>
 const Picks: HomePartView = ({ base, data: { picks, covers, flash, ratings }, view, imageBase }) =>
   picks && (
     <section aria-labelledby="pilihan" data-testid="home-picks" className="grid min-w-0 gap-5 @3xl:gap-6">
-      <PartHead id="pilihan" title={picks.title} more={{ href: `${base}/collections/${picks.slug}`, of: picks.title }} />
+      <PartHead id="pilihan" title={picks.title} more={{ href: `${base}/kategori/${picks.slug}`, of: picks.title }} />
       <ProductGrid base={base} products={picks.products} covers={covers} flash={flash} ratings={ratings} view={view} imageBase={imageBase} priorityCount={view.look.parts[0] === "pilihan" ? 4 : 0} />
     </section>
   );
@@ -184,7 +184,7 @@ const Reviews: HomePartView = ({ base, data: { reviews } }) =>
             <Stars rating={r.rating} bare />
             <p className="line-clamp-5 leading-relaxed text-pretty wrap-anywhere">{r.body}</p>
             <p className="text-muted-foreground">
-              {r.buyerName ?? "Pembeli"}, <Link href={`${base}/products/${r.productSlug}`} className="font-medium wrap-anywhere text-foreground underline-offset-4 hover:underline">{r.productTitle}</Link>
+              {r.buyerName ?? "Pembeli"}, <Link href={`${base}/produk/${r.productSlug}`} className="font-medium wrap-anywhere text-foreground underline-offset-4 hover:underline">{r.productTitle}</Link>
             </p>
           </li>
         ))}

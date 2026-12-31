@@ -116,7 +116,7 @@ describe("S-04 a unique code on a transfer", () => {
     expect(decodeURIComponent((await buyerChats(s.me, [plain])).get(plain)!)).toContain(`transfer ${rupiah(bill)} ke`);
     await runOnce(platform, { workerId: "t204", batch: 50 });
     const [mail] = await admin.execute<{ text_body: string }>(sql`select text_body from mail_outbox where to_email = 'budi@example.com'`);
-    expect(mail!.text_body.replace(/\u00a0/g, " ")).toContain(`Transfer tepat ${rupiah(bill + extra)} (total pesanan ${rupiah(bill)} + kode unik ${rupiah(extra)}) ke`);
+    expect(mail!.text_body.replace(/\u00a0/g, " ")).toMatch(new RegExp(`Jumlah transfer: ${rupiah(bill + extra)}\\n[^]*sudah termasuk kode unik ${rupiah(extra)}\\. Jangan dibulatkan[^]*Total ${rupiah(bill)}\\n`));
     // Typed as the bank statement shows it, the amount finds the order.
     for (const q of [String(bill + extra), (bill + extra).toLocaleString("id-ID")]) expect((await listOrders(s.me, { q })).orders).toMatchObject([{ id: coded, billIdr: bill, uniqueCode: extra }]);
 

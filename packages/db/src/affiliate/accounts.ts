@@ -235,17 +235,17 @@ export async function startAffiliateSignup(
 
   await mailer.send({
     to: input.email,
-    subject: "Verifikasi akun afiliasi Bukalaris",
+    subject: "Aktifkan akun afiliasi Bukalaris",
     oneTime: { purpose: "invitation", expiresAt },
     // D-53 (T-156): the applicant chooses both the address and the name, so the mail carries no text the applicant wrote. Anyone could
     // otherwise make the platform send a stranger their own words; the name shows in the portal once the account is verified.
     text: [
       "Halo,",
-      "Buka tautan berikut untuk memverifikasi alamat email dan mengaktifkan akun afiliasimu di Bukalaris (berlaku 24 jam, sekali pakai):",
+      "Tinggal satu langkah lagi. Klik link ini untuk mengaktifkan akun afiliasimu (berlaku 24 jam, sekali pakai):",
       verifyUrl(token),
-      "Setelah aktif, kamu dapat masuk ke portal afiliasi dan mengajukan bergabung ke toko yang membuka program afiliasi.",
-      "Komisi afiliasi merupakan kewajiban dan dibayarkan langsung oleh penjual toko; Bukalaris tidak memegang, menjamin, atau menalangi komisi.",
-      "Abaikan email ini jika kamu tidak mendaftar.",
+      "Setelah aktif, kamu bisa masuk ke portal afiliasi dan ajukan gabung ke toko yang membuka program afiliasi.",
+      "Komisi dibayar langsung oleh toko. Bukalaris tidak memegang, menjamin, atau menalangi komisi.",
+      "Tidak merasa mendaftar? Abaikan saja email ini.",
     ].join("\n"),
   });
   return { outcome: "queued" };

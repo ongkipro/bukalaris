@@ -23,7 +23,7 @@ export const metadata = { title: "Keranjang" };
 /** A line says how many are left from this many on; the number is the real stock. */
 const LOW_STOCK = 5;
 
-export default async function CartPage({ params, searchParams }: PageProps<"/s/[store]/cart">) {
+export default async function CartPage({ params, searchParams }: PageProps<"/s/[store]/keranjang">) {
   const { store } = await params;
   const { error, added } = await searchParams;
   const { scope, base, profile, promo } = await storeShell(store);
@@ -42,6 +42,8 @@ export default async function CartPage({ params, searchParams }: PageProps<"/s/[
   const rawQty = typeof added === "string" ? Number(added.split(":")[1]) : NaN;
   const addedQty = Number.isInteger(rawQty) && rawQty > 0 ? rawQty : null;
   const count = cart.lines.reduce((n, l) => n + l.quantity, 0);
+  // Checkout refuses this cart only after the whole form is filled in, so the cart says it first.
+  const short = cart.lines.some((l) => l.available && l.trackStock && l.quantity > l.stock);
   const home = base || "/";
   const shippingNote = cart.lines.some((l) => l.productKind === "physical")
     ? "Ongkir dan metode pembayaran dipilih di halaman checkout."
@@ -77,7 +79,7 @@ export default async function CartPage({ params, searchParams }: PageProps<"/s/[
                 const sale = saleOf(l);
                 const was = sale || l.price < l.normalPrice ? l.normalPrice : null;
                 const nextStep = l.available && l.bulk && l.quantity < l.bulk.min && l.bulk.price < (sale?.salePrice ?? l.price) ? l.bulk : null;
-                const href = `${base}/products/${canonicalSlug({ catalogId: l.productCatalogId, slug: l.productSlug })}`;
+                const href = `${base}/produk/${canonicalSlug({ catalogId: l.productCatalogId, slug: l.productSlug })}`;
                 const image = <StoreImage base={base} image={covers.get(l.productId)} sizes="96px" className="aspect-square w-full rounded-lg" />;
                 return (
                   <li key={l.variantId} className="grid grid-cols-[5rem_minmax(0,1fr)] gap-x-3 gap-y-2.5 py-4 @max-3xl:[&_:is(a,button,input)]:scroll-mb-28 @xl:grid-cols-[6rem_minmax(0,1fr)_auto] @xl:gap-x-4">
@@ -96,7 +98,7 @@ export default async function CartPage({ params, searchParams }: PageProps<"/s/[
                       {nextStep && <p className="mt-0.5 text-xs text-muted-foreground tabular-nums" data-testid="bulk-next">Beli {nextStep.min} pcs atau lebih jadi {rupiah(nextStep.price)}/pcs</p>}
                       {sale && sale.left !== null && l.quantity > sale.left && <p className="mt-2 rounded-lg bg-destructive/10 px-2.5 py-1.5 text-sm text-destructive" role="alert">Harga promo tersisa {sale.left} unit; kurangi jumlah sebelum checkout.</p>}
                       {!l.available && <p className="mt-2 rounded-lg bg-destructive/10 px-2.5 py-1.5 text-sm text-destructive">{l.variantHidden ? "Varian" : "Produk"} ini sedang tidak dijual. Hapus dari keranjang.</p>}
-                      {l.available && l.trackStock && l.quantity > l.stock && <p className="mt-2 rounded-lg bg-destructive/10 px-2.5 py-1.5 text-sm text-destructive" role="alert">Stok tersisa {l.stock}; kurangi jumlah sebelum checkout.</p>}
+                      {l.available && l.trackStock && l.quantity > l.stock && <p className="mt-2 rounded-lg bg-destructive/10 px-2.5 py-1.5 text-sm text-destructive" role="alert">{l.stock > 0 ? `Stok tersisa ${l.stock}; kurangi jumlah sebelum checkout.` : "Stok habis. Hapus dari keranjang."}</p>}
                     </div>
                     {/* One piece costs what the line above already says. */}
                     {l.quantity > 1 && (
@@ -140,6 +142,8 @@ export default async function CartPage({ params, searchParams }: PageProps<"/s/[
             </p>
             {profile.closedUntil ? (
               <p role="status" className="col-span-full text-sm font-medium" data-testid="paused-buy">{pausedText(profile.closedUntil)}</p>
+            ) : short ? (
+              <p className="col-span-full rounded-lg bg-destructive/10 px-3 py-2 text-sm text-destructive" data-testid="cart-short">Sesuaikan dulu jumlah barang yang stoknya kurang untuk melanjutkan ke checkout.</p>
             ) : cart.lines.every((l) => l.available) ? (
               <Link href={`/checkout?store=${scope.storeSlug}`} className={buttonVariants({ size: "lg", className: "h-12 text-base font-semibold @max-3xl:px-8" })}>Checkout</Link>
             ) : (

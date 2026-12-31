@@ -73,14 +73,14 @@ export function ShellHeader({ storeName, base, view, menus: { header }, logo, ca
         <HeaderSearch base={base} />
       </div>
       <Link
-        href={`${base}/search?q=`}
+        href={`${base}/cari?q=`}
         aria-label="Cari produk"
         className="sf-search-link inline-flex size-11 shrink-0 items-center justify-center rounded-full outline-none hover:bg-muted focus-visible:ring-3 focus-visible:ring-ring/50"
       >
         <SearchIcon className="size-5" aria-hidden />
       </Link>
       <Link
-        href={`${base}/cart`}
+        href={`${base}/keranjang`}
         aria-label={cartCount > 0 ? `Keranjang, ${angka(cartCount)} barang` : undefined}
         // The glyph, not its 44 px target, stands on the margin; with goods in the cart their number does.
         className={`sf-cart-link relative -ml-2 inline-flex size-11 shrink-0 items-center justify-center rounded-full outline-none hover:bg-muted focus-visible:ring-3 focus-visible:ring-ring/50 ${cartCount > 0 ? "-mr-1" : "-mr-3"}`}
@@ -150,7 +150,7 @@ export function ShellTabs({ base, menus: { header }, categories, promo }: Pick<S
     <nav aria-label="Pintasan toko" className="sf-tabs sticky bottom-0 z-20 border-t bg-background pb-[env(safe-area-inset-bottom)]">
       <ul className="flex">
         <li className="flex-1"><MenuLink base={base} href="" className={TAB}><HouseIcon aria-hidden />Beranda</MenuLink></li>
-        <li className="flex-1"><MenuLink base={base} href="/search" className={TAB}>{categories ? <><LayoutGridIcon aria-hidden />Kategori</> : <><SearchIcon aria-hidden />Cari</>}</MenuLink></li>
+        <li className="flex-1"><MenuLink base={base} href="/cari" className={TAB}>{categories ? <><LayoutGridIcon aria-hidden />Kategori</> : <><SearchIcon aria-hidden />Cari</>}</MenuLink></li>
         {promo && <li className="flex-1"><MenuLink base={base} href="/promo" className={TAB}><TagIcon aria-hidden />Promo</MenuLink></li>}
         <li className="flex-1"><button type="button" popoverTarget={MENU_ID} aria-label="Buka menu" className={TAB}><MenuIcon aria-hidden />Menu</button></li>
       </ul>

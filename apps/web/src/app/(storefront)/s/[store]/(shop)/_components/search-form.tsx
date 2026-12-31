@@ -8,7 +8,7 @@ import { SearchIcon } from "lucide-react";
  */
 export function SearchForm({ id, base, q = "", className = "", autoFocus = false, showSubmit = false }: { id: string; base: string; q?: string; className?: string; autoFocus?: boolean; showSubmit?: boolean }) {
   return (
-    <form role="search" action={`${base}/search`} className={`flex items-center gap-2 ${className}`}>
+    <form role="search" action={`${base}/cari`} className={`flex items-center gap-2 ${className}`}>
       <div className="relative min-w-0 flex-1">
         <label htmlFor={id} className="sr-only">Cari produk</label>
         <SearchIcon className="pointer-events-none absolute top-1/2 left-3.5 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden />

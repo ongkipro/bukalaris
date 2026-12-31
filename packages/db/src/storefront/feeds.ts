@@ -242,7 +242,7 @@ export async function feedItems(scope: StorefrontScope): Promise<{ items: FeedIt
         price: r.price,
         sale: saleOf(flash.get(r.variantId)),
         inStock: r.stock > 0 && !s!.closedUntil, // T-209: a store closed for a holiday takes no order, so an ad must not offer it
-        link: `${base}/products/${canonicalSlug({ catalogId: r.productCatalogId, slug: r.slug })}`,
+        link: `${base}/produk/${canonicalSlug({ catalogId: r.productCatalogId, slug: r.slug })}`,
         imageLink: `${base}/media/${cover.id}`,
         brand: plain(r.brand ?? scope.storeName, 70),
         googleCategoryId: r.googleCategoryId,

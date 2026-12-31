@@ -56,8 +56,8 @@ const sendPasswordChangedNotice = (to: string, othersEnded = true) =>
       subject: "Kata sandi Bukalaris kamu diganti",
       text: [
         `Kata sandi akun Bukalaris kamu diganti pada ${tanggal(new Date())}. ${othersEnded ? "Perangkat lain sudah dikeluarkan." : "Perangkat lain mungkin masih masuk."}`,
-        "Kalau ini kamu, abaikan email ini.",
-        "Kalau bukan kamu, buka halaman masuk Bukalaris, pilih Lupa kata sandi, dan buat kata sandi baru sekarang. Setelah itu hubungi tim Bukalaris.",
+        "Kalau ini kamu, tidak perlu melakukan apa-apa.",
+        "Bukan kamu? Buka halaman masuk Bukalaris, pilih Lupa kata sandi, dan buat kata sandi baru sekarang. Setelah itu hubungi tim Bukalaris.",
       ].join("\n"),
     }),
   );
@@ -155,13 +155,13 @@ function createAuth(surface: AuthSurface) {
       sendResetPassword: async ({ user: u, url }) => {
         await mailer.send({
           to: u.email,
-          subject: "Atur ulang kata sandi Bukalaris",
+          subject: "Buat kata sandi baru Bukalaris",
           oneTime: { purpose: "recovery", expiresAt: new Date(Date.now() + RESET_TOKEN_TTL_SEC * 1000) },
           text: [
             `Halo ${u.name},`,
-            `Buka tautan berikut untuk mengatur ulang kata sandimu (berlaku ${RESET_TOKEN_TTL_SEC / 60} menit, sekali pakai):`,
+            `Klik link ini untuk membuat kata sandi baru (berlaku ${RESET_TOKEN_TTL_SEC / 60} menit, sekali pakai):`,
             url,
-            "Abaikan email ini jika kamu tidak memintanya.",
+            "Tidak merasa minta? Abaikan saja email ini. Kata sandimu tidak berubah.",
           ].join("\n"),
         });
       },

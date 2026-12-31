@@ -20,14 +20,14 @@ export const minimalis: StoreTheme = {
       const n = shown.length;
       return n > 0 && (
         <section aria-labelledby="koleksi" data-testid="home-collections" className="grid min-w-0 gap-5 @3xl:gap-6">
-          <PartHead id="koleksi" title="Koleksi" more={collections.length > n ? { href: `${base}/search`, of: "koleksi" } : undefined} />
+          <PartHead id="koleksi" title="Koleksi" more={collections.length > n ? { href: `${base}/cari`, of: "koleksi" } : undefined} />
           <ul data-count={n} className="sf-collections grid grid-cols-2 gap-x-(--sf-gap-x) gap-y-(--sf-gap-y)">
             {shown.map((c, i) => {
               const photo = collectionPhotos?.get(c.id);
               const span = n === 5 && i < 2 ? 6 : SPAN[n]!;
               return (
                 <li key={c.id}>
-                  <Link href={`${base}/collections/${c.slug}`} className="group block rounded-lg outline-none focus-visible:ring-3 focus-visible:ring-ring/50">
+                  <Link href={`${base}/kategori/${c.slug}`} className="group block rounded-lg outline-none focus-visible:ring-3 focus-visible:ring-ring/50">
                     <div className="overflow-hidden rounded-lg bg-muted">
                       <StoreImage base={(photo && imageBase?.(photo.productId)) ?? base} image={photo} sizes={`(min-width: 1152px) ${span * 92}px, (min-width: 704px) ${Math.round((span * 100) / 12)}vw, ${n % 2 === 1 && i === 0 ? 100 : 50}vw`} className="sf-card-img w-full" fallbackLabel="" />
                     </div>

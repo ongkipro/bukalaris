@@ -553,7 +553,7 @@ async function refuseCourierCod(db: Db, s: ShipmentView): Promise<void> {
     await tx.insert(auditLog).values({ storeId: s.storeId, actorUserId: PROVIDER_ACTOR, action: "shipping.courier_cod.refused", subjectKind: "store_courier_rule", subjectId: s.courierCode, accessLevel: "write", outcome: "allowed", reason: `order=${s.orderId}` });
     const owners = await tx.select({ email: user.email }).from(membership).innerJoin(user, eq(user.id, membership.userId)).where(and(eq(membership.storeId, s.storeId), eq(membership.role, "owner")));
     for (const to of new Set(owners.map((o) => o.email))) {
-      await dbMailer(tx).send({ to, subject: `COD kurir ${s.courierCode} dimatikan untuk tokomu`, text: `Penyedia menolak COD untuk akun kurir tokomu pada layanan ${s.courierCode} (pesanan #${s.orderId}). COD layanan ini sudah dimatikan di pengaturan pengiriman toko agar pembeli tidak lagi memilihnya; kamu dapat menyalakannya lagi kapan saja di Seller Admin, Pengiriman.` });
+      await dbMailer(tx).send({ to, subject: `COD kurir ${s.courierCode} dimatikan untuk tokomu`, text: `${s.courierCode} menolak COD dari akun kurir tokomu (pesanan #${s.orderId}). COD untuk kurir ini sudah dimatikan supaya pembeli tidak memilihnya lagi. Kamu bisa menyalakannya lagi kapan saja di Seller Admin, menu Pengiriman.` });
     }
   });
 }

@@ -82,7 +82,7 @@ describe("order e-mail notifications (T-36, PR-21)", () => {
     const { orderId } = await orderWith(s);
     expect(await notifyOutcomes()).toMatchObject([{ status: "done" }, { status: "done" }]);
     expect(await mails(orderId)).toMatchObject([
-      { to: BUYER, subject: `Pesanan #${orderId} di Toko toko-a diterima` },
+      { to: BUYER, subject: `Pesanan #${orderId} di Toko toko-a sudah masuk` },
       { to: owner, subject: `[Toko toko-a] Pesanan COD #${orderId} menunggu konfirmasi` },
     ]);
     expect(await notifyOutcomes()).toEqual([]);
@@ -160,14 +160,14 @@ describe("order e-mail notifications (T-36, PR-21)", () => {
     await transitionOrder(a.owner, orderId, "confirm");
     await transitionOrder(a.owner, orderId, "process");
     expect(await notifyOutcomes()).toHaveLength(1);
-    expect((await mails(orderId)).at(-1)).toMatchObject({ to: BUYER, subject: `Pesanan #${orderId} dikonfirmasi oleh Toko toko-a` });
+    expect((await mails(orderId)).at(-1)).toMatchObject({ to: BUYER, subject: `Pesanan #${orderId} sudah dikonfirmasi Toko toko-a` });
 
     await transitionOrder(await seller(staff, a.storeId), orderId, "ship", { trackingNumber: "JNE-0012345" });
     expect(await notifyOutcomes()).toHaveLength(1);
     const shipped = (await mails(orderId)).at(-1)!;
     expect(shipped).toMatchObject({ to: BUYER, subject: `Pesanan #${orderId} dikirim · resi JNE-0012345` });
     expect(shipped.text).toContain("Nomor resi: JNE-0012345");
-    expect(shipped.html).toContain("<strong>JNE-0012345</strong>");
+    expect(shipped.html).toMatch(/>Nomor resi<\/td><td[^>]*>JNE-0012345<\/td>/);
     await deliver(a.storeId, orderId); // DELIVERED comes from the courier writer; it sends no e-mail
     expect(await notifyOutcomes()).toEqual([]);
     expect(await mails(orderId)).toHaveLength(6);

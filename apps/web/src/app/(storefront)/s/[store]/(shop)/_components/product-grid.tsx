@@ -54,7 +54,7 @@ export async function ProductGrid({ base, products, covers, flash, ratings, view
     const cover = covers.get(p.id);
     return (
       <li key={p.id} className="sf-card" suppressHydrationWarning={wall}>
-        <Link href={`${base}/products/${canonicalSlug(p)}`} className="group block rounded-lg outline-none focus-visible:ring-3 focus-visible:ring-ring/50">
+        <Link href={`${base}/produk/${canonicalSlug(p)}`} className="group block rounded-lg outline-none focus-visible:ring-3 focus-visible:ring-ring/50">
           <div className="sf-card-media relative overflow-hidden rounded-lg bg-muted">
             <StoreImage
               base={imageBase?.(p.id) ?? base}

@@ -206,7 +206,7 @@ describe("C29: products from a CSV file", () => {
     const { products } = await productPage(s.owner, { tab: "draft" });
     expect(products.map((p) => [p.title, p.variants, p.status])).toEqual([["Gelas Keramik", 1, "draft"], ["Kaos Polos", 2, "draft"]]);
     const shirt = (await getProduct(s.owner, products[1]!.id))!;
-    expect(shirt).toMatchObject({ description: "Katun 24s", kind: "physical", slug: null });
+    expect(shirt).toMatchObject({ description: "Katun 24s", kind: "physical", slug: "kaos-polos" });
     expect(shirt.variants[1]).toMatchObject({ title: "Hitam / L", sku: "KP-HTM-L", price: 80_000, stock: 8, weightGrams: 220, color: "Hitam", size: "L" });
     expect(await platform.select().from(catalogAudit).where(eq(catalogAudit.productId, shirt.id))).toHaveLength(3);
   });

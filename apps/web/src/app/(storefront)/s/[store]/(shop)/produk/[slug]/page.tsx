@@ -20,12 +20,13 @@ import { ProductSpecs, productSpecs } from "../../_components/product-specs";
 import { ShareButton } from "../../_components/share-button";
 import { VariantShown } from "../../_components/variant-shown";
 import { shareMeta, storeShell, type ThemeView, waLink } from "../../_lib";
+import { BreadcrumbJsonLd } from "../../_components/breadcrumb-json-ld";
 import { ProductView } from "../../_themes";
 import { cardRatings } from "../../_themes/parts";
 import { addToCart } from "../../actions";
 import { Countdown } from "../../promo/countdown";
 
-export async function generateMetadata({ params }: PageProps<"/s/[store]/products/[slug]">): Promise<Metadata> {
+export async function generateMetadata({ params }: PageProps<"/s/[store]/produk/[slug]">): Promise<Metadata> {
   const { store, slug } = await params;
   const { scope } = await storeShell(store);
   const p = await getPublishedProduct(scope, slug);
@@ -33,7 +34,7 @@ export async function generateMetadata({ params }: PageProps<"/s/[store]/product
   const [image] = await publishedProductImages(scope, p.id);
   const minPrice = Math.min(...p.variants.map((v) => v.price));
   const description = p.description?.trim() || `${p.title} di ${scope.storeName} — mulai ${rupiah(minPrice)}.`;
-  return shareMeta(store, { title: `${p.title} — ${scope.storeName}`, path: `/products/${canonicalSlug(p)}`, description, image });
+  return shareMeta(store, { title: `${p.title} — ${scope.storeName}`, path: `/produk/${canonicalSlug(p)}`, description, image });
 }
 
 /** A long description in two parts, cut at the end of a line or a sentence; one part when it is short or has no such place. */
@@ -51,14 +52,14 @@ async function otherProducts(scope: StorefrontScope, productId: number, view: Th
   return { products, covers, flash, ratings };
 }
 
-export default async function ProductPage({ params, searchParams }: PageProps<"/s/[store]/products/[slug]">) {
+export default async function ProductPage({ params, searchParams }: PageProps<"/s/[store]/produk/[slug]">) {
   const { store, slug } = await params;
   const { error, ulasan } = await searchParams;
   const { scope, base, profile } = await storeShell(store);
   const home = base || "/";
   const p = await getPublishedProduct(scope, slug);
   if (!p) notFound();
-  if (canonicalSlug(p) !== slug) permanentRedirect(`${base}/products/${canonicalSlug(p)}`);
+  if (canonicalSlug(p) !== slug) permanentRedirect(`${base}/produk/${canonicalSlug(p)}`);
   const [images, reviews, flash, others] = await Promise.all([
     publishedProductImages(scope, p.id),
     productReviews(scope, p.id, Number(ulasan) || 1),
@@ -76,9 +77,9 @@ export default async function ProductPage({ params, searchParams }: PageProps<"/
   const viewed = first ?? p.variants[0];
   const min = Math.min(...prices);
   const max = Math.max(...prices);
-  const path = `${base}/products/${canonicalSlug(p)}`;
+  const path = `${base}/produk/${canonicalSlug(p)}`;
   const publicBase = await storefrontHome(scope.storeSlug);
-  const url = `${publicBase}/products/${canonicalSlug(p)}`;
+  const url = `${publicBase}/produk/${canonicalSlug(p)}`;
   // C10: said for the dearest and heaviest variant on sale, so it holds for each of them.
   const [cod, transfer] = sellable.length === 0 ? [false, false] : await Promise.all([
     storeTakesCod(scope, { kind: p.kind, price: Math.max(...sellable.map(priceOf)), weightGrams: Math.max(...sellable.map((v) => v.weightGrams ?? 0)) }),
@@ -125,6 +126,7 @@ export default async function ProductPage({ params, searchParams }: PageProps<"/
     <>
       <VisitCounter store={scope.storeSlug} step="product" product={p.catalogId} />
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd).replace(/</g, "\\u003c") }} />
+      <BreadcrumbJsonLd scope={scope} steps={[{ name: p.title, path: `/produk/${canonicalSlug(p)}` }]} />
       {signals && viewed && <SignalEvent config={signals} store={scope.storeSlug} name="ViewContent" items={[{ id: viewed.catalogId, quantity: 1, price: priceOf(viewed) }]} value={priceOf(viewed)} />}
     </>
   );
@@ -231,7 +233,7 @@ export default async function ProductPage({ params, searchParams }: PageProps<"/
           </div>
         )
       }
-      action={addToCart.bind(null, store, `/products/${slug}`)}
+      action={addToCart.bind(null, store, `/produk/${slug}`)}
       variants={variants}
       quantity={paused || quantity}
       paused={Boolean(paused)}

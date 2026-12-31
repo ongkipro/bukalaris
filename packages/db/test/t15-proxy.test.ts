@@ -28,7 +28,7 @@ beforeEach(async () => {
 });
 
 it("serves the store of a connected host and refuses every other host and surface on it", async () => {
-  expect(told(await ask("www.toko-a.com", "/products/kaos"))).toEqual([200, "/s/dom-a/products/kaos", "dom-a"]);
+  expect(told(await ask("www.toko-a.com", "/produk/kaos"))).toEqual([200, "/s/dom-a/produk/kaos", "dom-a"]);
   expect(told(await ask("www.toko-a.com", "/checkout"))).toEqual([200, null, "dom-a"]);
   expect((await ask("www.toko-lain.com")).status).toBe(404);
   for (const path of ["/admin", "/seller", "/login", "/s/dom-b", "/api/storefront/v1/products"]) expect([path, (await ask("www.toko-a.com", path)).status]).toEqual([path, 404]);
@@ -42,10 +42,10 @@ it("a client cannot name the store itself", async () => {
 
 it("sends reads of the storefront to the primary host once, and leaves cart, checkout and writes where they are", async () => {
   for (const from of ["dom-a.stores.test", "shop.toko-a.com"]) {
-    const res = await ask(from, "/products/kaos?utm_source=x");
-    expect([res.status, res.headers.get("location"), res.headers.get("cache-control")]).toEqual([308, "https://www.toko-a.com/products/kaos?utm_source=x", "no-store"]);
-    for (const path of ["/cart", "/checkout", "/o/token"]) expect([path, (await ask(from, path)).status]).toEqual([path, 200]);
-    expect((await ask(from, "/products/kaos", { method: "POST" })).status).not.toBe(308);
+    const res = await ask(from, "/produk/kaos?utm_source=x");
+    expect([res.status, res.headers.get("location"), res.headers.get("cache-control")]).toEqual([308, "https://www.toko-a.com/produk/kaos?utm_source=x", "no-store"]);
+    for (const path of ["/keranjang", "/checkout", "/o/token"]) expect([path, (await ask(from, path)).status]).toEqual([path, 200]);
+    expect((await ask(from, "/produk/kaos", { method: "POST" })).status).not.toBe(308);
   }
 });
 

@@ -58,7 +58,7 @@ describe("T-110 affiliate screen helpers", () => {
     expect(mails).toHaveLength(1);
     expect(mails[0]!.oneTimePurpose).toBe("invitation");
     expect(mails[0]!.textBody).toContain(mailedToken);
-    expect(mails[0]!.textBody).toContain("penjual");
+    expect(mails[0]!.textBody).toContain("Komisi dibayar langsung oleh toko");
     // D-53 (T-156): the address and the name are both the applicant's choice, so the name is not mailed.
     expect(mails[0]!.textBody).not.toContain("Afiliator Baru");
 

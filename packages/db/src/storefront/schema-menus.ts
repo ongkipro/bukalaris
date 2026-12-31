@@ -9,7 +9,7 @@ import { landingPage } from "./schema-landing.ts";
 
 export const MENUS = ["header", "footer"] as const;
 export type MenuId = (typeof MENUS)[number];
-export const MENU_TARGETS = ["home", "products", "promo", "collection", "page", "landing", "url"] as const;
+export const MENU_TARGETS = ["home", "products", "promo", "blog", "collection", "page", "landing", "url"] as const;
 export type MenuTarget = (typeof MENU_TARGETS)[number];
 
 const list = (values: readonly string[]) => sql.raw(values.map((v) => `'${v}'`).join(", "));

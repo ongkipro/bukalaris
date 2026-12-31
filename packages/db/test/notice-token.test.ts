@@ -132,7 +132,7 @@ describe("sealed undo of a result (F-15)", () => {
 
 describe("a redirect stays on the page it was built for (T-209)", () => {
   it("keeps a real path with its query and fragment, and turns one that climbs out into the home page", () => {
-    for (const path of ["/seller/products/12", "/seller/orders?q=a..b&cursor=../x#row-1", "/s/toko-a/products/kaos.v2", "/"]) expect(innerPath(path)).toBe(path);
+    for (const path of ["/seller/products/12", "/seller/orders?q=a..b&cursor=../x#row-1", "/s/toko-a/produk/kaos.v2", "/"]) expect(innerPath(path)).toBe(path);
     for (const path of ["/seller/products/../../billing", "/seller/orders/../../..//evil.example", "/seller/orders/%2e%2E/x", "//evil.example", "/seller/orders/..\\x", "/seller/orders/..", "https://evil.example/x", "javascript:alert(1)", " //evil.example", "/\t/evil.example", "/\n/evil.example", "billing", "", "/seller/products/..%2f..%2Fbilling", "/seller/products/%2e%2e%5cbilling"]) expect(innerPath(path)).toBe("/");
   });
   it("every helper that builds a redirect passes through it", () => {

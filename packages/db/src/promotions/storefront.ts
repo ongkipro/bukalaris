@@ -3,6 +3,7 @@ import { collection, collectionProduct, media, product, variant } from "../schem
 import type { Executor } from "../client.ts";
 import type { Cover } from "../storefront/content.ts";
 import type { SellerScope, StorefrontScope } from "../platform/scoped.ts";
+import { currentStorePath } from "../platform/host.ts";
 import { withStore } from "../platform/tenant.ts";
 import { discount, flashSale, flashSaleItem, promoHub, promoHubCollection } from "./schema-promotions.ts";
 
@@ -37,7 +38,7 @@ export async function storefrontBanner(scope: StorefrontScope): Promise<StoreBan
       title: row.title,
       subtitle: row.subtitle,
       ctaLabel: row.ctaLabel,
-      ctaHref: row.ctaHref,
+      ctaHref: currentStorePath(row.ctaHref),
       productId: row.productId,
       image: { id: row.id, alt: row.alt, width: row.width, height: row.height },
     };
