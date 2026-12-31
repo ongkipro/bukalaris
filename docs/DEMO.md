@@ -1,13 +1,13 @@
 # Demo data (local only)
 
-`pnpm db:seed:demo` fills a **local** database with four fictional Indonesian
-merchants configured in the launch seller-owned model (COD + seller bank
-transfer, no payment gateway required), complete with generated WebP product
-photos, store logos, promo banners, collections, CMS pages, custom navigation
-menus, published landing pages (picture, video, quantity price), live vouchers, running 7-day flash sales,
-approved product reviews with seller replies, ad destinations, real orders in
-every status, about four months of past orders and visit totals, booked fake
-shipments and Log System events. A full run takes about a minute and a half.
+`pnpm db:seed:demo` fills a **local** database with six fictional Indonesian
+stores that differ in trade, theme, age and subscription, all in the launch
+seller-owned model (COD + seller bank transfer, no payment gateway required).
+They have product photos, logos, pages, menus, a landing page, vouchers, flash
+sales, reviews, orders in every status, past orders with visits that fit them,
+costs, COD payouts, notes and booked fake shipments. Beside them stand four
+affiliates and two operators with cases and approvals in the Owner console. A
+full run takes about two minutes.
 
 It is for local development and seller presentations. It does not touch the e2e
 fixture (`pnpm db:seed`), and both can live in the same database.
@@ -22,8 +22,8 @@ pnpm db:seed:demo --reset    # delete every demo row and media folder, then seed
 pnpm dev                     # storefront: /s/demo-mode-harian or http://demo-mode-harian.localhost:3000
 ```
 
-Code: `packages/db/src/demo/` (`data.ts` content, `history.ts` past orders and visits, `images/` committed WebP
-assets, `png.ts` fast-test fallback, `seed-demo.ts` seed + CLI). Test:
+Code: `packages/db/src/demo/` (`data.ts` content, `history.ts` past orders and visits, `affiliate.ts` affiliates,
+`platform.ts` subscriptions and Owner console work, `images/` committed WebP assets, `png.ts` fast-test fallback, `seed-demo.ts` seed + CLI). Test:
 `packages/db/test/demo.test.ts`.
 
 The seed refuses to run when:
@@ -36,99 +36,107 @@ The seed refuses to run when:
 
 It uses the real role split (ADR-0005): `PLATFORM_DATABASE_URL`
 (`bukalaris_platform`) for platform setup and outbox draining, `DATABASE_URL`
-(`bukalaris_app`) for store-scoped services (`updateStoreSettings`,
-`setStoreLogo`, `createProduct`, `addProductMedia`, `saveVoucher`,
+(`bukalaris_app`) for store-scoped services (`updateStoreProfile`,
+`saveStoreTheme`, `setStoreLogo`, `createProduct`, `addProductMedia`, `saveVoucher`,
 `saveFlashSale`, `savePromoHub`, `saveMenu`, `submitReview`, `setReviewStatus`,
 `answerReview`, `placeOrder`, `transitionOrder`, `confirmBankTransfer`,
 `bookShipment`, …), and `MIGRATION_DATABASE_URL` (`bukalaris_owner`) for
 owner-only reset erasures. Raw SQL is limited to what no service owns:
-credential users, staff memberships, temporary seed sessions, back-dating order
-timestamps and `--reset` cleanup.
+credential users, staff memberships, temporary seed sessions, back-dating
+(orders, reviews, commissions, paid subscription terms) and `--reset` cleanup.
+Back-dating rows with a guard lifts that guard inside one owner transaction, for
+`demo-*` stores only.
 
-Idempotence: a complete demo (4 `demo-*` stores plus its `demo: …` log events)
+Idempotence: a complete demo (6 `demo-*` stores plus its `demo: …` log events)
 is skipped; an interrupted partial run is wiped and rebuilt automatically. Reset
 markers: store slug `demo-*`, e-mail `@demo.bukalaris.local`, log message
 `demo: …`.
 
 ## Logins
 
-Password for every demo login: `bukalaris-demo-123` (local-only placeholder).
+**Quick logins (staging only), password `bukalaris123`:** `demo@bukalaris.com` owns all demo stores; `demo1@bukalaris.com` to `demo6@bukalaris.com` own one each, in the order of the table below; `owner@bukalaris.com` opens the Owner console, which asks for its own TOTP on the first visit. `node src/demo/demo-login.ts` makes them; the server's staging does that by itself. It does nothing without demo stores and refuses `NODE_ENV=production`.
 
-| E-mail | Role | Store |
+Password for every other demo login: `bukalaris-demo-123` (local-only placeholder).
+
+| E-mail | Role | Where |
 |---|---|---|
-| `admin@demo.bukalaris.local` | Platform operator (`logs.read` + local console caps; enrols TOTP on first login before `/admin` opens) | Platform |
+| `admin@demo.bukalaris.local` | Operator, approves (enrols TOTP on first login before `/admin` opens) | Owner console |
+| `keuangan@demo.bukalaris.local` | Operator, billing and cases; asks for what `admin@` approves (own TOTP) | Owner console |
 | `owner-mode@demo.bukalaris.local` / `staff-mode@demo.bukalaris.local` | Owner / staff | Mode Harian |
 | `owner-dapur@demo.bukalaris.local` / `staff-dapur@demo.bukalaris.local` | Owner / staff | Dapur Bunda Frozen |
 | `owner-glow@demo.bukalaris.local` / `staff-glow@demo.bukalaris.local` | Owner / staff | Glow Skin Lokal |
 | `owner-gadget@demo.bukalaris.local` / `staff-gadget@demo.bukalaris.local` | Owner / staff | Gadget Hub Aksesoris |
-| `afiliasi@demo.bukalaris.local` (signs in at `/affiliate/login`) | Affiliate with links | member of Mode Harian, application waiting at Glow Skin Lokal |
+| `owner-omah@demo.bukalaris.local` / `staff-omah@demo.bukalaris.local` | Owner / staff | Omah Serambi |
+| `owner-kebun@demo.bukalaris.local` / `staff-kebun@demo.bukalaris.local` | Owner / staff | Kebun Sudut |
+| `afiliasi@demo.bukalaris.local` (Nadia) | Affiliate, `/affiliate/login` | Mode Harian: one payment confirmed, one waiting for an answer. Application waiting at Glow Skin |
+| `afiliasi-raka@demo.bukalaris.local` | Affiliate | Glow Skin: a disputed payment with a correction in it. Application waiting at Omah Serambi |
+| `afiliasi-sinta@demo.bukalaris.local` | Affiliate | Mode Harian (paid) and Gadget Hub (never paid: in arrears) |
+| `afiliasi-bayu@demo.bukalaris.local` | Affiliate | No store yet: waiting at Mode Harian, turned down by Gadget Hub |
 
 Sign-in is rate limited (3 per 10 s per IP) on a production build.
 
+## The stores
+
+| Store (slug) | Trade | Theme / accent | Subscription | Orders | Good for showing |
+|---|---|---|---|---|---|
+| Mode Harian (`demo-mode-harian`) | Clothes, Bandung | Etalase / `ink` | Paid for 12 months | 146 | The full seller side: busiest store, all ad sources, size guide, flash sale of six variants, affiliates that are paid |
+| Dapur Bunda Frozen (`demo-dapur-bunda`) | Frozen food, Bandung | Etalase, layout `mobile` / `amber` | Paid monthly, renews in 12 days | 126 | A store for phones: big picture of the kitchen, cheap products, quantity price |
+| Glow Skin Lokal (`demo-glow-skin`) | Skincare, Jakarta | Minimalis, logo in the middle / `rose` | Paid per 3 months, 60 days left | 86 | Sets, order of use, an affiliate that disputes a payment |
+| Gadget Hub Aksesoris (`demo-gadget-hub`) | Cables and chargers, Surabaya | Galeri, five in a row / `indigo` | **Past due since yesterday**, the seller says it transferred | 76 | Billing trouble, warranty page, an affiliate in arrears |
+| Omah Serambi (`demo-omah-serambi`) | Baskets, linen, ceramics, Surabaya | Minimalis, serif, three in a row / `teal` | Paid monthly, ends in 2 days; the transfer waits for the second person | 56 | A calm brand store without a flash sale: story, collections beside each other in the menu |
+| Kebun Sudut (`demo-kebun-sudut`) | Plants and pots, Bandung | Galeri, serif, round corners / `emerald` | **Trial**, ends in 2 days | 40 | A new store: twelve days old, few orders, first invoice |
+
+The subscription states are true on the day of the seed and move on with the
+clock: after two days the Seller Admin of Gadget Hub is read-only (its storefront
+stays open) and Kebun Sudut is past due. Run `--reset` on the morning of a presentation.
+
+| Store | Products (active + draft) | Voucher | Free shipping from | Flash sale |
+|---|---|---|---|---|
+| Mode Harian | 12 (11 + 1) | `HARIAN10`, 10%, min Rp 150.000 | Rp 250.000 | 6 variants |
+| Dapur Bunda Frozen | 12 (11 + 1) | `HEMAT10RB`, Rp 10.000, min Rp 75.000 | Rp 120.000 | 3 variants |
+| Glow Skin Lokal | 13 (12 + 1) | `GLOW15`, 15%, min Rp 120.000 | Rp 200.000 | 3 variants |
+| Gadget Hub Aksesoris | 14 (13 + 1) | `GADGET15RB`, Rp 15.000, min Rp 100.000 | Rp 200.000 | 3 variants |
+| Omah Serambi | 12 (11 + 1) | `SERAMBI20`, Rp 20.000, min Rp 250.000 | Rp 400.000 | none |
+| Kebun Sudut | 13 (12 + 1) | `TANAM10`, 10%, min Rp 100.000 | Rp 300.000 | 2 variants |
+
 ## What exists
 
-| Store (slug) | Theme / Accent | Products (active + draft) | WebP assets (media + logo) | Voucher (public) | Free shipping | Ad destinations |
-|---|---|---|---|---|---|---|
-| Mode Harian (`demo-mode-harian`) | `responsive` / `rose` | 12 (11 + 1) | 18 + 1 | 10% (min Rp 150.000, max Rp 30.000) | ≥ Rp 250.000 | Meta, TikTok, Google |
-| Dapur Bunda Frozen (`demo-dapur-bunda`) | `mobile` / `emerald` | 12 (11 + 1) | 18 + 1 | Rp 10.000 (min Rp 75.000) | ≥ Rp 120.000 | — |
-| Glow Skin Lokal (`demo-glow-skin`) | `responsive` / `rose` | 13 (12 + 1) | 19 + 1 | 15% (min Rp 120.000, max Rp 25.000) | ≥ Rp 200.000 | — |
-| Gadget Hub Aksesoris (`demo-gadget-hub`) | `responsive`, theme Galeri / `indigo` | 14 (13 + 1) | 20 + 1 | Rp 15.000 (min Rp 100.000) | ≥ Rp 200.000 | Meta |
-
-Totals across all 4 stores: **51 products** (47 active, 4 drafts), **86 variants**,
-**79 committed WebP files** (`2.3 MB` total in `packages/db/src/demo/images/`,
-all ≤ 120 KB; 75 `media` rows + 4 store logos uploaded into `MEDIA_DIR`, default
-`apps/web/var/media`), **12 collections**, **12 CMS pages**, **8 custom menus**
-(header with collection submenu + footer per store), **4 published landing pages**,
-**4 live vouchers**, **4 running 7-day flash sales** (plus an ended one with sales per store), **4 enabled promo hubs**,
-**16 product reviews** (12 shown with 4 seller answers, 4 waiting moderation),
-**624 real orders** across 9 statuses, **480 days of visit totals** (120 per store), **4 booked fake shipments**, **4 feed
-tokens**, and **8 Log System events**.
-
-- **Pictures:** Square `1000 × 1000` product photos for every active product, a
-  second angle (`-2.webp`) for the first three active products per store, a
-  `1500 × 500` (3:1) promo hub banner, and a `512 × 512` store logo. Draft
-  products have no photos. All uploads pass through `addProductMedia` and
-  `setStoreLogo`. When an asset file is missing or `imageSize` is passed (for
-  fast tests), the seed falls back to `png.ts`. The covers of Gadget Hub are
-  cut into different shapes while seeding (`crop` in `data.ts`), so its theme Galeri
-  shows a wall.
-- **Seller-owned launch setup (no gateway required):** Each store has accepted
-  current seller terms, configured a local fake Mengantar account, pickup area
-  (Bandung, Jakarta Pusat, Surabaya), pickup address, courier rules (`JNE` with
-  COD, `SiCepat` prepaid), and a fictional store bank account (`BCA`, `BRI`,
-  `MANDIRI`, `BNI`). `sellerSetupChecklist` reports complete with `PAYMENT_GATEWAY`
-  unset.
-- **Promotions & reviews:** Every store has one active public voucher (auto-generated
-  code shown on `/s/<slug>/promo` and `/seller/promotions`), one running 7-day
-  flash sale on 3 variants (6 in Mode Harian) with stock caps, an enabled promo hub featuring its
-  3:1 banner and automatic free-shipping threshold, and 4 reviews submitted from
-  completed demo orders (3 approved including 1 seller reply, plus 1 waiting for
-  moderation in Seller Admin).
-- **Content & navigation:** 3 published CMS pages (`Tentang Kami`, `Cara Belanja`,
-  `Kebijakan Pengembalian`), 3 collections, custom header (with collection
-  submenu) and footer menus, and 1 published landing page (`promo-pekan-ini`)
-  tailored to each store's flagship product and accent colour, with a hero and a detail picture
-  (`1200 × 900`), a video with its own cover (`1280 × 720`, the video is a stand-in: Big Buck Bunny of the
-  Blender Foundation) and a quantity price on the flagship product.
-- **Orders & shipping:** 16 real (`testOrder = false`) COD and bank-transfer
-  orders per store in the last 30 days (WIB) for the work lists, covering `completed`,
-  `shipped`, `processing`, `placed`, `awaiting_confirmation`, `on_hold`,
-  `cancelled` (including COD rejected) and `awaiting_payment`. Covers COD risk
-  signals (repeat buyer with an earlier rejected order, incomplete address) and
-  a no-COD area (Wamena, transfer only). One paid `placed` bank-transfer order
-  per store has a booked fake shipment with initial tracking events.
-- **Past orders and visits (`history.ts`, T-180):** 140 more orders per store over
-  112 days, busier in the evening and at the weekend, with repeat buyers, both
-  couriers, returned and cancelled parcels, voucher orders and an ended flash
-  sale. Each order names its source. 120 days of `store_traffic_daily` and
-  `product_traffic_daily` fit them: visits ≥ product ≥ cart ≥ checkout ≥ orders
-  for every day, source and device. One product is viewed and never sold, two
-  are down to 3 or fewer per variant. These visits are invented, like the orders.
-  Ads open the store's landing page: those visits and the orders of its product
-  from them fill the results on `/seller/landing-pages` (T-204).
-- **Outbox & logs:** Outbox jobs settle once during seeding (dev mail outbox
-  entries, simulated ad signals when `KEYRING_INTEGRATION_TOKENS` is set, fake
-  shipment bookings). 8 `demo:` warn/error events populate `/admin/logs`.
+- **Pictures:** `1000 × 1000` photos for every active product, a second angle
+  (`-2.webp`) for the first three of a store, a `1500 × 500` banner, a `512 × 512`
+  logo, and the pictures of the landing page and the story (`1200 × 900`,
+  `1280 × 720`); every file is at most 120 KB. Drafts have none. The covers of
+  the two Galeri stores are cut into different shapes while seeding (`crop` in
+  `data.ts`). A missing file, or `imageSize` in a fast test, falls back to `png.ts`.
+- **Look and words:** each store has its own theme choices, announcement, featured
+  collection, story, menu labels, four pages (the last one belongs to the trade:
+  size guide, storage, order of use, warranty, care) and a landing page of its
+  best seller. The video there is a stand-in (Big Buck Bunny, Blender Foundation).
+- **Seller-owned setup:** accepted seller terms, a fake Mengantar account, pickup
+  address, courier rules (`JNE` with COD, `SiCepat` prepaid) and a fictional bank
+  account. `sellerSetupChecklist` is complete with `PAYMENT_GATEWAY` unset.
+- **Orders:** 16 per store in the last month for the work lists, in every status,
+  with the COD risk signals (repeat buyer with a rejected order, incomplete
+  address) and an area without COD (Wamena). One paid transfer order has a booked
+  fake shipment. The rest are past orders (`DemoStore.history`), up to 112 days
+  back but never before the store opened, with repeat buyers, returns, voucher
+  orders and, in the older stores, an ended flash sale.
+- **Visits:** up to 120 days that fit the orders (visits ≥ product ≥ cart ≥
+  checkout ≥ orders, for every day, source and device). One product is viewed and
+  never sold, two are nearly out of stock.
+- **Money and desk:** cost of every product but one per store, COD payouts of all
+  but the last week, notes on orders and customers, two checkouts left half-way.
+- **Reviews:** each hangs on a completed order of the product it is about and is
+  dated after the parcel came; one per store waits for moderation.
+- **Ad destinations:** Mode Harian (Meta, TikTok, Google) and Gadget Hub (Meta)
+  keep made-up ids and the simulated signals of their past orders. The
+  destinations are switched **off** at the end of the seed: a storefront would
+  otherwise load the real ad scripts, which refuse these ids. Switch one on at
+  `/seller/marketing` to show the consent banner and a new signal.
+- **Owner console:** five cases (new, in progress, waiting, resolved), notes on three stores, one
+  open approval and one open transfer claim, 13 executed payments, a notice that
+  is over, and 8 `demo:` Log System events. A receiving bank account for
+  subscriptions is set only when the database has none. The figures on `/admin`
+  leave `demo-*` stores out on purpose; the lists show them.
 
 All people, phones (`0812-0000-xxxx`), addresses (`Jl. Contoh …`), bank numbers
 (`0000xxxxxx`), store names, e-mails (`@demo.bukalaris.local`) and provider keys
@@ -143,9 +151,9 @@ running `pnpm db:seed:demo` and `pnpm dev`:
 
 1. Open `/s/demo-mode-harian` to show the storefront: logo, custom header
    menu with collection submenu, product grid with product pictures and flash-sale
-   badges. Open `/s/demo-dapur-bunda` in another tab (or narrow viewport) to
-   contrast the `mobile` theme and `emerald` accent.
-2. Open `/s/demo-mode-harian/products/kaos-oversize-heavy-cotton`
+   badges. Open `/s/demo-omah-serambi` and `/s/demo-gadget-hub` in other tabs: same
+   platform, theme Minimalis and theme Galeri.
+2. Open `/s/demo-mode-harian/produk/kaos-oversize-heavy-cotton`
    to show two product angles, variant selector, live flash-sale price with
    remaining stock cap, and approved buyer reviews with the seller's reply.
 3. Open `/s/demo-mode-harian/promo` to show the 3:1 promo banner, live
@@ -168,33 +176,38 @@ running `pnpm db:seed:demo` and `pnpm dev`:
    bank-transfer order waiting for confirmation, and open the `placed` transfer
    order with its booked fake shipment and tracking history.
 3. Walk through store management:
-   - `/seller/products` — 11 active products with photos plus 1 draft.
+   - `/seller/products` — 11 active products with photos plus 1 draft; a product shows its cost.
    - `/seller/promotions`, `/seller/promotions/flash-sales`, and
      `/seller/promotions/hub` — live voucher, 7-day flash sale with stock cap,
      and banner/free-shipping settings.
-   - `/seller/customers/reviews` — 3 approved reviews (1 answered) plus 1
-     waiting review you can approve and reply to live.
+   - `/seller/customers/reviews` — approved reviews with answers, and one that
+     waits: approve and answer it live.
    - `/seller/navigation`, `/seller/landing-pages`, `/seller/theme`,
      `/seller/shipping`, and `/seller/payments` (store BCA account).
 4. Optional: sign in as `staff-mode@demo.bukalaris.local` to show staff access
    boundaries (operational work allowed; owner-only finance/settings blocked).
+5. Billing: `/seller/billing` as `owner-mode@` (paid), `owner-gadget@` (past due, claim
+   sent) and `owner-kebun@` (trial). `/seller/affiliates` as `owner-glow@` shows the dispute.
 
 ### 3. Owner / Operator side (`admin@demo.bukalaris.local`)
 
 1. Sign in at `/login` with `admin@demo.bukalaris.local` / `bukalaris-demo-123`
    and finish the one-time local TOTP setup.
-2. Open `/admin` and `/admin/stores` to show all four demo stores, then open a
-   store detail view (`/admin/stores/<id>`).
-3. Open `/admin/logs` (8 recent `demo:` warn/error events), `/admin/ops`
-   (worker/outbox health), and `/admin/audit` (real audit trail recorded by the
-   seed).
+2. `/admin/stores`: six demo stores in different states; open one for its notes.
+3. `/admin/approvals`: approve the transfer of Omah Serambi, then sign in as
+   `keuangan@demo.bukalaris.local` to run it. `/admin/billing` has the claim of Gadget Hub.
+4. `/admin/cases`: five cases, one about an affiliate.
+5. `/admin/logs` (8 recent `demo:` events), `/admin/ops` (outbox health) and
+   `/admin/audit` (the audit trail of the seed).
 
 ## Not seeded
 
 Still exercised manually through the UI if needed:
 
 - digital products and access grants (T-105);
-- affiliate arrears past the limit, disputes and corrections (T-110, `/admin/affiliates/arrears`); memberships, commissions and two payments are seeded;
+- tax identity of a store and faktur pajak;
+- a store that is suspended or VIP;
+- buyer accounts (buyers order as guests, several more than once);
 - buyer data export / redaction requests (`/seller/privacy`).
 
 ## Mockups (static, archived history)

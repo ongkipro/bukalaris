@@ -1,10 +1,11 @@
-// Demo seed (M2 wave 4 + lane DEMO): a platform operator, four launch-ready fictional merchants
+// Demo seed (M2 wave 4 + lane DEMO): two platform operators, six launch-ready fictional merchants that differ in trade, theme, age and subscription
 // (seller-owned fake Mengantar + store bank account so COD and bank transfer both work with no
 // payment gateway configured), catalog with real WebP images (falling back to png.ts), logos,
 // collections, CMS pages, custom header/footer menus, published landing pages, vouchers, running
 // flash sales, enabled promo hubs with 3:1 banners, approved product reviews with seller replies,
-// ad destinations, orders in every status, and the months behind them (`history.ts`): orders over 112
-// days and 120 days of visit totals that fit them (T-180). Local development and presentations only;
+// ad destinations, orders in every status, and the months behind them (`history.ts`): orders and visit
+// totals that fit them (T-180), as far back as the store is old. `affiliate.ts` adds the affiliates,
+// `platform.ts` the subscriptions and the work in the Owner console. Local development and presentations only;
 // `seed.ts` (the e2e fixture) is untouched and both can live in one database.
 //
 // Everything that has a service goes through it (same validation, audit rows, outbox jobs and
@@ -26,9 +27,15 @@ import { and, asc, count, countDistinct, eq, inArray, like, sql } from "drizzle-
 import { addVariant, createProduct, getProduct } from "../seller/commerce/catalog.ts";
 import { checkoutShippingOptions, placeOrder, searchDestinationAreas } from "../seller/commerce/checkout.ts";
 import { createDb, platformDb, type Db } from "../client.ts";
-import { addProductMedia, addStoreImage, createCollection, createPage, setStoreLogo, updateStoreSettings } from "../storefront/content.ts";
+import { addProductMedia, addStoreImage, createCollection, createPage, saveStoreTheme, setStoreLogo, updateStoreProfile } from "../storefront/content.ts";
+import { offeredLook, THEMES } from "../storefront/theme.ts";
 import { runOnce } from "../ops/jobs/jobs.ts";
 import "../ops/jobs/notify.ts"; // registers the order e-mail handler
+import { captureCheckoutSession } from "../seller/commerce/abandoned.ts";
+import { markCodPaidOut } from "../seller/commerce/cod-payout.ts";
+import { saveVariantCosts } from "../seller/commerce/cost.ts";
+import { listCustomers } from "../seller/commerce/customers.ts";
+import { addCustomerNote, addOrderNote } from "../seller/commerce/notes.ts";
 import { checkReturn } from "../seller/commerce/order-endings.ts";
 import { adjustStock, applyProviderTransition, transitionOrder, type OrderAction } from "../seller/commerce/orders.ts";
 import { withStore } from "../platform/tenant.ts";
@@ -42,8 +49,8 @@ import { addBankAccount, BANK_ACCOUNT_STEP_UP, confirmBankTransfer } from "../pa
 import { FakeProviderCheck, PROVIDER_KEY_ACTION, saveProviderKey, setProviderCheckTransport } from "../payments/provider-accounts.ts";
 import { FAKE_AREAS, fakeProviders } from "../payments/providers.ts";
 import { saveFlashSale, savePromoHub, saveVoucher } from "../promotions/manage.ts";
-import { account, cart, membership, order, orderLine, orderStatusHistory, platformOperator, landingTrafficDaily, productTrafficDaily, session, stockAdjustment, store, storeMenu, storeTrafficDaily, systemLog, user, type OrderStatus } from "../schema.ts";
-import { bindSession, operatorScope, sellerContext, storefrontScope, type SellerScope } from "../platform/scoped.ts";
+import { account, cart, membership, order, orderLine, orderStatusHistory, page as pageTable, platformOperator, landingTrafficDaily, productTrafficDaily, session, stockAdjustment, store, storeMenu, storeTrafficDaily, systemLog, user, variant, product, type OrderStatus } from "../schema.ts";
+import { bindSession, operatorScope, sellerContext, storefrontScope, type SellerScope, type StorefrontScope } from "../platform/scoped.ts";
 import { grantAsSystem } from "../ops/capabilities-grants.ts";
 import { LOCAL_SEED_OPERATOR_CAPABILITIES } from "../ops/capabilities-bootstrap.ts";
 import { pickupTimes } from "../shipping/courier-rules.ts";
@@ -57,9 +64,11 @@ import { createLandingPage, getLandingPage, newBlock, publishLandingPage, saveDr
 import { saveMenu, type MenuItemInput } from "../storefront/menus.ts";
 import { answerReview, listReviews, setReviewStatus, submitReview } from "../storefront/reviews.ts";
 import { setCartLine } from "../storefront/storefront.ts";
-import { DEMO_AFFILIATE, demoAffiliate, demoClick, joinDemoProgramme, settleDemoCommissions } from "./affiliate.ts";
-import { HISTORY_ORDERS, pickOrigin, planHistory, planTraffic, type Origin } from "./history.ts";
-import { DEMO_ADMIN, DEMO_BUYERS, DEMO_EMAIL_DOMAIN, DEMO_PASSWORD, DEMO_SLUG_PREFIX, DEMO_STORES, DEMO_VIDEO_ID, demoPages, INCOMPLETE_ADDRESS_BUYER, NO_COD_AREA_INDEX, type DemoStore, type DemoProduct } from "./data.ts";
+import { jakartaDate } from "../billing/period.ts";
+import { DEMO_AFFILIATES, demoAffiliates, demoClick, joinDemoProgramme, settleDemoCommissions } from "./affiliate.ts";
+import { demoAgeDays, demoTimeline, resetDemoConsole, seedDemoBilling, seedDemoConsole, type DemoAccount } from "./platform.ts";
+import { pickOrigin, planHistory, planTraffic, type Origin } from "./history.ts";
+import { DEMO_ADMIN, DEMO_BUYERS, DEMO_EMAIL_DOMAIN, DEMO_FINANCE, DEMO_PASSWORD, DEMO_SLUG_PREFIX, DEMO_STORES, DEMO_VIDEO_ID, INCOMPLETE_ADDRESS_BUYER, NO_COD_AREA_INDEX, type DemoStore, type DemoProduct } from "./data.ts";
 import { initialsOf, placeholderPng } from "./png.ts";
 
 export type SeedDemoOptions = {
@@ -71,8 +80,10 @@ export type SeedDemoOptions = {
   imageSize?: number;
   /** Subset of `DEMO_STORES` to seed (tests use one or two to stay fast). */
   stores?: DemoStore[];
-  /** Past orders per store besides the 16 of the plan; defaults to `HISTORY_ORDERS` (tests use fewer to stay fast). */
+  /** Past orders per store besides the 16 of the plan; defaults to `DemoStore.history` (tests use fewer to stay fast). */
   history?: number;
+  /** Also the Bukalaris side (`platform.ts`): paid terms, a store past due, one in its trial, cases and approvals. On for the command line; off by default, because approvals and cases outlive the stores of a shared test database. */
+  platform?: boolean;
   log?: (line: string) => void;
   /** App-role connection (`bukalaris_app`) for tenant services. Derived on the same local database when omitted. */
   appDb?: Db;
@@ -231,7 +242,7 @@ const isFkViolation = (err: unknown) => (err as { cause?: { code?: string } })?.
 async function resetDemo(db: Db, ownerDb: Db, storeIds: number[], mediaRoot: string, log: (s: string) => void) {
   const ids = sql.join(storeIds.map((id) => sql`${id}`), sql`, `);
   const demoStoreGuard = sql`select id from public.store where id in (${ids}) and slug like ${`${DEMO_SLUG_PREFIX}%`}`;
-  const demoUsers = sql`select id from "user" where email like ${`%@${DEMO_EMAIL_DOMAIN}`} and email <> ${DEMO_AFFILIATE.email}`; // the affiliate account stays (affiliate.ts)
+  const demoUsers = sql`select id from "user" where email like ${`%@${DEMO_EMAIL_DOMAIN}`} and email not in (${sql.join(Object.values(DEMO_AFFILIATES).map((a) => sql`${a.email}`), sql`, `)})`; // the affiliate accounts stay (affiliate.ts)
   // Payment evidence (T-49) is append-only and the platform role cannot delete it: an owner-side function removes the demo stores' rows.
   // Subscription billing evidence (T-50) is append-only too: its own owner-side reset removes the demo stores' rows (invoices, attempts, events, notices, subscription).
   const PAYMENT_TABLES = ["digital_grant", "product_access_item", "product_access_note", "store_terms_acceptance", "bank_transfer_confirmation", "payment_proof", "order_bank_transfer", "store_bank_account", "store_bank_transfer", "order_seller_refund", "payment_attempt", "payment_attempt_event", "payment_callback", "payment_observation", "late_payment_obligation", "payment_manual_confirmation", "payment_anomaly", "store_subscription", "store_vip", "subscription_faktur", "subscription_transfer_claim", "subscription_transfer_correction", "subscription_invoice", "subscription_payment_attempt", "subscription_payment_callback", "subscription_event", "subscription_notice"];
@@ -278,6 +289,7 @@ async function resetDemo(db: Db, ownerDb: Db, storeIds: number[], mediaRoot: str
   }
   if (pending.length > 0) throw new Error(`seed-demo: reset could not clear ${pending.join(", ")}`);
   await ownerDb.execute(sql`select reset_demo_shipping(array[${ids}]::bigint[])`); // owner connection only; the orders that referenced the accounts are gone (T-48)
+  await resetDemoConsole(ownerDb, demoUsers);
   await db.execute(sql`delete from audit_log where actor_user_id in (${demoUsers})`);
   await db.execute(sql`delete from store where id in (${ids})`);
   await db.execute(sql`delete from "user" where id in (${demoUsers})`); // account/session/operator rows cascade
@@ -353,18 +365,27 @@ export async function seedDemo(db: Db, opts: SeedDemoOptions = {}): Promise<Seed
       }
     };
 
-    const adminId = await makeUser(DEMO_ADMIN.email, DEMO_ADMIN.name);
-    await db.insert(platformOperator).values({ userId: adminId });
-    await grantAsSystem(db, { userId: adminId, capabilities: LOCAL_SEED_OPERATOR_CAPABILITIES, source: "system_bootstrap", reason: "local demo seed (docs/tracks/t60-capabilities.md)" });
-    const op = (await operatorScope(db, adminId))!;
+    const makeOperator = async (who: { email: string; name: string }, capabilities: readonly (typeof LOCAL_SEED_OPERATOR_CAPABILITIES)[number][]) => {
+      const id = await makeUser(who.email, who.name);
+      await db.insert(platformOperator).values({ userId: id });
+      await grantAsSystem(db, { userId: id, capabilities, source: "system_bootstrap", reason: "local demo seed (docs/tracks/t60-capabilities.md)" });
+      return (await operatorScope(db, id))!;
+    };
+    const op = await makeOperator(DEMO_ADMIN, LOCAL_SEED_OPERATOR_CAPABILITIES);
+    const accounts: DemoAccount[] = [];
     const { version: termsVersion } = await currentSellerTerms(appDb);
 
-    const affiliateId = await demoAffiliate(db, appDb, hash);
+    const affiliateIds = await demoAffiliates(db, appDb, stores.map((s) => s.slug), hash);
     const phoneUse = new Map<string, number>(); // checkout rate limit: 10 orders per phone per 10 minutes
     let storeIndex = 0;
+    // The ids are made up: once the past orders have sent their simulated signals the destinations are switched off, or every storefront page would load real ad scripts that refuse them.
+    const pixelsOff: (() => Promise<void>)[] = [];
     const trackTargets: { owner: SellerScope; orderId: number }[] = [];
     for (const s of stores) {
       const rng = prng(1000 + storeIndex++);
+      const { openedAt } = demoTimeline(s.billing);
+      const age = demoAgeDays(s.billing);
+      const opened = (daysAgo: number) => Math.min(daysAgo, age - 1); // nothing happens before the store was there
       const ownerId = await makeUser(s.owner.email, s.owner.name);
       const staffId = await makeUser(s.staff.email, s.staff.name);
       const storeId = await createStore(op, { slug: s.slug, name: s.name, ownerUserId: ownerId });
@@ -376,8 +397,8 @@ export async function seedDemo(db: Db, opts: SeedDemoOptions = {}): Promise<Seed
       const owner = bindSession(await scopeOf(ownerId, storeId), seedSessionId);
       const staff = await scopeOf(staffId, storeId);
 
-      // Store profile, theme, accent and logo.
-      await updateStoreSettings(owner, { name: s.name, description: s.description, whatsapp: s.whatsapp, theme: s.theme, template: s.template, accent: s.accent });
+      // Store profile with the contact of the footer, and logo; the look follows when the pictures and collections it points at are there.
+      await updateStoreProfile(owner, { name: s.name, description: s.description, whatsapp: s.whatsapp, ...s.contact, instagram: "", tiktok: "" });
       const logoBytes = await loadDemoImage(s.slug, "logo.webp", () => placeholderPng({ hue: s.hue, initials: initialsOf(s.name), size: placeholderSize }), forcePlaceholder);
       await setStoreLogo(owner, logoBytes, persist);
 
@@ -403,28 +424,28 @@ export async function seedDemo(db: Db, opts: SeedDemoOptions = {}): Promise<Seed
       // Drop the temporary seed session once step-up writes are done.
       await db.delete(session).where(eq(session.id, seedSessionId));
 
-      // Catalog with real product images (none for drafts; two angles for the first three active products).
+      // Catalog with real product images (none for drafts; two angles for the first three active products). Lists show the newest first, so the flagship is made last.
       const catalog: { productId: number; slug: string; variantIds: number[]; prices: number[]; stocks: number[]; weightGrams: number[]; coverMediaId: number | null; active: boolean; tags: string[] }[] = [];
-      let activeIndex = 0;
-      for (const [i, p] of s.products.entries()) {
+      const activeSlugs = s.products.filter((p) => !p.draft).map((p) => p.slug);
+      for (const [i, p] of [...s.products.entries()].reverse()) {
         const [first, ...rest] = p.variants;
-        // Fictional catalog: no per-variant weights are listed, so every demo variant weighs 300 g.
-        const withWeight = (v: (typeof p.variants)[number]) => ({ ...v, weightGrams: v.weightGrams ?? 300 });
+        const withWeight = (v: (typeof p.variants)[number]) => ({ ...v, weightGrams: v.weightGrams ?? p.weight ?? 300 });
         const productId = await createProduct(owner, { title: p.title, slug: p.slug, description: p.description, status: p.draft ? "draft" : "active", variant: withWeight(first!) });
         for (const v of rest) await addVariant(owner, productId, withWeight(v));
         const variants = (await getProduct(owner, productId))!.variants;
         let coverMediaId: number | null = null;
         if (!p.draft) {
-          const angles = activeIndex < 3 ? 2 : 1;
+          const angles = activeSlugs.indexOf(p.slug) < 3 ? 2 : 1;
           for (let k = 0; k < angles; k++) {
             const fileName = k === 0 ? `${p.slug}.webp` : `${p.slug}-2.webp`;
             const bytes = await loadDemoImage(s.slug, fileName, () => placeholderPng({ hue: s.hue + i * 9, initials: initialsOf(p.title), size: placeholderSize, flip: k === 1 }), forcePlaceholder, k === 0 ? p.crop : undefined);
             const uploaded = await addProductMedia(owner, productId, bytes, k === 0 ? p.title : `${p.title} (tampak lain)`, persist);
             if (k === 0) coverMediaId = uploaded.id;
           }
-          activeIndex++;
         }
-        catalog.push({
+        // What it cost, before the first sale: a sale keeps the cost of its day. The last active product has none yet, so the seller sees that the profit is not complete.
+        if (p.slug !== activeSlugs.at(-1)) await saveVariantCosts(owner, productId, variants.map((v) => ({ variantId: v.id, cost: String(Math.round((v.price * s.costShare) / 500) * 500) })));
+        catalog.unshift({
           productId,
           slug: p.slug,
           variantIds: variants.map((v) => v.id),
@@ -445,7 +466,7 @@ export async function seedDemo(db: Db, opts: SeedDemoOptions = {}): Promise<Seed
         createdCollections.push({ id, key: c.key, title: c.title, slug: c.slug });
       }
       const createdPages: { id: number; slug: string; title: string }[] = [];
-      for (const pg of demoPages(s)) {
+      for (const pg of s.pages) {
         const id = await createPage(owner, { ...pg, status: "published" });
         createdPages.push({ id, slug: pg.slug, title: pg.title });
       }
@@ -454,39 +475,63 @@ export async function seedDemo(db: Db, opts: SeedDemoOptions = {}): Promise<Seed
       const lpProduct = catalog.find((p) => p.active)!;
       const lpId = await createLandingPage(owner, { title: s.landing.title, slug: s.landing.slug });
       const lpImage = async (name: string, alt: string) => (await addStoreImage(owner, await loadDemoImage(s.slug, `${name}.webp`, () => placeholderPng({ hue: s.hue + 30, initials: initialsOf(s.name), size: placeholderSize }), forcePlaceholder), alt, persist)).id;
+      const pictures = new Map<string, number>();
+      for (const [name, alt] of [["lp-hero", s.landing.headline], ["lp-detail", s.landing.detailCaption], ["lp-video", "Sampul contoh video produk"], [s.story.image, s.story.title || s.landing.detailCaption]] as const) if (!pictures.has(name)) pictures.set(name, await lpImage(name, alt));
+      // Articles, oldest first and dated back, each with its own picture.
+      for (const p of [...s.posts].reverse()) {
+        const crop = s.products.find((x) => x.slug === p.picture)?.crop;
+        const bytes = await loadDemoImage(s.slug, `${p.picture}.webp`, () => placeholderPng({ hue: s.hue + 50, initials: initialsOf(p.title), size: placeholderSize }), forcePlaceholder, crop);
+        const coverMediaId = (await addStoreImage(owner, bytes, p.alt, persist)).id;
+        const id = await createPage(owner, { kind: "post", title: p.title, slug: p.slug, body: p.body, category: p.category, coverMediaId, status: "published" });
+        const day = wib(-p.daysAgo, 9, 0);
+        await db.update(pageTable).set({ firstPublishedAt: day, publishedAt: day }).where(eq(pageTable.id, id));
+      }
       const lpBlocks: LandingBlock[] = [
-        { ...(newBlock("hero", "demohero") as Extract<LandingBlock, { type: "hero" }>), headline: s.landing.headline, subheadline: s.landing.subheadline, mediaId: await lpImage("lp-hero", s.landing.headline) },
+        { ...(newBlock("hero", "demohero") as Extract<LandingBlock, { type: "hero" }>), headline: s.landing.headline, subheadline: s.landing.subheadline, mediaId: pictures.get("lp-hero")! },
         { ...(newBlock("signs", "demosgn1") as Extract<LandingBlock, { type: "signs" }>), title: s.landing.signsTitle, items: s.landing.signs },
         { ...(newBlock("benefits", "demoben1") as Extract<LandingBlock, { type: "benefits" }>), title: s.landing.benefitsTitle, items: s.landing.benefits },
-        { ...(newBlock("image", "demoimg1") as Extract<LandingBlock, { type: "image" }>), mediaId: await lpImage("lp-detail", s.landing.detailCaption), caption: s.landing.detailCaption },
-        { ...(newBlock("video", "demovid1") as Extract<LandingBlock, { type: "video" }>), videoId: DEMO_VIDEO_ID, title: "Contoh video produk", mediaId: await lpImage("lp-video", "Sampul contoh video produk") },
+        { ...(newBlock("image", "demoimg1") as Extract<LandingBlock, { type: "image" }>), mediaId: pictures.get("lp-detail")!, caption: s.landing.detailCaption },
+        { ...(newBlock("video", "demovid1") as Extract<LandingBlock, { type: "video" }>), videoId: DEMO_VIDEO_ID, title: "Contoh video produk", mediaId: pictures.get("lp-video")! },
         { ...(newBlock("steps", "demostp1") as Extract<LandingBlock, { type: "steps" }>), title: s.landing.stepsTitle, items: s.landing.steps },
         { ...(newBlock("testimonials", "demotes1") as Extract<LandingBlock, { type: "testimonials" }>), title: s.landing.testimonialsTitle, items: s.landing.testimonials.map((t) => ({ ...t, mediaId: null })) },
         { ...(newBlock("guarantee", "demogua1") as Extract<LandingBlock, { type: "guarantee" }>), title: "", items: s.landing.guarantee },
         { ...(newBlock("order", "demoord1") as Extract<LandingBlock, { type: "order" }>), productId: lpProduct.productId, title: s.landing.orderTitle, note: s.landing.orderNote },
       ];
       const lp = (await getLandingPage(owner, lpId))!;
-      const lpRevision = await saveDraft(owner, lpId, lp.draft.id, { version: 1, design: { accent: s.accent, fontScale: "regular" }, blocks: lpBlocks });
+      const lpRevision = await saveDraft(owner, lpId, lp.draft.id, { version: 1, design: { accent: s.accent, fontScale: s.landing.fontScale }, blocks: lpBlocks });
       await publishLandingPage(owner, lpId, lpRevision);
       await createFeedToken(owner);
-      if (s.signals) {
-        const token = (provider: string) => (tokens ? `demo-${provider}-token-not-real` : undefined);
-        if (s.signals.meta) await saveDestination(owner, "meta", { pixelId: s.signals.meta, token: token("meta"), testEventCode: "TEST_DEMO", enabled: true });
-        if (s.signals.tiktok) await saveDestination(owner, "tiktok", { pixelId: s.signals.tiktok, token: token("tiktok"), testEventCode: "TEST_DEMO", enabled: true });
-        if (s.signals.google) await saveDestination(owner, "google", { pixelId: s.signals.google.tagId, conversionLabel: s.signals.google.label, enabled: true });
-      }
+      await saveStoreTheme(owner, {
+        template: s.template,
+        theme: s.theme,
+        accent: s.accent,
+        look: offeredLook(s.template, { ...THEMES[s.template].look, ...s.look }),
+        content: {
+          announcement: s.announcement,
+          featured: createdCollections.find((c) => c.key === s.featured)!.id,
+          story: { mediaId: s.story.title ? pictures.get(s.story.image)! : null, title: s.story.title, text: s.story.text },
+        },
+      }, null);
+      const saveSignals = async (enabled: boolean) => {
+        const token = (provider: string) => (tokens && enabled ? `demo-${provider}-token-not-real` : undefined); // left out, the stored one stays
+        if (s.signals?.meta) await saveDestination(owner, "meta", { pixelId: s.signals.meta, token: token("meta"), testEventCode: "TEST_DEMO", enabled });
+        if (s.signals?.tiktok) await saveDestination(owner, "tiktok", { pixelId: s.signals.tiktok, token: token("tiktok"), testEventCode: "TEST_DEMO", enabled });
+        if (s.signals?.google) await saveDestination(owner, "google", { pixelId: s.signals.google.tagId, conversionLabel: s.signals.google.label, enabled });
+      };
+      await saveSignals(true);
+      pixelsOff.push(() => saveSignals(false));
 
       // Orders through the storefront cart + hosted checkout (COD and store bank transfer), then seller transitions, then back-dating.
       // Placed before creating today's live flash sale and free-shipping threshold so historical orders do not consume live flash stock caps.
       const sf = (await storefrontScope(appDb, s.slug))!;
       for (const kw of ["bandung", "jakarta", "surabaya", "wamena"]) await searchDestinationAreas(kw, fakeProviders.shipping, sf);
       const sellable = catalog.filter((p) => p.active);
-      const affiliateLinks = await joinDemoProgramme(appDb, owner, affiliateId, s.slug, sellable[0]!.productId);
+      const affiliateLinks = await joinDemoProgramme(appDb, owner, affiliateIds, s.slug, sellable[0]!.productId);
       let referred = 0; // the affiliate's links take turns
       const byAffiliate = prng(9000 + storeIndex); // apart from both others
       const origins = prng(5000 + storeIndex); // apart from `rng`, whose sequence decides the plan below
       // Promotions: the public voucher is old enough for the past orders that used it; the running flash sale is made after the orders.
-      const voucherFrom = Date.now() - 80 * DAY_MS;
+      const voucherFrom = Date.now() - opened(80) * DAY_MS;
       const voucher = await saveVoucher(owner, {
         ...s.promo.voucher,
         scope: "all",
@@ -501,24 +546,24 @@ export async function seedDemo(db: Db, opts: SeedDemoOptions = {}): Promise<Seed
       let voucherLeft = 40;
 
       // One product draws views and never sells, two run low (both outside the flash sale, whose stock caps need the stock).
-      const flashSlugs = new Set(s.promo.flash.items.map((i) => i.productSlug));
+      const flashSlugs = new Set((s.promo.flash?.items ?? []).map((i) => i.productSlug));
       const plain = sellable.slice(3).filter((p) => !flashSlugs.has(p.slug));
       const unsold = plain[0]!;
       const runningLow = plain.slice(-2);
       const selling = sellable.filter((p) => p !== unsold);
 
       // The past: the seller restocked what it sold, so the stock of `data.ts` is what remains for the plan.
-      const history = planHistory(origins, s, storeIndex, selling, opts.history ?? HISTORY_ORDERS);
+      const history = planHistory(origins, s, storeIndex, selling, opts.history ?? s.history, age);
       const sold = new Map<number, number>();
       for (const l of history.flatMap((h) => h.lines)) {
         const id = selling[l.product]!.variantIds[l.variant]!;
         sold.set(id, (sold.get(id) ?? 0) + l.quantity);
       }
       for (const [variantId, units] of sold) await adjustStock(owner, variantId, { delta: units, reason: "Stok masuk dari pemasok (data demo)" });
-      await db.update(stockAdjustment).set({ createdAt: wib(119, 9, 0) }).where(eq(stockAdjustment.storeId, storeId));
+      await db.update(stockAdjustment).set({ createdAt: wib(opened(119), 9, 0) }).where(eq(stockAdjustment.storeId, storeId));
 
       const placed: { orderId: number; createdAt: Date; origin: Origin; productIds: number[] }[] = [];
-      const planCompleted: number[] = [];
+      let planCompleted = 0;
       const place = async (o: { target: Target; createdAt: Date; buyer: (typeof DEMO_BUYERS)[number]; isCod: boolean; lines: { p: (typeof catalog)[number]; vi: number; quantity: number }[]; origin: Origin; mayUseVoucher?: boolean }) => {
         const { buyer, isCod, createdAt } = o;
         if ((phoneUse.get(buyer.phone) ?? 0) >= 9) {
@@ -538,7 +583,7 @@ export async function seedDemo(db: Db, opts: SeedDemoOptions = {}): Promise<Seed
         const area = FAKE_AREAS[buyer.areaIndex]!;
         const courier = isCod || rng() < 0.5 ? "JNE" : "SiCepat";
         const quote = await checkoutShippingOptions(sf, area.id, { lines: o.lines.map((l) => ({ quantity: l.quantity, weightGrams: l.p.weightGrams[l.vi]! })), subtotal }, fakeProviders.shipping);
-        const affiliateOrder = affiliateLinks !== null && createdAt.getTime() > Date.now() - 75 * DAY_MS && byAffiliate() < 0.25;
+        const affiliateOrder = affiliateLinks.length > 0 && createdAt.getTime() > Date.now() - 75 * DAY_MS && byAffiliate() < 0.15 + 0.05 * affiliateLinks.length;
         const viaLink = affiliateOrder ? affiliateLinks[referred++ % affiliateLinks.length] : undefined;
         const { orderId } = await placeOrder(
           appDb,
@@ -593,6 +638,7 @@ export async function seedDemo(db: Db, opts: SeedDemoOptions = {}): Promise<Seed
       // An ended flash sale with results: made live for the orders of its three days, then moved to when it was.
       const flashFrom = wib(47, 0, 0).getTime();
       const flashTo = flashFrom + 3 * DAY_MS;
+      const hadFlash = s.promo.flash !== undefined && age > 50;
       const pastFlash = {
         title: "Flash Sale Gajian",
         status: "active" as const,
@@ -608,11 +654,11 @@ export async function seedDemo(db: Db, opts: SeedDemoOptions = {}): Promise<Seed
 
       // Placed oldest first, so order numbers (the list's newest-first sort) follow the back-dated times.
       const planned = [
-        ...ORDER_PLAN.map((plan, n) => ({ plan, n, past: undefined, createdAt: wib(between(rng, plan.days[0], plan.days[1]), between(rng, 8, 20), between(rng, 0, 59)) })),
+        ...ORDER_PLAN.map((plan, n) => ({ plan, n, past: undefined, createdAt: wib(opened(between(rng, plan.days[0], plan.days[1])), between(rng, 8, 20), between(rng, 0, 59)) })),
         ...history.map((past) => ({ plan: undefined, n: -1, past, createdAt: past.createdAt })),
       ].sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime());
       for (const { plan, n, past, createdAt } of planned) {
-        const inFlash = createdAt.getTime() >= flashFrom && createdAt.getTime() < flashTo;
+        const inFlash = hadFlash && createdAt.getTime() >= flashFrom && createdAt.getTime() < flashTo;
         if (inFlash !== pastFlashOpen) await pastFlashWindow(inFlash);
         if (past) {
           await place({
@@ -638,7 +684,7 @@ export async function seedDemo(db: Db, opts: SeedDemoOptions = {}): Promise<Seed
 
         // 1–3 lines from variants that still have stock (checkout decrements; cancellations restock later).
         // Anchor the first three completed orders on the store's top three products so their PDPs always receive real reviews.
-        const anchor = plan.target === "completed" && planCompleted.length < 3 ? selling[planCompleted.length] : undefined;
+        const anchor = plan.target === "completed" && planCompleted < 3 ? selling[planCompleted] : undefined;
         let left = between(rng, 1, 3);
         const lines: { p: (typeof catalog)[number]; vi: number; quantity: number }[] = [];
         for (const p of [...(anchor ? [anchor] : []), ...selling.filter((x) => x !== anchor).sort(() => rng() - 0.5)]) {
@@ -649,11 +695,12 @@ export async function seedDemo(db: Db, opts: SeedDemoOptions = {}): Promise<Seed
           lines.push({ p, vi, quantity });
           if (--left === 0) break;
         }
-        const orderId = await place({ target: plan.target, createdAt, buyer, isCod, lines, origin: pickOrigin(origins, s) });
-        if (plan.target === "completed") planCompleted.push(orderId);
+        await place({ target: plan.target, createdAt, buyer, isCod, lines, origin: pickOrigin(origins, s) });
+        if (plan.target === "completed") planCompleted++;
       }
       if (pastFlashOpen) await pastFlashWindow(false);
-      if (affiliateLinks) await settleDemoCommissions(opts.ownerDb ?? db, appDb, owner, affiliateId);
+      await settleDemoCommissions(opts.ownerDb ?? db, appDb, owner, affiliateIds, s.slug, s.bank);
+      await seedDesk(s, storeId, owner, staff, sf);
 
       // Two products nearly gone, so "stok menipis" has something to show.
       for (const p of runningLow)
@@ -668,6 +715,7 @@ export async function seedDemo(db: Db, opts: SeedDemoOptions = {}): Promise<Seed
         s,
         placed,
         [...selling.map((p, i) => ({ id: p.productId, interest: 1 / (i + 1.5), sells: true })), { id: unsold.productId, interest: 0.3, sells: false }],
+        age,
       );
       await withStore(appDb, storeId, async (tx) => {
         await tx.insert(storeTrafficDaily).values(traffic.days.map((d) => ({ storeId, ...d })));
@@ -678,33 +726,40 @@ export async function seedDemo(db: Db, opts: SeedDemoOptions = {}): Promise<Seed
         if (onLanding.size) await tx.insert(landingTrafficDaily).values([...onLanding].map(([day, visits]) => ({ storeId, landingPageId: lpId, day, visits })));
       });
 
-      // T-170: product reviews submitted from real completed demo orders, approved and answered through the T-170 service.
-      const completedLines = await withStore(appDb, storeId, (tx) =>
+      // T-170: product reviews from completed orders that hold the product they are about, one review per order; approved and answered through the service, then dated a few days after the parcel came.
+      const bought = await withStore(appDb, storeId, (tx) =>
         tx
-          .select({ orderId: orderLine.orderId, variantId: orderLine.variantId })
+          .select({ orderId: orderLine.orderId, variantId: orderLine.variantId, productId: variant.productId, doneAt: order.updatedAt })
           .from(orderLine)
           .innerJoin(order, and(eq(order.storeId, orderLine.storeId), eq(order.id, orderLine.orderId)))
-          .where(and(eq(orderLine.storeId, storeId), inArray(orderLine.orderId, planCompleted)))
-          .orderBy(asc(orderLine.orderId), asc(orderLine.variantId)),
+          .innerJoin(variant, and(eq(variant.storeId, orderLine.storeId), eq(variant.id, orderLine.variantId)))
+          .where(and(eq(orderLine.storeId, storeId), eq(order.status, "completed")))
+          .orderBy(asc(order.createdAt), asc(orderLine.variantId)),
       );
-      const reviewSpecs = s.reviews.slice(0, completedLines.length);
-      const reviewReplyByKey = new Map<string, { waiting: boolean; reply?: string }>();
-      for (const [idx, rev] of reviewSpecs.entries()) {
-        const line = completedLines[idx]!;
-        await submitReview(appDb, { storeId, orderId: line.orderId }, { variantId: line.variantId, rating: rev.rating, body: rev.body });
-        reviewReplyByKey.set(`${line.orderId}:${rev.body}`, { waiting: Boolean(rev.waiting), reply: rev.reply });
+      const reviewed = new Set<number>();
+      const written = new Map<string, { spec: DemoStore["reviews"][number]; doneAt: Date }>();
+      for (const spec of s.reviews) {
+        const productId = catalog.find((c) => c.slug === spec.product)!.productId;
+        const free = bought.filter((l) => l.productId === productId && !reviewed.has(l.orderId));
+        const line = spec.waiting ? free.at(-1) : free[Math.floor(free.length / 2)];
+        if (!line) continue;
+        reviewed.add(line.orderId);
+        await submitReview(appDb, { storeId, orderId: line.orderId }, { variantId: line.variantId, rating: spec.rating, body: spec.body });
+        written.set(`${line.orderId}:${spec.body}`, { spec, doneAt: line.doneAt });
       }
-      const listedReviews = await listReviews(owner, { limit: 50 });
-      for (const r of listedReviews.reviews) {
-        const spec = reviewReplyByKey.get(`${r.orderId}:${r.body}`);
-        if (!spec) continue;
-        if (!spec.waiting) await setReviewStatus(owner, r.id, "shown");
-        if (spec.reply) await answerReview(owner, r.id, spec.reply);
+      for (const r of (await listReviews(owner, { limit: 50 })).reviews) {
+        const w = written.get(`${r.orderId}:${r.body}`);
+        if (!w) continue;
+        if (!w.spec.waiting) await setReviewStatus(owner, r.id, "shown");
+        if (w.spec.reply) await answerReview(owner, r.id, w.spec.reply);
+        const at = plusHours(w.doneAt, 20 + (r.id % 40)).toISOString();
+        const answered = plusHours(w.doneAt, 26 + (r.id % 40)).toISOString();
+        await (opts.ownerDb ?? db).execute(sql`update public.product_review set created_at = ${at}::timestamptz, updated_at = ${w.spec.reply ? answered : at}::timestamptz, replied_at = case when replied_at is null then null else ${answered}::timestamptz end where id = ${r.id} and store_id = ${storeId}`);
       }
 
       // Promotions beside the voucher above: one running 7-day flash sale with stock cap, and an enabled promo hub with the 3:1 banner.
       const nowMs = Date.now();
-      const flashItems = s.promo.flash.items
+      const flashItems = (s.promo.flash?.items ?? [])
         .map((item) => {
           const prod = catalog.find((c) => c.slug === item.productSlug);
           const variantId = prod?.variantIds[item.variantIndex];
@@ -712,7 +767,7 @@ export async function seedDemo(db: Db, opts: SeedDemoOptions = {}): Promise<Seed
           return prod && variantId && remainingStock > 0 ? { variantId, salePriceIdr: item.salePriceIdr, stockCap: item.stockCap } : null;
         })
         .filter((x): x is { variantId: number; salePriceIdr: number; stockCap: number } => x !== null);
-      if (flashItems.length > 0) {
+      if (s.promo.flash && flashItems.length > 0) {
         await saveFlashSale(owner, {
           title: s.promo.flash.title,
           startsAt: new Date(nowMs - 60_000),
@@ -730,32 +785,29 @@ export async function seedDemo(db: Db, opts: SeedDemoOptions = {}): Promise<Seed
         subtitle: s.promo.hubSubtitle,
         bannerMediaId: bannerMedia.id,
         bannerCtaLabel: s.promo.bannerCtaLabel,
-        bannerCtaHref: `/collections/${createdCollections[0]!.slug}`,
+        bannerCtaHref: `/kategori/${createdCollections[0]!.slug}`,
         freeShipEnabled: true,
         freeShipThresholdIdr: s.promo.freeShipThresholdIdr,
         percentRounding: "floor",
         featuredCollectionIds: createdCollections.slice(0, 2).map((c) => c.id),
       });
 
-      // T-170: natural Indonesian header (with collection submenu) and footer navigation menus.
-      const pageBySlug = (slugVal: string) => createdPages.find((p) => p.slug === slugVal)!;
+      // T-170: header and footer in the store's own words: collections under one heading, or beside each other where the store has no `menu.group`.
+      const page = (slugVal: string): MenuItemInput => {
+        const p = createdPages.find((x) => x.slug === slugVal)!;
+        return { label: p.title, target: "page", targetId: p.id, children: [] };
+      };
+      const collectionItems = createdCollections.map((c) => ({ label: c.title, target: "collection" as const, targetId: c.id }));
+      const landingItem: MenuItemInput = { label: s.menu.landing, target: "landing", targetId: lpId, children: [] };
+      const guideItem: MenuItemInput = { ...page(s.pages.at(-1)!.slug), label: s.menu.guide };
       const headerItems: MenuItemInput[] = [
-        { label: "Beranda", target: "home", children: [] },
-        {
-          label: "Koleksi",
-          target: "products",
-          children: createdCollections.map((c) => ({ label: c.title, target: "collection" as const, targetId: c.id })),
-        },
-        { label: "Promo", target: "promo", children: [] },
-        { label: "Penawaran Spesial", target: "landing", targetId: lpId, children: [] },
-        { label: "Cara Belanja", target: "page", targetId: pageBySlug("cara-belanja").id, children: [] },
+        ...(s.menu.group ? [{ label: s.menu.group, target: "products" as const, children: collectionItems }] : collectionItems.map((c) => ({ ...c, children: [] }))),
+        landingItem,
+        ...(s.menu.group ? [{ label: "Promo", target: "promo" as const, children: [] }] : []),
+        guideItem,
+        { label: "Blog", target: "blog", children: [] },
       ];
-      const footerItems: MenuItemInput[] = [
-        { label: "Tentang Kami", target: "page", targetId: pageBySlug("tentang-kami").id, children: [] },
-        { label: "Cara Belanja", target: "page", targetId: pageBySlug("cara-belanja").id, children: [] },
-        { label: "Kebijakan Pengembalian", target: "page", targetId: pageBySlug("kebijakan-pengembalian").id, children: [] },
-        { label: "Halaman Promo", target: "promo", children: [] },
-      ];
+      const footerItems: MenuItemInput[] = [...s.pages.map((p) => page(p.slug)), { label: "Promo", target: "promo", children: [] }];
       await saveMenu(owner, "header", headerItems);
       await saveMenu(owner, "footer", footerItems);
 
@@ -766,6 +818,9 @@ export async function seedDemo(db: Db, opts: SeedDemoOptions = {}): Promise<Seed
         await bookShipment(owner, shippable.id, { pickupType: "scheduled_pickup", pickupAt: slot, pickupVolume: "motor" });
         trackTargets.push({ owner, orderId: shippable.id });
       }
+      await db.update(store).set({ createdAt: openedAt }).where(eq(store.id, storeId));
+      await db.update(user).set({ createdAt: openedAt }).where(inArray(user.id, [ownerId, staffId]));
+      accounts.push({ name: s.name, slug: s.slug, billing: s.billing, storeId, owner, ownerEmail: s.owner.email, ownerName: s.owner.name });
       log(`seed-demo: ${s.name} (${s.slug}) ready — ${catalog.length} products, ${planned.length} orders`);
     }
 
@@ -790,6 +845,14 @@ export async function seedDemo(db: Db, opts: SeedDemoOptions = {}): Promise<Seed
     await settle();
     // The Purchase events of past orders happened when the order did.
     await db.execute(sql`update signal_event e set created_at = o.created_at from "order" o join store s on s.id = o.store_id where e.store_id = o.store_id and e.event_id = 'purchase:' || o.id and s.slug like ${`${DEMO_SLUG_PREFIX}%`}`);
+    for (const off of pixelsOff) await off();
+    if (opts.platform) {
+      // Last: a store that is past due soon refuses writes.
+      const finance = await makeOperator(DEMO_FINANCE, ["dashboard.read", "tenants.read", "audit.read", "cases.read", "cases.write", "finance.read", "billing.read", "billing.manage"]);
+      await seedDemoBilling(db, opts.ownerDb ?? db, finance, op, accounts);
+      const disputing = affiliateIds.raka;
+      await seedDemoConsole(finance, op, accounts, disputing ? [{ id: disputing, slug: "demo-glow-skin" }] : []);
+    }
     await demoLogs(db);
     const c = await counts(db, appDb);
     log(`seed-demo: done — ${c.stores} stores, ${c.users} users, ${c.products} products, ${c.media} images, ${c.logos} logos, ${c.orders} orders (${c.statuses.length} statuses), ${c.vouchers} vouchers, ${c.flashSales} flash sales, ${c.reviews} reviews, ${jobsDone} jobs settled${jobsFailed ? `, ${jobsFailed} failed` : ""}`);
@@ -798,6 +861,38 @@ export async function seedDemo(db: Db, opts: SeedDemoOptions = {}): Promise<Seed
     setBookingAdapter(null);
     setProviderCheckTransport(null);
     await closeAppDb();
+  }
+}
+
+const ORDER_NOTES = ["Pembeli minta dikirim sebelum jam 12, rumahnya kosong sorenya.", "Sudah di-WA, alamatnya yang pagar hijau sebelah warung.", "Bungkus kado, kartu ucapan sudah ditulis."];
+const CUSTOMER_NOTES = ["Langganan. Biasanya minta nota dimasukkan ke paket.", "Pernah salah kirim ukuran, ongkir baliknya kita yang bayar."];
+
+/** The rest of a seller's desk: notes, COD money that came in, and checkouts that were left half-way. */
+async function seedDesk(s: DemoStore, storeId: number, owner: SellerScope, staff: SellerScope, sf: StorefrontScope) {
+  const recent = await withStore(owner.exec, storeId, (tx) => tx.select({ id: order.id, status: order.status, method: order.paymentMethod, paidAt: order.paidAt }).from(order).where(eq(order.storeId, storeId)).orderBy(asc(order.createdAt)));
+  const open = recent.filter((o) => o.status === "processing" || o.status === "placed" || o.status === "shipped");
+  for (const [i, o] of open.slice(-3).entries()) await addOrderNote(i % 2 ? owner : staff, o.id, { body: ORDER_NOTES[i]! });
+  const { customers } = await listCustomers(owner, { sort: "orders" });
+  for (const [i, c] of customers.slice(0, 2).entries()) await addCustomerNote(i ? owner : staff, c.id, { body: CUSTOMER_NOTES[i]! });
+
+  // Couriers pay COD out weekly: everything older than nine days has come in, the last days still wait.
+  const weeks = new Map<number, number[]>();
+  for (const o of recent) {
+    if (o.method !== "cod" || o.status !== "completed" || !o.paidAt) continue;
+    const week = Math.floor((Date.now() - o.paidAt.getTime()) / DAY_MS / 7);
+    if (week >= 1) weeks.set(week, [...(weeks.get(week) ?? []), o.id]);
+  }
+  for (const [week, orderIds] of weeks) {
+    const receivedOn = jakartaDate(new Date(Date.now() - (week * 7 - 3) * DAY_MS));
+    await markCodPaidOut(owner, { orderIds, receivedOn, courierRef: `JNE-COD-${receivedOn.replaceAll("-", "")}` });
+  }
+
+  const [first, second] = await withStore(owner.exec, storeId, (tx) => tx.select({ id: variant.id }).from(variant).innerJoin(product, and(eq(product.storeId, variant.storeId), eq(product.id, variant.productId))).where(and(eq(variant.storeId, storeId), eq(product.status, "active"), sql`${variant.stock} > 5`)).orderBy(asc(variant.id)).limit(2));
+  for (const [i, v] of [first, second].entries()) {
+    if (!v) continue;
+    const buyer = DEMO_BUYERS[i + 2]!;
+    const cartId = await setCartLine(sf, undefined, { variantId: v.id, quantity: 1 }, "add", "whatsapp");
+    await captureCheckoutSession(owner.exec, cartId, { buyerName: buyer.name, buyerPhone: buyer.phone, buyerEmail: i ? "" : (buyer.email ?? ""), shippingAddress: i ? "" : buyer.address });
   }
 }
 
@@ -826,7 +921,7 @@ async function demoLogs(db: Db) {
     { level: "warn", message: "demo: ongkir provider lambat, memakai percobaan ulang", module: "checkout", time: new Date(now - 52 * 60_000), fields: { operation: "shippingOptions", provider: "mengantar", duration_ms: 4120, store_id: sid(0), route: "/checkout" } },
     { level: "error", message: "demo: stok tidak cukup saat checkout", module: "checkout", time: new Date(now - 47 * 60_000), fields: { operation: "placeOrder", code: "out_of_stock", store_id: sid(1), route: "/checkout" } },
     { level: "warn", message: "demo: percobaan masuk melebihi batas", module: "auth", time: new Date(now - 41 * 60_000), fields: { operation: "signIn", code: "rate_limited", route: "/login", status: 429 } },
-    { level: "error", message: "demo: halaman produk gagal dirender", module: "storefront.catalog", time: new Date(now - 33 * 60_000), fields: { operation: "render", error_name: "TypeError", digest: "demo-1a2b3c", store_id: sid(2), route: "/s/[store]/products/[slug]", status: 500 } },
+    { level: "error", message: "demo: halaman produk gagal dirender", module: "storefront.catalog", time: new Date(now - 33 * 60_000), fields: { operation: "render", error_name: "TypeError", digest: "demo-1a2b3c", store_id: sid(2), route: "/s/[store]/produk/[slug]", status: 500 } },
     { level: "warn", message: "demo: job outbox dicoba ulang", module: "worker", time: new Date(now - 26 * 60_000), fields: { operation: "signal.deliver", outcome: "retry", store_id: sid(0) } },
     { level: "warn", message: "demo: handoff checkout kedaluwarsa", module: "checkout", time: new Date(now - 18 * 60_000), fields: { operation: "consumeHandoff", code: "expired", store_id: sid(3), route: "/checkout/h/[token]" } },
     { level: "error", message: "demo: gambar produk tidak ditemukan di MEDIA_DIR", module: "storefront.catalog", time: new Date(now - 11 * 60_000), fields: { operation: "readMedia", code: "ENOENT", store_id: sid(1), route: "/s/[store]/media/[id]", status: 404 } },
@@ -911,12 +1006,12 @@ if (process.argv[1] && /seed-demo\.ts$/.test(process.argv[1])) {
   const appDb = process.env.DATABASE_URL ? createDb(process.env.DATABASE_URL, "DATABASE_URL", { expectedRole: "bukalaris_app" }) : undefined;
   const ownerDb = createDb(process.env.MIGRATION_DATABASE_URL, "MIGRATION_DATABASE_URL"); // append-only evidence is erased only by the owner role
   try {
-    const r = await seedDemo(db, { reset: process.argv.includes("--reset"), log: console.log, appDb, ownerDb });
+    const r = await seedDemo(db, { reset: process.argv.includes("--reset"), platform: true, log: console.log, appDb, ownerDb });
     const { statuses, ...c } = r.counts;
     console.log(`seed-demo: rows ${JSON.stringify(c)} statuses=${statuses.length}`);
     if (!r.skipped) {
       console.log(`seed-demo: images in ${r.mediaDir}`);
-      console.log(`seed-demo: logins (password "${DEMO_PASSWORD}"): ${DEMO_ADMIN.email}, ${DEMO_STORES.map((s) => `${s.owner.email}, ${s.staff.email}`).join(", ")}, ${DEMO_AFFILIATE.email} (/affiliate)`);
+      console.log(`seed-demo: logins (password "${DEMO_PASSWORD}"): ${[DEMO_ADMIN, DEMO_FINANCE, ...DEMO_STORES.flatMap((s) => [s.owner, s.staff])].map((u) => u.email).join(", ")}; at /affiliate: ${Object.values(DEMO_AFFILIATES).map((a) => a.email).join(", ")}`);
     }
   } finally {
     await Promise.all([db.$client.end(), appDb?.$client.end(), ownerDb.$client.end()]);

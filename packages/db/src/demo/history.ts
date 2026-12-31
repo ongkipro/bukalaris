@@ -7,11 +7,9 @@ import { FAKE_AREAS } from "../payments/providers.ts";
 import { DEMO_BUYERS, NO_COD_AREA_INDEX, type DemoBuyer, type DemoStore } from "./data.ts";
 
 const DAY_MS = 86_400_000;
-/** Days with visits, today included; the oldest order is younger, so a store has visits before its first sale. */
+/** Days with visits at most, today included; the oldest order is younger, so a store has visits before its first sale. */
 export const TRAFFIC_DAYS = 120;
 const ORDER_DAYS = 112;
-/** Orders per store on top of the plan that shows every status. */
-export const HISTORY_ORDERS = 140;
 
 type Rng = () => number;
 const between = (rng: Rng, min: number, max: number) => min + Math.floor(rng() * (max - min + 1));
@@ -58,11 +56,11 @@ export type HistoryOrder = {
   origin: Origin;
 };
 
-/** Oldest first. `products` are the products that sell, best seller first. */
-export function planHistory(rng: Rng, s: DemoStore, storeIndex: number, products: HistoryProduct[], count: number, now = Date.now()): HistoryOrder[] {
+/** Oldest first, none before the store was `ageDays` old. `products` are the products that sell, best seller first. */
+export function planHistory(rng: Rng, s: DemoStore, storeIndex: number, products: HistoryProduct[], count: number, ageDays: number, now = Date.now()): HistoryOrder[] {
   const times: Date[] = [];
   while (times.length < count) {
-    const daysAgo = between(rng, 3, ORDER_DAYS);
+    const daysAgo = between(rng, 3, Math.min(ORDER_DAYS, ageDays - 1));
     const day = jakartaDate(new Date(now - daysAgo * DAY_MS));
     if (rng() * 1.65 < dayWeight(day, daysAgo)) times.push(new Date(Date.parse(`${day}T00:00:00+07:00`) + weighted(rng, HOURS) * 3_600_000 + between(rng, 0, 59) * 60_000));
   }
@@ -112,6 +110,7 @@ export function planTraffic(
   s: DemoStore,
   orders: { createdAt: Date; origin: Origin; productIds: number[] }[],
   products: { id: number; interest: number; sells: boolean }[],
+  ageDays: number,
   now = Date.now(),
 ): { days: StoreDay[]; products: ProductDay[] } {
   const share = sources(s);
@@ -120,10 +119,10 @@ export function planTraffic(
   const perProduct: ProductDay[] = [];
   const round = (x: number) => Math.floor(x + rng()); // keeps the average of small numbers
   const passed = (now - Date.parse(`${jakartaDate(new Date(now))}T00:00:00+07:00`)) / DAY_MS;
-  for (let ago = TRAFFIC_DAYS - 1; ago >= 0; ago--) {
+  for (let ago = Math.min(TRAFFIC_DAYS - 1, ageDays); ago >= 0; ago--) {
     const day = jakartaDate(new Date(now - ago * DAY_MS));
     const sold = orders.filter((o) => jakartaDate(o.createdAt) === day);
-    const size = 85 * dayWeight(day, ago) * (0.85 + rng() * 0.3) * (ago === 0 ? passed : 1);
+    const size = 85 * (0.5 + s.history / 280) * dayWeight(day, ago) * (0.85 + rng() * 0.3) * (ago === 0 ? passed : 1);
     let productVisits = 0;
     let cartVisits = 0;
     for (const { source, share: part, buys } of share)
