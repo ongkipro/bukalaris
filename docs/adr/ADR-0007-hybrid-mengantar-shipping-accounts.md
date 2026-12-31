@@ -81,3 +81,4 @@ Facts from the official Mengantar Partner API (`https://sandbox.mengantar.com/do
 - 2026-10-27: initial hybrid draft (`platform`, `partner`, `own_key`).
 - 2026-10-27 (audit pass): added `shipping_credentials` keyring (`key_id`) and worker token bucket `partner:mengantar`.
 - 2026-10-27 (owner simplification): deleted `own_key` and the System A / System B split; Bukalaris generates a new Partner Mengantar account for every store (including existing Mengantar users) and controls all shipping management, discounts, margin, and cashback (`cashback` ledger kind, `OPEN-F9`).
+- 2026-12-31 (checked against the code, T-86): No Partner account is used: every store connects its own Mengantar account (ADR-0013, D-80). The code stays unused; whether it is removed is T-118.

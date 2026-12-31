@@ -12,24 +12,24 @@ Updated: 2026-12-31. `main` is at `git log -1 origin/main` and holds T-159 to T-
 
 **Merged with #99 (`fdd2666f`, 2026-12-31):** the logo and favicon (T-223, D-119), places for a custom theme of one store (T-224, D-120, migration `0072`), one set of measures for both consoles (T-225), and stage U1 of the review of every surface: the storefront (T-226, `docs/design/UX-PROGRAM.md`). All eight CI checks passed. Production still runs `0bd70434` without them.
 
-**In #100 (2026-12-31):** stages U2 to U6 of T-226 (catalogue and pages, orders, money and settings of Seller Admin, Owner console, buyer pages and Affiliate Portal), six demo stores with their own theme and content, a drive through every main flow with its repairs, Indonesian store addresses (T-227, D-121), pages at the root of a store with a blog (T-228, D-122, migration `0073`), and one look with everyday words for every mail (T-229, D-123). The home page of bukalaris.com is something visitors can try: a shop with their own name, one COD order from checkout to money, and the three themes (T-230). Staging has short demo logins (`docs/DEMO.md` "Quick logins"). Not on production.
+**Merged with #100 (`81154b38`, 2026-12-31):** stages U2 to U6 of T-226 (catalogue and pages, orders, money and settings of Seller Admin, Owner console, buyer pages and Affiliate Portal), six demo stores with their own theme and content, a drive through every main flow with its repairs, Indonesian store addresses (T-227, D-121), pages at the root of a store with a blog (T-228, D-122, migration `0073`), and one look with everyday words for every mail (T-229, D-123). The home page of bukalaris.com is something visitors can try: a shop with their own name, one COD order from checkout to money, and the three themes (T-230). Staging has short demo logins (`docs/DEMO.md` "Quick logins"). Not on production.
 
-**Production, prepared on 2026-12-24:** the server with Coolify, PostgreSQL 17 without a public port (five roles, 50 migrations, no data), hourly backups on the server with a proven restore, the application's settings, and the sender domain for mail (D-106). Procedure and order: `docs/DEPLOY-COOLIFY.md`.
+**Production, prepared on 2026-12-24:** the server with Coolify, PostgreSQL 17 without a public port (five roles; 50 migrations then, 72 since the first deploy), hourly backups on the server with a proven restore and an encrypted copy outside it since 2026-12-31, the application's settings, and the sender domain for mail (D-106). Procedure and order: `docs/DEPLOY-COOLIFY.md`.
 
 **Review of T-204 to T-209:** two independent passes on 2026-12-26; findings and what was not covered are under T-209 in `docs/TASKS.md`. The owner confirmed D-110.
 
-**Checks:** all eight CI checks passed on #99 before its merge (2026-12-31).
+**Checks:** all eight CI checks passed on #99 and on #100 before their merges (2026-12-31).
 
 **Payment at launch:** bank transfer, confirmed by the owner on 2026-12-28; the gateway stays off (D-79).
 
 **Deploys:** the server's automatic deploy is off, so a merge to `main` does not deploy; a deploy is started by hand after the owner approves it. Production runs `0bd70434` (#97) since 2026-12-31 with all 72 migrations. A backup from just before is on the server.
 
-**Live:** proxied DNS for both zones, Origin CA certificates (to 2041-12-26), Full (strict), HTTPS only, TLS 1.2 or newer. The probe passed 30 of 30 from outside, and the server's address does not answer directly. Stores live on `<slug>.bukalaris.id`; the apex and `www` of `bukalaris.id` go to `bukalaris.com`; `cname.bukalaris.id` exists for sellers' own domains, which stay off until Cloudflare for SaaS is set up. Staging on demo data: `stag-on.bukalaris.com`, at `fdd2666f` (#99), behind a password (`docs/DEPLOY-COOLIFY.md` "Staging").
+**Live:** proxied DNS for both zones, Origin CA certificates (to 2041-12-26), Full (strict), HTTPS only, TLS 1.2 or newer. The probe passed 30 of 30 from outside, and the server's address does not answer directly. Stores live on `<slug>.bukalaris.id`; the apex and `www` of `bukalaris.id` go to `bukalaris.com`; `cname.bukalaris.id` exists for sellers' own domains, which stay off until the worker's token, the second proxy rule and `CUSTOM_DOMAIN_PROVIDER` are set (T-15); the fallback origin on Cloudflare is active. Staging on demo data: `stag-on.bukalaris.com`, at `81154b38` (#100) with fresh demo data, behind a password (`docs/DEPLOY-COOLIFY.md` "Staging").
 1. The first operator has signed in, so mail to a real inbox is proven. Waits for the owner: the address of a third operator. The second and third are created in one run: with two holders the command refuses, and a sensitive permission takes three people (D-85).
 2. Waits for the owner: whether Workers Paid is active on the Cloudflare account of `bukalaris.com`; without it mail reaches verified addresses only.
 3. Waits for the owner: an end date for the zone token `CLOUDFLARE_BUKALARIS_API_TOKEN` (local secrets file, never in Coolify), or its removal after the DNS step; the server also asks for a restart, which stops another live service on it for a moment.
 
-**Resume here:** step 10 of "First public deploy" in `docs/DEPLOY-COOLIFY.md` (operators and one real mail), then "Opening the first store" in `docs/RUNBOOK.md`. HSTS stays off until sign-in has been used for some days. Load balancing, spare server and crawlers: "One server, and what a second one needs".
+**Resume here:** step 10 of "First public deploy" in `docs/DEPLOY-COOLIFY.md` (the second and third operator; the first signed in with a real mail), then "Opening the first store" in `docs/RUNBOOK.md`. HSTS stays off until sign-in has been used for some days. Load balancing, spare server and crawlers: "One server, and what a second one needs".
 
 **Before the first store:** the console staff accounts, the adviser review of the seller terms, and a live proof of a Mengantar booking.
 
@@ -65,9 +65,9 @@ Later work and what each waits for: the open-task index in `docs/TASKS.md` and `
 
 | Item | Who | Blocks |
 |---|---|---|
-| Workers Paid, the addresses of three operators | Owner | Signing in to production |
+| Workers Paid; the address of a third operator (the second and third are created in one run) | Owner | Mail to addresses that are not verified; every step that needs a second or third person |
 | Two more copies of the offline key of the offsite backup, away from the owner's computer (the hourly job runs since 2026-12-31) (`docs/RUNBOOK.md` "Offsite copy") | Owner | The first real store (D-19) |
-| Names of three console people, and of who leads when data leaks | Owner | Opening a store |
+| Names of the three console people, and of who leads when data leaks | Owner | Opening a store |
 | Subscription bank account, NPWP, address and PKP date (`/admin/settings`) | Owner | The first subscription payment and faktur |
 | Seller terms v2, privacy position of D-33, affiliate terms | Privacy or legal adviser | Production shipping switch (T-116) |
 | Questions on PPN and faktur (`docs/legal/README.md` section 5) | Accountant | Certainty, not the software |
@@ -76,4 +76,4 @@ Later work and what each waits for: the open-task index in `docs/TASKS.md` and `
 
 ## Standing rules
 
-Local only: no deploy, no DNS, no live provider call, no real secret. No commit or push unless the owner asks (asked on 2026-11-16 for the current work: pull requests into `main`, merged after green CI). Mengantar and AutoLaris are fake adapters. Known and accepted by the owner: the Mengantar Partner Secret pasted in chat on 2026-10-27 is not rotated, and the repository is public.
+No deploy, DNS change, live provider call or real secret without the owner's approval for that step; daily work is local. No commit or push unless the owner asks (asked on 2026-11-16 for the current work: pull requests into `main`, merged after green CI). Mengantar and AutoLaris are fake adapters. Known and accepted by the owner: the Mengantar Partner Secret pasted in chat on 2026-10-27 is not rotated, and the repository is public.

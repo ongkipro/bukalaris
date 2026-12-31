@@ -345,3 +345,4 @@ approved evidence. No checks/provider calls were performed for this ADR.
 ## Change history
 
 - 2026-10-27 — Documentation audit pass: one canonical live phone per buyer with `primary_phone_identifier_id`, an email match to a buyer that already has a different phone creates a new buyer and logs `email_phone_mismatch` (audit SPV-09); magic links wait for the `mail_outbox` fix (audit SPV-17); merge execution disabled until the standard is recorded (audit SPV-08).
+- 2026-12-31 (checked against the code, T-86): Live in production since 2026-12-31: identity, automatic linking and self-referral (T-57). The open point of section 4 step 6 is built as recommended: an e-mail match takes a first phone only when that e-mail is bound (`EMAIL_MATCH_REQUIRES_BOUND` in `packages/db/src/buyer/resolve.ts`). The portal, its sessions and closing an account are not built (T-58).

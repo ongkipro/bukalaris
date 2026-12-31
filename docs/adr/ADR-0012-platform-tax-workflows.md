@@ -175,3 +175,4 @@ T-65 (tax foundation), T-71 (earnings statements, seller invoice register and Ow
 ## Change history
 
 - 2026-10-27 documentation audit pass: audit FIN-09 (COD-fee VAT from policy), FIN-25, TRC-18 (named capabilities instead of "an Owner activates") and OPS-04 data part (purpose-separated keys with `key_id`) applied here. Owner decision of the same day: PPN has no hard PKP gate (section 9, OPEN-T19 closed, OPEN-T20 added).
+- 2026-12-31 (checked against the code, T-86): D-118 adds two rules to section 10: the month in which subscription income counts, and the company data kept on each invoice (migration `0071`). Withholding stays dormant (T-67); affiliate statements wait with T-121.

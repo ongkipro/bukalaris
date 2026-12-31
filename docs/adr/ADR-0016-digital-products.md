@@ -1,6 +1,6 @@
 ## ADR-0016: Digital products beside physical products — prepaid only, no shipment, access links granted on payment
 
-- **Status:** Accepted (owner, 2026-11-14, DECISIONS D-30; accepted as a decision, not implementation evidence). Implemented locally on `main` (T-102..T-117, `PRODUCT_KINDS` physical and digital in `packages/db/src/schema.ts`); nothing deployed.
+- **Status:** Accepted (owner, 2026-11-14, DECISIONS D-30; accepted as a decision, not implementation evidence). Implemented (T-111, T-112, `PRODUCT_KINDS` in `packages/db/src/schema.ts`) and live in production since 2026-12-31.
 - **Date:** 2026-11-14
 - **Author:** Architecture + product planning
 - **Deciders:** Paduka Ongki (product owner)
@@ -136,3 +136,4 @@ The document alignment of 2026-11-15 found questions this ADR did not answer. Ea
 - 2026-11-15: four clarifications proposed (D-32, awaiting owner confirmation).
 - 2026-11-15: owner restated the scope: digital products are built with link download only; the buyer member dashboard and the seller's membership-management dashboard are a later stage (section 7).
 - 2026-11-15: owner accepted the clarification table (D-32) and asked for the member-area structure to be prepared but not public (section 7, item 27).
+- 2026-12-31 (checked against the code, T-86): Live in production since 2026-12-31. While the gateway is off, a digital product can be sold by bank transfer only (D-79, [ADR-0017](ADR-0017-payment-gateway-slot.md)). A redacted order gets no access when it is paid (T-155). The member area stays closed (T-119).

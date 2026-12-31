@@ -37,3 +37,7 @@ Telemetry is disabled.
   Rate-limit storage is in memory (per process); multi-instance needs DB/Redis storage.
 - **Neutral:** Better Auth's `user`/`session`/`account`/`verification` tables
   live in the same schema; user ids are text.
+
+## Change history
+
+- 2026-12-31 (checked against the code, T-86): Since 2026-12-31 production serves sign-in to the public, which the status names as the moment for a re-review. No record of that review was found; it is open for the security owner. The library choice still holds. Changed since M1: one instance, secret and cookie per surface (T-70, ADR-0008); recovery, invitations and MFA (T-22), with no trusted devices (D-59) and one budget for codes (D-60); sign-in limits shared in PostgreSQL (T-83, D-26); the version pinned in `docs/DECISIONS.md` "Versions"; rules for sign-ins (D-100).
