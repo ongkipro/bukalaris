@@ -99,7 +99,7 @@ seller membership cannot query whether the buyer also shops at another store.
 
 > **Direction change (D-29, 2026-11-14, ADR-0015 decisions 1, 5 and 9):** implemented locally on `main` (T-108, T-109, T-110). Approving, rejecting and suspending affiliate memberships of the own store uses `affiliate.blocks.manage`; programme switch, rates and terms acceptance use `affiliate.offers.manage`; recording a payment, correction or reversal and viewing unmasked payee bank details while a commission is payable (audited, usable while billing is read-only) use owner-only `affiliate.payments.manage`; reading the statement uses `affiliate.read`.
 
-> **Direction change (D-49, 2026-12-15, BILL-7):** implemented locally (T-50 follow-up). Taking access away is split from granting it: `members.remove` (remove a member, revoke an invitation), `integrations.revoke` (revoke a storefront channel, remove a bank account or the Mengantar Webhook Secret, both with a fresh step-up) and `marketing.revoke` (forget a marketing server token, revoke the feed token), store owner only, stay usable while billing is read-only. Granting or changing access and removing a provider key stay on `members.manage` / `integrations.manage` / `marketing.manage` and are refused while read-only. Reads behind those capabilities check the role only (`requireRead`).
+> **Direction change (D-49, 2026-12-15, BILL-7):** implemented locally (T-50 follow-up). Taking access away is split from granting it: `members.remove` (remove a member, revoke an invitation), `integrations.revoke` (revoke a storefront channel, remove a bank account or the Mengantar Webhook Secret, both with a fresh step-up) and `marketing.revoke` (forget a marketing server token, revoke the feed token), store owner only, stay usable while billing is read-only. Granting or changing access and removing a provider key stay on `members.manage` / `integrations.manage` / `marketing.manage` and are refused while read-only. Reads behind those capabilities check the role only (`requireRead`). D-127 (2026-12-31) adds `promotions.stop`: the store owner may end a promotion while read-only.
 
 > **Customer list as a file (T-196):** downloading it with phone numbers needs `privacy.manage` (store owner) and a fresh step-up (IAM-9, proof action `customers.export`), and writes the audit entry `customer.export` in the same transaction.
 
@@ -238,7 +238,8 @@ access or bypass draft/publication/form protection.
   additionally require their separate scoped capability.
 - Acceptance: Create, revoke, expire and replace a token through authorized
   seller-owner operations. Store only a hash; display the secret once; list
-  metadata thereafter. Revocation rejects new API calls and unused handoffs.
+  metadata thereafter. Revocation rejects new API calls and unused handoffs;
+  a cart already handed to a buyer can still be ordered until it expires (D-128).
   CORS and a caller-provided host/tenant identifier are never authorization.
 - Constraints: TEN-1, SEC-13, API-8.
 

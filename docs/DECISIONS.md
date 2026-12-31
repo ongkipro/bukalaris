@@ -362,7 +362,7 @@ Decision (owner instruction 2026-10-28: build what needs no further owner decisi
 6. **Retention setters (T-74, T-62):** `ops.jobs.manage` sets the period of a class through the audited owner-side `retention_set_period()`. The `audit_log` and `access_event` classes have NO setter until operator identity is restricted (T-59b) and the change needs four-eyes.
 7. **Subscription (T-50):** stores that exist when the migration runs start a fresh 3-day trial; `finance.payout` is refused while the subscription is unpaid (BILL-7 read-only), and netting the debt against a payout is not built (recommended: allow payout requests, the debt is a separate receivable).
 8. **Buyer identity (T-57):** an e-mail match accepts a first phone only when it is `bound` (`EMAIL_MATCH_REQUIRES_BOUND` = true); `buyer.resolve` runs at bulk priority.
-9. **Account governance (T-63):** no invented break-glass duration maximum; the audit and access-event retention periods stay unset.
+9. **Account governance (T-63):** no invented break-glass duration maximum (one hour since D-129); the audit and access-event retention periods stay unset.
 
 Why acceptable now: all of it is local, uncommitted unless the owner asks, and behind existing gates.
 Revisit when: the owner reviews the Goal Mode report, or any item above blocks a live gate.
@@ -1179,7 +1179,7 @@ Decision:
 3. **Frame.** `BuyerFrame` (`components/buyer-frame.tsx`) puts the store's name in the top bar; a long name ends in an ellipsis. "Ditenagai Bukalaris" is a quiet footer line, as in the storefront footer.
    - In checkout and its confirmation the name is the way back. A cart handed off by a channel (PR-16) returns to the channel's registered return, as the confirmation's "Kembali ke toko" already did. Otherwise it returns to the store's own host or its `/s/<slug>` path.
    - The hosted checkout host serves no storefront, so there, without a channel, the name is plain text and the empty cart offers no "Kembali ke toko".
-   - On the order-status page the name is plain text, because that page offers no navigation (T-36).
+   - On the order-status page the name is plain text, because that page offers no navigation (T-36). Since D-125 it is the way back to the store.
    - It replaces the bar "Bukalaris Checkout · Harga dan stok dicek ulang oleh server" and the bar "Bukalaris · Status pesanan".
    - A page without a store has no top bar: an unavailable store, an invalid hand-off, an invalid order link.
    - The checkout heading is "Checkout", because the bar already names the store. The order-status page drops the store-name line above its heading.
@@ -1205,7 +1205,7 @@ Why:
 Ceiling:
 - Seller brand tokens are not built: the logo and the colours within contrast limits that UI-1 gives the seller. The storefront still has no colour of the seller's. Landing pages already offer a curated accent palette (`lp.css`); reusing it for the storefront is T-136. Built 2026-12-17 (D-69).
 - The composition of the storefront pages (home, product, cart) is unchanged apart from these tokens.
-- The order-status page links back to no store (T-36).
+- The order-status page links back to no store (T-36). Changed by D-125.
 - The landing-page accent focus (`lp.css`) was not measured here.
 
 Revisit when: the storefront gets seller brand tokens (T-136), a buyer dark theme is designed, or the owner replaces the look.
@@ -1543,7 +1543,7 @@ Ceiling: a database that hangs still waits for the driver timeout.
 4. **A late payment never revives the order.** It becomes an anomaly, the owner gets a mail, and the seller may record refunds up to what came in, also when the buyer paid two bills.
 5. **No backorder.** A submit without enough stock is refused, as in D-5.
 6. **Off** without a gateway (D-79), and in live mode until the provider's paid words are verified (`AUTOLARIS_PAID.verified`).
-7. **The voucher or promotion use is not given back**, as with every other cancellation (T-46 report, decision 3). The task text asked for the opposite. The rule against abuse was kept because it is the safer default; the owner may decide otherwise.
+7. **The voucher or promotion use is not given back**, as with every other cancellation (T-46 report, decision 3). The task text asked for the opposite. The rule against abuse was kept because it is the safer default; the owner may decide otherwise. Decided on 2026-12-31 for an order its buyer ends (D-124).
 
 ## D-85 — A store can open on cash on delivery alone (2026-12-23, T-164)
 
@@ -1984,3 +1984,69 @@ Changes or refines: [ADR-0008](adr/ADR-0008-platform-architecture-and-routing.md
 5. Mails come from an address nobody reads. Every one says so, and names the support contact once it is set.
 
 Ceiling: light colours only; no picture of a product; no unsubscribe link, because all mails are about an account or an order.
+
+## D-124 — The buyer may end an order until the seller confirms it (owner, 2026-12-31, T-231)
+
+The owner: only while the order is not confirmed and not processed, and the voucher use comes back.
+
+1. On the order-status page a buyer can cancel an order that waits for confirmation, is on hold or waits for payment. The form refuses an order that is paid, confirmed, booked with a courier or closed, one with a transfer proof the seller has not answered, and one that ever had an online bill.
+2. It runs through the one status writer under the order's row lock: stock returns once, the seller and the buyer are told, and a second press changes nothing. If the seller confirms at the same moment, one of the two wins. The history says `buyer:order-link` and one of five fixed reasons; nothing a buyer types reaches the seller.
+3. **The voucher use is given back in the same transaction, for the store's limit and for the buyer's own.** This is new for this path only: a cancellation by the seller, an expired order and a replaced order keep the use (D-84 item 7 stands for them). The redemption row stays as evidence with `released_at`; the database lets it be set once, and only for an order its buyer ended. An ended voucher gets its use back but stays ended.
+4. The limit is RL-ORDER-CANCEL in `docs/16-OBSERVABILITY-RATE-LIMITING.md`.
+
+Ceilings: the quota of a flash sale stays used, because the decision names the voucher. After the seller corrected the phone of the order, only the store's limit gets the use back and the buyer's own does not (accepted by the owner, 2026-12-31): the number it was counted under is no longer known, and taking one from the new number would be somebody else's. A buyer can hold and release stock again and again within the limits of checkout.
+
+Changes or refines: D-84 item 7.
+
+## D-125 — The order-status page leads back to its store (owner, 2026-12-31, T-231)
+
+1. The page links to the store it belongs to, in the head and below the order, while the store is open. This replaces the rule of T-36 (D-53) that it offers no navigation.
+2. The reason for that rule stays: the address of the page opens the order. Every link from it to the store carries `no-referrer`, so the store's ad scripts never read that address.
+
+## D-126 — No Meta Pixel without JavaScript (owner, 2026-12-31)
+
+The `<noscript>` image of the Meta Pixel is not added. It would send a visit without the checks the script makes first (where the store may send, which page, which event) and cannot carry the event id that joins it with the server's event. Purchases are sent by the server and do not depend on it.
+
+## D-127 — A store that is behind with its subscription may end a promotion (engineering, 2026-12-31, T-46)
+
+Taken by the engineering side on the owner's instruction of 2026-12-31 to run the best recommendation.
+
+1. The store owner can disable a voucher or a flash sale while Seller Admin is read-only. Making one, changing one and switching one on again stay refused until the subscription is paid.
+2. Reason: a debt must never force a store to keep giving a discount.
+3. It is a capability of its own, `promotions.stop` (store owner only, in `BILLING_READ_ONLY_ALLOWED`), as D-49 did for taking access away.
+
+Ceiling: the promo page itself (its texts, banner and featured collections) stays closed while read-only.
+To reverse: take `promotions.stop` out of `BILLING_READ_ONLY_ALLOWED` in `packages/db/src/platform/scoped.ts`.
+
+## D-128 — Revoking a channel does not take a cart from a buyer who already holds it (engineering, 2026-12-31, T-19, IAM-11)
+
+Taken by the engineering side on the owner's instruction of 2026-12-31 to run the best recommendation.
+
+A revoked channel makes no new calls and its unused hand-offs are refused. A cart that was already handed to a buyer can still be ordered until it expires. The buyer did nothing wrong, and price, stock and promotions are read again when the order is placed. This is how the code already worked; a test holds it now.
+To reverse: refuse at checkout a cart whose hand-off belongs to a revoked channel.
+
+## D-129 — Emergency access lasts one hour at most (engineering, 2026-12-31, T-63, PRIV-9)
+
+Taken by the engineering side on the owner's instruction of 2026-12-31 to run the best recommendation.
+
+A request for emergency access names 1 to 60 minutes; the service refuses more. Longer work is a new request with a new approval. One hour is long enough to repair something and short enough not to be forgotten.
+Ceiling: the limit is in the service, not in a database check, and an approval given before this change keeps its length.
+To reverse: change `BREAK_GLASS_MAX_SECONDS` in `packages/db/src/ops/accounts-governance-reveal.ts` and the field on `/admin/staff/break-glass`.
+
+Changes: the part of the account governance decision (T-63) that said no maximum is invented.
+
+## D-130 — ADR-0001, ADR-0002 and ADR-0003 are accepted (engineering, 2026-12-31, T-4, T-86)
+
+Taken by the engineering side on the owner's instruction of 2026-12-31 to run the best recommendation. One commerce core for many stores, one store per checkout, and a store builder with fixed parts are what the code has done since M1. Accepted as decisions, not as proof that every sentence is built.
+To reverse: a new ADR that supersedes the one concerned.
+
+## D-131 — The requirements that are built are accepted, the others say what they are (engineering, 2026-12-31, T-4, T-86)
+
+Taken by the engineering side on the owner's instruction of 2026-12-31 to run the best recommendation. Only the status lines change; no text of a requirement does.
+
+1. Accepted, because the code follows them: PR-3, PR-7, PR-18, PR-24, PR-26, PR-30, API-1 and API-2. An operation without `x-implemented` in `docs/openapi.yaml` stays a proposal.
+2. Deferred, because nobody asked for them now: PR-6 (marketplace approval) and PR-29 (storefront of an affiliate).
+3. Superseded for stores on their own accounts: PR-23 (D-27).
+4. Left open, because they need an outside answer: PR-25 (legal basis for saving contact data before an order, Q-11) and PR-31 (tax, the adviser).
+
+To reverse: change the status line of the one concerned and note it here.

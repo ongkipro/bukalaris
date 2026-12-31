@@ -363,6 +363,15 @@ export const APEX_PUBLIC_PATHS = [
 /** Those pages and the two files a crawler asks for, which are no pages and so are not in the sitemap. */
 const APEX_PUBLIC_PATH_SET: ReadonlySet<string> = new Set([...APEX_PUBLIC_PATHS, "/robots.txt", "/sitemap.xml"]);
 
+const decodes = (path: string) => {
+  try {
+    decodeURIComponent(path);
+    return true;
+  } catch {
+    return false;
+  }
+};
+
 /**
  * Pure DOM-5 host × path × method decision engine (ADR-0008 §3, 08-DOMAIN-ROUTING DOM-5).
  */
@@ -389,6 +398,11 @@ export function dispatchHostPath(input: {
   // Infrastructure probes pass on EVERY host (DOM-5 row `/api/health`, `/api/ready`).
   if (isProbe(pathname)) {
     return { action: "pass", surface: surface.kind, noCookies: surface.kind === "logs" };
+  }
+
+  // No address of ours holds a NUL, which PostgreSQL text refuses, or an escape that cannot be decoded: a typed-in one is not found, not a server error.
+  if (/%00/.test(pathname + search) || !decodes(pathname)) {
+    return { action: "not_found", status: 404, surface: surface.kind };
   }
 
   // `/api/internal/*` is never routable on any public host (DOM-5).

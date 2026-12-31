@@ -2,6 +2,7 @@
 
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { fieldDiffers, lines, useLeaveGuard, type Leaving } from "@/components/form-guard";
+import { NoScript } from "@/components/no-script";
 import { Sheet, SheetClose, SheetContent, SheetDescription, SheetTitle } from "@/components/ui/sheet";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { cn } from "cn";
@@ -111,12 +112,12 @@ export function SidePanel({ name, title, description, trigger, triggerVariant = 
         </SheetContent>
       </Sheet>
       {open && (
-        <noscript>
+        <NoScript>
           <section className="grid gap-4 border-t pt-6">
             <h2 className="text-base font-semibold">{title}</h2>
             {children}
           </section>
-        </noscript>
+        </NoScript>
       )}
     </>
   );

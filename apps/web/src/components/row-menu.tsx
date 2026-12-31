@@ -2,6 +2,7 @@
 
 import { PlainAsk } from "@/components/ask-button";
 import { ConfirmDialog, type Ask } from "@/components/confirm-dialog";
+import { NoScript } from "@/components/no-script";
 import { Button } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLinkItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { CsrfField, useCsrfToken } from "@/lib/auth-csrf-form";
@@ -93,7 +94,7 @@ export function RowMenu({ label, items, status, text }: { status?: ReactNode; /*
         </DropdownMenuContent>
       </DropdownMenu>
       {text && (
-        <noscript>
+        <NoScript>
           <div className="flex flex-wrap items-start gap-x-4 gap-y-1">
             {rows.map((row) => {
               if (row.disabled || "copy" in row) return null;
@@ -110,7 +111,7 @@ export function RowMenu({ label, items, status, text }: { status?: ReactNode; /*
               );
             })}
           </div>
-        </noscript>
+        </NoScript>
       )}
       <ConfirmDialog
         open={asking !== null}

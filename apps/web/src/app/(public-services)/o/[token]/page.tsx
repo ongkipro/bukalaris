@@ -4,18 +4,19 @@ import { SubmitButton } from "@/components/submit-button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { NativeSelect } from "@/components/ui/native-select";
+import { ConfirmSubmit } from "@/components/confirm-submit";
 import { BANKS, refundReasonLabel, refundStatusLabel } from "@/lib/finance";
 import { rupiah, tanggalIso } from "@/lib/format";
 import { CopyButton } from "@/components/copy-button";
 import { FileField } from "@/components/file-field";
-import { BUYER_REFUND_METHOD_LABEL, BUYER_STATUS_LABEL, buyerBankTransfer, buyerOrderMoneyForLink, buyerOrderPayment, buyerReviews, db, gatewayEnabled, getOrderForLink, getPublishedPage, getRefundForLink, getShipmentForLink, parcelTrouble, PROOF_MAX_BYTES, PROOF_MAX_FILES, providerStatusLabel, resolveBuyerOrder, resolveOrderDigitalGrants, SHIPMENT_STATUS_LABEL, shipmentTimeline, storefrontScope } from "@bukalaris/db";
+import { BUYER_CANCEL_REASONS, buyerCanCancel, BUYER_REFUND_METHOD_LABEL, BUYER_STATUS_LABEL, buyerBankTransfer, buyerOrderMoneyForLink, buyerOrderPayment, buyerReviews, db, gatewayEnabled, getOrderForLink, getPublishedPage, getRefundForLink, getShipmentForLink, parcelTrouble, PROOF_MAX_BYTES, PROOF_MAX_FILES, providerStatusLabel, resolveBuyerOrder, resolveOrderDigitalGrants, SHIPMENT_STATUS_LABEL, shipmentTimeline, storefrontScope } from "@bukalaris/db";
 import { buyerStore, clientIp, servesStore, storefrontUrl } from "@/lib/storefront";
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { cn } from "cn";
 import { cache } from "react";
 import { PaymentActions, PaymentCodes, paymentSavedText } from "../../../(checkout)/checkout/payment-actions";
-import { recheckPaymentByLinkAction, retryPaymentByLinkAction, submitRefundDestinationAction, uploadProofByLinkAction } from "./actions";
+import { cancelByLinkAction, recheckPaymentByLinkAction, retryPaymentByLinkAction, submitRefundDestinationAction, uploadProofByLinkAction } from "./actions";
 import { BankTransferInstruction, PROOF_STATUS_LABEL } from "@/components/bank-transfer";
 import { OrderContact } from "@/components/order-contact";
 import { OrderProgress } from "./progress";
@@ -58,7 +59,9 @@ export default async function OrderStatusPage({ params, searchParams }: PageProp
   const query = await searchParams;
   // T-170: the review form is answered in its own section; the payment, transfer and refund sections share `error` and `saved`.
   const ofReview = query.untuk === "ulasan";
-  const { error, saved } = ofReview ? {} : query;
+  // D-124: the answer to a cancellation stands at the status.
+  const ofCancel = query.untuk === "batal";
+  const { error, saved } = ofReview || ofCancel ? {} : query;
   const o = await linkedOrder(token);
   if (!o) notFound();
   // A refund exists only for a verified gateway payment on a cancelled or returned order (or a late payment): the buyer tells us where to send it.
@@ -84,6 +87,8 @@ export default async function OrderStatusPage({ params, searchParams }: PageProp
   const p = pay?.payment?.sellerAccount ? pay.payment : null;
   const paySaved = typeof saved === "string" && saved in paymentSavedText ? saved : undefined;
   const awaited = o.status === "awaiting_payment";
+  const openRef = awaited || o.status === "awaiting_confirmation" || o.status === "on_hold" ? (ref ?? (await resolveBuyerOrder(db(), { token }))) : null;
+  const cancellable = !!openRef && (await buyerCanCancel(db(), openRef));
   // Rendered once: directly under the status while the buyer still has to pay, after the order's details once that is settled.
   const paymentSection = p && (
     <section id="payment" aria-labelledby="payment-heading" className={`${CARD} scroll-mt-4`} data-testid="payment-section">
@@ -173,24 +178,24 @@ export default async function OrderStatusPage({ params, searchParams }: PageProp
   const timeline = tracking ? shipmentTimeline(tracking, o.courier ?? undefined).slice(1).reverse() : [];
   // A parcel on its way or delivered: beside the contact stands the store's own published return page if it has one. No promise of ours. Only delivered goods can be a complaint.
   const sent = o.hasPhysical && (o.status === "shipped" || o.status === "completed");
-  const store = sent ? await storefrontScope(db(), o.storeSlug) : null;
+  const store = await storefrontScope(db(), o.storeSlug);
   const home = await storefrontUrl(o.storeSlug);
-  const policy = store && (await getPublishedPage(store, "kebijakan-pengembalian"));
+  const policy = sent && store && (await getPublishedPage(store, "kebijakan-pengembalian"));
   const contactBlock = (shop.whatsapp || shop.publicEmail || policy) && (
     <div className="grid justify-items-start gap-2">
-      {shop.whatsapp && <OrderContact whatsapp={shop.whatsapp} storeName={o.storeName} orderId={o.id} confirmIdr={o.paymentMethod === "cod" && (o.status === "awaiting_confirmation" || o.status === "on_hold") ? codBill : undefined} problem={sent && o.status === "completed"} className="w-full sm:w-fit" />}
+      {shop.whatsapp && <OrderContact whatsapp={shop.whatsapp} storeName={o.storeName} orderId={o.id} confirmIdr={o.paymentMethod === "cod" && (o.status === "awaiting_confirmation" || o.status === "on_hold") ? codBill : undefined} problem={sent && o.status === "completed"} undelivered={trouble === "undelivered"} className="w-full sm:w-fit" />}
       {!shop.whatsapp && shop.publicEmail && <a href={`mailto:${shop.publicEmail}?subject=${encodeURIComponent(`Pesanan #${o.id}`)}`} className="inline-flex min-h-11 items-center underline underline-offset-4 sm:min-h-6" data-testid="order-email">Email penjual</a>}
-      {policy && <a href={`${home}/${policy.slug}`} className="inline-flex min-h-11 items-center underline underline-offset-4 sm:min-h-6" data-testid="return-policy">{policy.title}</a>}
+      {policy && <a href={`${home}/${policy.slug}`} referrerPolicy="no-referrer" className="inline-flex min-h-11 items-center underline underline-offset-4 sm:min-h-6" data-testid="return-policy">{policy.title}</a>}
     </div>
   );
   const progressSection = (
     <section className={CARD} aria-label="Progres pesanan">
-      <OrderProgress status={o.status} replacedBy={o.replacedBy} paymentMethod={o.paymentMethod} hasPhysical={o.hasPhysical} refundShown={!!refund || !!own?.refunds.length} paymentExpired={o.paymentExpired} paidAfterClose={o.paidAfterClose} tracked={!!tracking} trouble={trouble} />
+      <OrderProgress status={o.status} replacedBy={o.replacedBy} paymentMethod={o.paymentMethod} hasPhysical={o.hasPhysical} refundShown={!!refund || !!own?.refunds.length} paymentExpired={o.paymentExpired} cancelledByBuyer={o.cancelledByBuyer} paidAfterClose={o.paidAfterClose} tracked={!!tracking} trouble={trouble} />
       {contactBlock}
     </section>
   );
   return (
-    <BuyerFrame storeName={o.storeName} logo={shop.logo} narrow>
+    <BuyerFrame storeName={o.storeName} home={store ? home : undefined} logo={shop.logo} narrow>
     <div className="grid grid-cols-1 divide-y" data-buyer-order>
       <section className={CARD} aria-labelledby="status-heading">
         <div className="flex flex-wrap items-baseline justify-between gap-2">
@@ -202,6 +207,7 @@ export default async function OrderStatusPage({ params, searchParams }: PageProp
         <p role="status" className={cn("rounded-xl px-3.5 py-3 text-base", statusTone)}>
           Status: <strong data-testid="order-status">{o.replacedBy ? `Diganti pesanan #${o.replacedBy}` : BUYER_STATUS_LABEL[o.status]}</strong>
         </p>
+        {ofCancel && typeof query.error === "string" && <Notice error={query.error} />}
         {showCodCash && (
           <div className="grid gap-3 rounded-xl border border-amber-300/80 bg-amber-50/70 px-4 py-3.5 text-amber-950">
             <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
@@ -237,7 +243,7 @@ export default async function OrderStatusPage({ params, searchParams }: PageProp
         )}
         {!awaited && (
           <>
-            <OrderProgress status={o.status} replacedBy={o.replacedBy} paymentMethod={o.paymentMethod} hasPhysical={o.hasPhysical} refundShown={!!refund || !!own?.refunds.length} paymentExpired={o.paymentExpired} paidAfterClose={o.paidAfterClose} tracked={!!tracking} trouble={trouble} />
+            <OrderProgress status={o.status} replacedBy={o.replacedBy} paymentMethod={o.paymentMethod} hasPhysical={o.hasPhysical} refundShown={!!refund || !!own?.refunds.length} paymentExpired={o.paymentExpired} cancelledByBuyer={o.cancelledByBuyer} paidAfterClose={o.paidAfterClose} tracked={!!tracking} trouble={trouble} />
             {contactBlock}
           </>
         )}
@@ -464,7 +470,26 @@ export default async function OrderStatusPage({ params, searchParams }: PageProp
           )}
         </section>
       )}
-      <div className="grid gap-2 pt-6 text-xs text-muted-foreground">
+      {cancellable && (
+        <section className={CARD} aria-label="Batalkan pesanan">
+          <details>
+            <summary className="inline-flex min-h-11 w-fit cursor-pointer items-center font-medium underline underline-offset-4 sm:min-h-6">Batalkan pesanan ini</summary>
+            <form action={cancelByLinkAction.bind(null, token)} className="mt-3 grid grid-cols-1 gap-3">
+              {awaited && <p>Sudah transfer? Jangan dibatalkan, kirim bukti transfernya di atas.</p>}
+              <div className="grid gap-1.5">
+                <Label htmlFor="cancel-reason">Kenapa dibatalkan?</Label>
+                <NativeSelect id="cancel-reason" name="reason" required defaultValue="">
+                  <option value="" disabled>Pilih alasan</option>
+                  {Object.entries(BUYER_CANCEL_REASONS).map(([code, label]) => <option key={code} value={code}>{label}</option>)}
+                </NativeSelect>
+              </div>
+              <ConfirmSubmit variant="destructive" className="w-full sm:w-fit" title={`Batalkan pesanan #${o.id}?`} message="Penjual langsung diberi tahu. Pesanan yang sudah dibatalkan tidak bisa dibuka lagi.">Batalkan pesanan</ConfirmSubmit>
+            </form>
+          </details>
+        </section>
+      )}
+      {store && <p className="py-6 text-sm"><a href={home} referrerPolicy="no-referrer" className="inline-flex min-h-11 items-center font-medium underline underline-offset-4 sm:min-h-6" data-testid="back-to-store">Belanja lagi di {o.storeName}</a></p>}
+      <div className={cn("grid gap-2 text-xs text-muted-foreground", !store && "pt-6")}>
         <p data-testid="payee-notice">Pembayaran pesanan ini diterima langsung oleh {o.storeName}; Bukalaris hanya menyimpan catatan transaksi.</p>
         <p>Dipesan {dt.format(o.createdAt)} WIB. Hubungi penjual bila ada pertanyaan tentang pesanan ini.</p>
       </div>

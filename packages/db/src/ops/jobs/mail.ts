@@ -69,9 +69,17 @@ export async function deliverMailJob({ db }: JobContext, j: Job & { storeId: nul
 registerPlatformHandler(MAIL_DELIVER, deliverMailJob, { priority: 1, replaySafe: false });
 registerPlatformHandler(MAIL_PURGE, async ({ db }) => { await purgeExpiredMailBodies(db); }, { replaySafe: true });
 registerSchedule({ kind: MAIL_PURGE, period: "minute", catchUp: 0 });
-/** A crash after the body-free result was recorded but before the job was completed settles to done; anything else needs an operator. */
+const HOUR_MS = 3_600_000;
+/** A 429 took nothing (T-233): the daily quota of the provider is spent, or it is throttling. */
+const throttled = (lastError: string | null) => /^(Error: )?mail provider refused: http_429:(\d+|unrecognised)$/.test(lastError ?? "");
+/**
+ * A crash after the body-free result was recorded but before the job was completed settles to done. A throttled mail goes out again by itself, an hour
+ * after each refusal and for two days, while its body and its link still live. Anything else needs an operator.
+ */
 registerReconciler(MAIL_DELIVER, async (db, j) => {
   const { mailId } = payload.parse(j.payload);
-  const [mail] = await db.select({ status: mailOutbox.deliveryStatus }).from(mailOutbox).where(eq(mailOutbox.id, mailId));
-  return mail && mail.status !== "pending" ? "done" : "unknown";
+  const [mail] = await db.select({ status: mailOutbox.deliveryStatus, sendable: sql<boolean>`${mailOutbox.bodiesPurgedAt} is null and (${mailOutbox.expiresAt} is null or ${mailOutbox.expiresAt} > now())` }).from(mailOutbox).where(eq(mailOutbox.id, mailId));
+  if (mail && mail.status !== "pending") return "done";
+  const due = Date.now() - j.updatedAt.getTime() >= HOUR_MS && Date.now() - j.createdAt.getTime() < 48 * HOUR_MS;
+  return mail?.sendable && due && throttled(j.lastError) ? "absent" : "unknown";
 });

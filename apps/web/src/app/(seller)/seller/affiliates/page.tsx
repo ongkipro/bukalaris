@@ -1,3 +1,4 @@
+import { KeepForm } from "@/components/keep-form";
 import { Pager } from "@/components/pager";
 import { pageOf, parsePage } from "@/lib/paging";
 import { AskButton } from "@/components/ask-button";
@@ -287,8 +288,7 @@ async function programme(scope: SellerScope, settings: Awaited<ReturnType<typeof
             data-testid="affiliate-policy-section"
           >
             {canOffers ? (
-              <form action={saveAffiliatePolicyAction} className="grid gap-4 sm:grid-cols-2" aria-label="Pengaturan program afiliasi">
-                <CsrfField />
+              <KeepForm action={saveAffiliatePolicyAction} className="grid gap-4 sm:grid-cols-2" aria-label="Pengaturan program afiliasi">
                 <div className="grid content-start gap-2">
                   <Label htmlFor="aff-participation">Status program</Label>
                   <NativeSelect key={settings.participation} id="aff-participation" name="participation" defaultValue={settings.participation}>
@@ -316,7 +316,7 @@ async function programme(scope: SellerScope, settings: Awaited<ReturnType<typeof
                   <span>Setujui pendaftar baru otomatis (yang pernah ditolak tetap ditinjau dulu)</span>
                 </label>
                 <SubmitButton className="sm:justify-self-start" pendingText="Menyimpan…">Simpan pengaturan program</SubmitButton>
-              </form>
+              </KeepForm>
             ) : (
               <Facts
                 columns={2}
@@ -337,8 +337,7 @@ async function programme(scope: SellerScope, settings: Awaited<ReturnType<typeof
             data-testid="seller-offers-section"
           >
             {canOffers && addableProducts.length > 0 && (
-              <form action={optInOfferAction} className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_9rem_auto] sm:items-end" aria-label="Tambah aturan tarif produk">
-                <CsrfField />
+              <KeepForm action={optInOfferAction} className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_9rem_auto] sm:items-end" aria-label="Tambah aturan tarif produk">
                 <div className="grid content-start gap-2">
                   <Label htmlFor="offer-product">Produk aktif</Label>
                   <NativeSelect id="offer-product" name="productId" required>
@@ -352,7 +351,7 @@ async function programme(scope: SellerScope, settings: Awaited<ReturnType<typeof
                   <Input id="offer-rate" name="ratePercent" type="text" inputMode="decimal" placeholder="Kosong = standar" />
                 </div>
                 <SubmitButton variant="outline" pendingText="Menyimpan…">Simpan aturan</SubmitButton>
-              </form>
+              </KeepForm>
             )}
             {offers.length === 0 ? (
               <p className="text-muted-foreground">Belum ada aturan khusus.</p>
@@ -382,15 +381,14 @@ async function programme(scope: SellerScope, settings: Awaited<ReturnType<typeof
                       </span>
                     </div>
                     {canOffers && (
-                        <form action={setOfferRateAction} className="flex flex-wrap items-end gap-2" aria-label={`Ubah tarif ${o.productTitle}`}>
-                          <CsrfField />
+                        <KeepForm action={setOfferRateAction} className="flex flex-wrap items-end gap-2" aria-label={`Ubah tarif ${o.productTitle}`}>
                           <input type="hidden" name="offerId" value={o.id} />
                           <div className="grid gap-1.5">
                             <Label htmlFor={`rate-${o.id}`}>Tarif (%)</Label>
                             <Input id={`rate-${o.id}`} name="ratePercent" type="text" inputMode="decimal" defaultValue={o.rateBps === null ? "" : String(o.rateBps / 100)} placeholder="Standar" className="w-28" />
                           </div>
                           <SubmitButton variant="outline" size="sm" className="max-sm:h-11" pendingText="Menyimpan…">Ubah tarif</SubmitButton>
-                        </form>
+                        </KeepForm>
                     )}
                   </li>
                 ))}

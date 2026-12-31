@@ -14,6 +14,10 @@ Updated: 2026-12-31. `main` is at `git log -1 origin/main` and holds T-159 to T-
 
 **Merged with #100 (`81154b38`, 2026-12-31):** stages U2 to U6 of T-226 (catalogue and pages, orders, money and settings of Seller Admin, Owner console, buyer pages and Affiliate Portal), six demo stores with their own theme and content, a drive through every main flow with its repairs, Indonesian store addresses (T-227, D-121), pages at the root of a store with a blog (T-228, D-122, migration `0073`), and one look with everyday words for every mail (T-229, D-123). The home page of bukalaris.com is something visitors can try: a shop with their own name, one COD order from checkout to money, and the three themes (T-230). Staging has short demo logins (`docs/DEMO.md` "Quick logins"). Not on production.
 
+**Merged with #101 (`f6125599`, 2026-12-31):** TASKS, ADRs and this file match what runs in production; documents only.
+
+**Resume point (Round 3, 2026-12-31).** In order: (1) the pull request of T-231 to T-234: the buyer's own cancellation, the voucher use that comes back, repairs of the bug sweep and D-127 to D-131, with migration `0074`; (2) the pull request of stage U7 (every page looked at, by AGY, reviewed here) from the worktree `ux2`; (3) staging on the server from the `main` that holds both; (4) the owner tries cash on delivery, bank transfer, cancelling and the voucher on a phone; (5) one production deploy, asked first: `docs/reviews/2026-12-31-production-go-no-go.md`. New findings go to `docs/TASKS.md` until this is closed.
+
 **Production, prepared on 2026-12-24:** the server with Coolify, PostgreSQL 17 without a public port (five roles; 50 migrations then, 72 since the first deploy), hourly backups on the server with a proven restore and an encrypted copy outside it since 2026-12-31, the application's settings, and the sender domain for mail (D-106). Procedure and order: `docs/DEPLOY-COOLIFY.md`.
 
 **Review of T-204 to T-209:** two independent passes on 2026-12-26; findings and what was not covered are under T-209 in `docs/TASKS.md`. The owner confirmed D-110.

@@ -482,3 +482,15 @@ describe("T-15: a store's own domain (DOM-2, DOM-3)", () => {
       }
   });
 });
+
+describe("addresses no page can have", () => {
+  const at = (path: string, host = "toko-a.bukalaris.com") => { const [pathname = "", query] = path.split("?"); return dispatchHostPath({ host, rootDomain: "bukalaris.com", pathname, search: query ? `?${query}` : "" }).action; };
+  it("answers a NUL and an escape that cannot be decoded with not found, on every host", () => {
+    for (const host of ["toko-a.bukalaris.com", "app.bukalaris.com", "bukalaris.com", "localhost:3000"]) {
+      for (const path of ["/cari?q=%00", "/produk/a%00b", "/produk/%E0%A4%A"]) expect(at(path, host), `${host}${path}`).toBe("not_found");
+    }
+  });
+  it("leaves other escapes alone", () => {
+    for (const path of ["/cari?q=100%2500", "/cari?q=%E0%A4%A", "/produk/kaos%20katun"]) expect(at(path), path).not.toBe("not_found");
+  });
+});

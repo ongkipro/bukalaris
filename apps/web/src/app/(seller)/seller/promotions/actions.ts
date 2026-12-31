@@ -53,7 +53,7 @@ export async function switchPromotionAction(kind: "voucher" | "flash", id: numbe
   await requirePortalCsrf(f, here);
   const scope = await sellerScope();
   const flash = kind === "flash";
-  const done = status === "disabled"
+  const done = status === "disabled" && scope.billing.writable
     ? withUndo({ message: `${flash ? "Flash sale" : "Voucher"} dinonaktifkan.`, kind: flash ? "flash.stop" : "voucher.stop", target: id, former: "active", left: "disabled", store: scope.storeId, back: here })
     : `${here}${query.size ? "&" : "?"}saved=1`;
   await run(here, () => done, async () => {

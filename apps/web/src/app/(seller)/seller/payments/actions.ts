@@ -110,13 +110,10 @@ async function runTx(op: () => Promise<string>) {
   redirect(target);
 }
 
-export async function confirmPaymentAction(f: FormData) {
+export async function confirmPaymentAction(_: KeepFormState, f: FormData): Promise<KeepFormState> {
   await requirePortalCsrf(f, TX_PAGE);
   const scope = await sellerScope();
-  await runTx(async () => {
-    await confirmPaymentByHand(scope, { attemptId: text(f, "attemptId"), reason: text(f, "reason"), evidence: text(f, "evidence") });
-    return "confirmed";
-  });
+  return keep(() => `${TX_PAGE}?saved=confirmed`, () => confirmPaymentByHand(scope, { attemptId: text(f, "attemptId"), reason: text(f, "reason"), evidence: text(f, "evidence") }));
 }
 
 export async function sellerRecheckAction(f: FormData) {

@@ -61,6 +61,7 @@ const savedText: Record<string, string> = {
   refund: "Refund tercatat pada pesanan ini. Bukalaris tidak mengirim uangnya.",
   bank_extended: "Batas waktu bayar diperpanjang. Kabari pembeli batas barunya.",
   bank_confirmed: "Transfer bank dikonfirmasi. Pesanan sudah dibayar dan bisa diproses.",
+  bank_digital: "Transfer bank dikonfirmasi. Pesanan selesai dan pembeli sudah bisa membuka produknya.",
   proof_rejected: "Bukti ditolak. Pembeli melihat alasannya dan bisa mengirim bukti baru.",
   grant_extended: "Masa berlaku akses digital diperbarui.",
   grant_revoked: "Akses digital dicabut. Tautannya tidak lagi tampil ke pembeli.",
@@ -287,22 +288,20 @@ export default async function OrderPage({ params, searchParams }: PageProps<"/se
                     </span>
                   )}
                   {p.status === "sent" && o.status === "awaiting_payment" && finance && (
-                    <form action={rejectProofAction.bind(null, o.id, p.id)} className="grid gap-2 sm:grid-cols-[1fr_auto] sm:items-end" aria-label="Tolak bukti transfer">
-                      <CsrfField />
+                    <KeepForm action={rejectProofAction.bind(null, o.id, p.id)} className="grid gap-2 sm:grid-cols-[1fr_auto] sm:items-end" aria-label="Tolak bukti transfer">
                       <div className="grid gap-1.5">
                         <Label htmlFor={`reject-${p.id}`}>Alasan menolak (dibaca pembeli)</Label>
                         <Input id={`reject-${p.id}`} name="reason" required minLength={5} maxLength={500} />
                       </div>
                       <SubmitButton variant="outline" className="max-sm:h-11" pendingText="Menolak…">Tolak bukti</SubmitButton>
-                    </form>
+                    </KeepForm>
                   )}
                 </li>
               ))}
             </ul>
           )}
           {!bank.confirmation && o.status === "awaiting_payment" && finance && (
-            <form action={confirmBankTransferAction.bind(null, o.id)} className="grid gap-3" aria-label="Konfirmasi transfer bank">
-              <CsrfField />
+            <KeepForm action={confirmBankTransferAction.bind(null, o.id)} className="grid gap-3" aria-label="Konfirmasi transfer bank">
               <p className="text-muted-foreground">Cek dulu <span className="tabular-nums" data-testid="bank-transfer-check">{rupiah(bank.transferIdr)}</span> di mutasi rekeningmu; Bukalaris tidak memeriksanya. Konfirmasi tidak bisa diubah.</p>
               <div className="grid gap-1.5">
                 <Label htmlFor="bank-proof">Bukti yang dicocokkan</Label>
@@ -316,7 +315,7 @@ export default async function OrderPage({ params, searchParams }: PageProps<"/se
                 <Input id="bank-reason" name="reason" required minLength={5} maxLength={500} placeholder="Contoh: dana masuk di mutasi BCA tanggal …" />
               </div>
               <SubmitButton className="justify-self-start max-sm:h-11 max-sm:w-full" pendingText="Mengonfirmasi…">Konfirmasi transfer diterima</SubmitButton>
-            </form>
+            </KeepForm>
           )}
         </ConsoleSection>
   );
@@ -348,7 +347,7 @@ export default async function OrderPage({ params, searchParams }: PageProps<"/se
         }
         description={<time dateTime={o.createdAt.toISOString()}>{tanggal(o.createdAt)}</time>}
       />
-      <Notice error={error} saved={saved} savedText={typeof saved === "string" ? savedText[saved] : undefined} />
+      <Notice error={error} saved={saved} savedText={typeof saved === "string" ? savedText[saved === "bank_confirmed" && o.status === "completed" ? "bank_digital" : saved] : undefined} />
       {(o.replacedBy ?? o.replacesOrderId) && (
         <p role="note" className="text-sm text-muted-foreground" data-testid="replace-link">
           {o.replacedBy && <>Diganti oleh <Link href={orderHref(o.replacedBy, from.href)} className="font-medium text-foreground underline underline-offset-4">pesanan #{o.replacedBy}</Link>. Pesanan ini tidak dihitung sebagai pembatalan.</>}
@@ -551,23 +550,21 @@ export default async function OrderPage({ params, searchParams }: PageProps<"/se
               {fulfil && ownAccount && shipmentRow.status === "unknown" && !cancelling && (
                 <div className="grid gap-6" data-testid="shipment-unknown">
                   <p className="text-sm">Booking ulang dikunci. Cek daftar order di akun Mengantar toko, lalu pilih salah satu:</p>
-                  <form action={linkUnknownBookingAction.bind(null, o.id)} className="grid gap-2" aria-label="Tautkan order kurir">
-                    <CsrfField />
+                  <KeepForm action={linkUnknownBookingAction.bind(null, o.id)} className="grid gap-2" aria-label="Tautkan order kurir">
                     <p className="text-sm font-medium">Order ada di akun Mengantar: tautkan</p>
                     <div className="grid gap-2">
                       <Label htmlFor="providerOrderId">ID order kurir</Label>
                       <Input id="providerOrderId" name="providerOrderId" required minLength={3} maxLength={64} autoComplete="off" />
                     </div>
                     <SubmitButton variant="outline" className="justify-self-start max-sm:h-11" pendingText="Menautkan…">Tautkan order</SubmitButton>
-                  </form>
-                  <form action={releaseUnknownBookingAction.bind(null, o.id)} className="grid gap-2" aria-label="Lepaskan booking">
-                    <CsrfField />
+                  </KeepForm>
+                  <KeepForm action={releaseUnknownBookingAction.bind(null, o.id)} className="grid gap-2" aria-label="Lepaskan booking">
                     <Label htmlFor="releaseReason">Tidak ada order di akun Mengantar: lepaskan booking</Label>
                     <Input id="releaseReason" name="reason" required minLength={5} maxLength={300} placeholder="mis. Daftar order akun Mengantar sudah dicek, kosong" />
                     <ConfirmSubmit variant="destructive" className="justify-self-start max-sm:h-11" message={`Lepaskan booking pesanan #${o.id}? Pastikan paket ini tidak ada di akun Mengantar, supaya tidak terbit dua order.`}>
                       Lepaskan booking
                     </ConfirmSubmit>
-                  </form>
+                  </KeepForm>
                 </div>
               )}
               {ownAccount && shipmentRow.providerOrderId && shipmentRow.trackingNumber && !cancelling && !(TERMINAL as readonly string[]).includes(shipmentRow.status) && (
@@ -652,7 +649,7 @@ export default async function OrderPage({ params, searchParams }: PageProps<"/se
 
       <div className="grid min-w-0 gap-4 sm:grid-cols-2 sm:gap-6 lg:col-start-2 lg:row-span-2 lg:row-start-1 lg:grid-cols-1">
         <ConsoleSection id="buyer" title="Pembeli" className="gap-2 text-sm">
-          <p className="font-medium">{customerId ? <Link href={`/seller/customers/${customerId}`} className="underline-offset-4 hover:underline" data-testid="order-customer">{o.buyerName}</Link> : o.buyerName}</p>
+          <p className="font-medium [overflow-wrap:anywhere]">{customerId ? <Link href={`/seller/customers/${customerId}`} className="underline-offset-4 hover:underline" data-testid="order-customer">{o.buyerName}</Link> : o.buyerName}</p>
           <p className="flex flex-wrap items-center gap-x-2">
             <a href={`tel:${o.buyerPhone}`} className="inline-flex min-h-6 items-center underline-offset-4 hover:underline max-sm:min-h-11">{o.buyerPhone}</a>
             <CopyButton daily value={o.buyerPhone} label="nomor HP" />
@@ -907,8 +904,7 @@ export default async function OrderPage({ params, searchParams }: PageProps<"/se
 
       {extending && (
         <SidePanel name={`akses-${extending.id}`} title={`Perpanjang akses ${extending.productTitle}`}>
-          <form key={extending.id} action={extendDigitalGrantAction.bind(null, o.id, extending.id)} className={panelFormClass} aria-label={`Perpanjang akses ${extending.productTitle}`}>
-            <CsrfField />
+          <KeepForm key={extending.id} action={extendDigitalGrantAction.bind(null, o.id, extending.id)} className={panelFormClass} aria-label={`Perpanjang akses ${extending.productTitle}`}>
             <PanelBody>
               <div className="grid gap-1.5">
                 <Label htmlFor={`grant-days-${extending.id}`}>Tambah hari (kosong = tanpa batas)</Label>
@@ -922,7 +918,7 @@ export default async function OrderPage({ params, searchParams }: PageProps<"/se
             <PanelFooter>
               <SubmitButton>Perpanjang akses</SubmitButton>
             </PanelFooter>
-          </form>
+          </KeepForm>
         </SidePanel>
       )}
     </section>

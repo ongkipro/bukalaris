@@ -18,19 +18,13 @@ export async function bookShipmentAction(orderId: number, f: FormData) {
 }
 
 /** T-105: an unknown booking outcome, checked in the courier account: no order there → release (booking may be repeated). */
-export async function releaseUnknownBookingAction(orderId: number, f: FormData) {
-  await requirePortalCsrf(f, `/seller/orders/${orderId}`);
-  const scope = await sellerScope();
-  const back = await orderPage(orderId);
-  await run(back, () => saved(back, "released"), () => releaseUnknownBooking(scope, orderId, { reason: String(f.get("reason") ?? "") }));
+export async function releaseUnknownBookingAction(orderId: number, _prev: KeepFormState, f: FormData): Promise<KeepFormState> {
+  return keep(orderId, f, "released", async () => releaseUnknownBooking(await sellerScope(), orderId, { reason: String(f.get("reason") ?? "") }));
 }
 
 /** T-105: an unknown booking outcome, checked in the courier account: the order exists → link it (no second booking). */
-export async function linkUnknownBookingAction(orderId: number, f: FormData) {
-  await requirePortalCsrf(f, `/seller/orders/${orderId}`);
-  const scope = await sellerScope();
-  const back = await orderPage(orderId);
-  await run(back, () => saved(back, "linked"), () => linkUnknownBooking(scope, orderId, { providerOrderId: String(f.get("providerOrderId") ?? "") }));
+export async function linkUnknownBookingAction(orderId: number, _prev: KeepFormState, f: FormData): Promise<KeepFormState> {
+  return keep(orderId, f, "linked", async () => linkUnknownBooking(await sellerScope(), orderId, { providerOrderId: String(f.get("providerOrderId") ?? "") }));
 }
 
 export type CourierLabelState = { url?: string; /** A label asked for that needs more time: the next press reads it, never makes a second one. */ waiting?: string; error?: string } | null;
@@ -93,11 +87,8 @@ export async function recordRefundAction(orderId: number, _prev: KeepFormState, 
 }
 
 /** T-113 (decision 38): the seller confirms a bank transfer after checking their own bank statement (reason, the proof looked at or none). */
-export async function confirmBankTransferAction(orderId: number, f: FormData) {
-  await requirePortalCsrf(f, `/seller/orders/${orderId}`);
-  const scope = await sellerScope();
-  const back = await orderPage(orderId);
-  await run(back, () => savedAt(back, "actions", "bank_confirmed"), () => confirmBankTransfer(scope, { orderId, reason: String(f.get("reason") ?? ""), proofId: String(f.get("proofId") ?? "") }));
+export async function confirmBankTransferAction(orderId: number, _prev: KeepFormState, f: FormData): Promise<KeepFormState> {
+  return keep(orderId, f, (page) => savedAt(page, "actions", "bank_confirmed"), async () => confirmBankTransfer(await sellerScope(), { orderId, reason: String(f.get("reason") ?? ""), proofId: String(f.get("proofId") ?? "") }));
 }
 
 /** T-204 (S-08): more time for an unpaid transfer. The form carries the deadline it showed, so a second press adds nothing. */
@@ -109,21 +100,13 @@ export async function extendBankTransferAction(orderId: number, f: FormData) {
 }
 
 /** T-113: reject a proof with a reason the buyer reads; the buyer may send a new one. */
-export async function rejectProofAction(orderId: number, proofId: string, f: FormData) {
-  await requirePortalCsrf(f, `/seller/orders/${orderId}`);
-  const scope = await sellerScope();
-  const back = await orderPage(orderId);
-  await run(back, () => savedAt(back, "bank-transfer", "proof_rejected"), () => rejectPaymentProof(scope, { orderId, proofId, reason: String(f.get("reason") ?? "") }));
+export async function rejectProofAction(orderId: number, proofId: string, _prev: KeepFormState, f: FormData): Promise<KeepFormState> {
+  return keep(orderId, f, (page) => savedAt(page, "bank-transfer", "proof_rejected"), async () => rejectPaymentProof(await sellerScope(), { orderId, proofId, reason: String(f.get("reason") ?? "") }));
 }
 
 /** T-112: extend or clear expiry of an active digital grant, audited. */
-export async function extendDigitalGrantAction(orderId: number, grantId: number, f: FormData) {
-  await requirePortalCsrf(f, `/seller/orders/${orderId}`);
-  const scope = await sellerScope();
-  const back = await orderPage(orderId);
-  await run(back, () => savedAt(back, "akses-digital", "grant_extended"), () =>
-    extendDigitalGrant(scope, grantId, { days: String(f.get("days") ?? ""), reason: String(f.get("reason") ?? "") }),
-  );
+export async function extendDigitalGrantAction(orderId: number, grantId: number, _prev: KeepFormState, f: FormData): Promise<KeepFormState> {
+  return keep(orderId, f, (page) => savedAt(page, "akses-digital", "grant_extended"), async () => extendDigitalGrant(await sellerScope(), grantId, { days: String(f.get("days") ?? ""), reason: String(f.get("reason") ?? "") }));
 }
 
 /** T-112: revoke a digital grant with a reason, audited. */
@@ -156,14 +139,15 @@ export async function correctWaybillAction(orderId: number, _prev: CorrectionSta
 }
 
 /** T-193, T-194: a refusal stays beside what was typed; the saved page says what happened. */
-async function keep(orderId: number, f: FormData, what: string, op: () => Promise<unknown>): Promise<KeepFormState> {
+async function keep(orderId: number, f: FormData, what: string | ((page: string) => string), op: () => Promise<unknown>): Promise<KeepFormState> {
   try {
     await requirePortalCsrf(f);
     await op();
   } catch (err) {
     return { error: userError(err) };
   }
-  redirect(saved(await orderPage(orderId), what));
+  const page = await orderPage(orderId);
+  redirect(typeof what === "string" ? saved(page, what) : what(page));
 }
 /** S-07: another variant of the same product on one line. */
 export async function correctVariantAction(orderId: number, from: number, _prev: KeepFormState, f: FormData): Promise<KeepFormState> {

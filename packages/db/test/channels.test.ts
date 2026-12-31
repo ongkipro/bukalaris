@@ -129,6 +129,16 @@ describe("headless channels (SC-21, IAM-11)", () => {
     expect(await channelReturnTarget(db, randomUUID())).toBeNull();
   });
 
+  it("a cart that was handed off before the channel was revoked can still be ordered (IAM-11, D-128)", async () => {
+    const s = await makeStore("toko-a");
+    const { scope, channel } = await live((await channelFor(s)).token);
+    const cartId = await setCartLine(scope, undefined, { variantId: s.variantId, quantity: 1 }, "add");
+    const { code } = await createHandoff(scope, channel.id, cartId);
+    expect(await exchangeHandoff(db, code)).toMatchObject({ cartId });
+    await revokeChannel(s.owner, channel.id);
+    expect((await placeOrder(db, cartId, buyer())).orderId).toBeGreaterThan(0);
+  });
+
   it("denies expired handoffs, revoked channels, checked-out carts and garbage codes", async () => {
     const s = await makeStore("toko-a");
     const { scope, channel } = await live((await channelFor(s)).token);

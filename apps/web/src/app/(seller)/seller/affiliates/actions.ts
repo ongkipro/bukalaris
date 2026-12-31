@@ -43,6 +43,17 @@ async function run(targetPage: string, done: (saved: string) => string, op: () =
   redirect(target);
 }
 
+/** The same for a `KeepForm`: the refusal is answered in the form, which keeps what was typed. */
+async function keep(done: (saved: string) => string, op: () => Promise<string>): Promise<KeepFormState> {
+  let target: string;
+  try {
+    target = done(await op());
+  } catch (err) {
+    return { error: userError(err) };
+  }
+  redirect(target);
+}
+
 export async function acceptAffiliateTermsAction(f: FormData) {
   await requirePortalCsrf(f, PROGRAM);
   const scope = await sellerScope();
@@ -52,10 +63,10 @@ export async function acceptAffiliateTermsAction(f: FormData) {
   });
 }
 
-export async function saveAffiliatePolicyAction(f: FormData) {
+export async function saveAffiliatePolicyAction(_: KeepFormState, f: FormData): Promise<KeepFormState> {
   await requirePortalCsrf(f, PROGRAM);
   const scope = await sellerScope();
-  await run(PROGRAM, (s) => tabSaved("program", "aff-policy-heading", s), async () => {
+  return keep((s) => tabSaved("program", "aff-policy-heading", s), async () => {
     const participation = text(f, "participation") === "open" ? "open" : "closed";
     const bps = parsePercentToBps(text(f, "defaultRatePercent"));
     if (bps !== null && Number.isNaN(bps)) throw new DomainError("invalid", "Isi tarif komisi dalam persen (misal 10 atau 7,5).");
@@ -68,10 +79,10 @@ export async function saveAffiliatePolicyAction(f: FormData) {
   });
 }
 
-export async function optInOfferAction(f: FormData) {
+export async function optInOfferAction(_: KeepFormState, f: FormData): Promise<KeepFormState> {
   await requirePortalCsrf(f, PROGRAM);
   const scope = await sellerScope();
-  await run(PROGRAM, (s) => tabSaved("program", "aff-offers-heading", s), async () => {
+  return keep((s) => tabSaved("program", "aff-offers-heading", s), async () => {
     const productId = posInt(text(f, "productId"), "Pilih produk terlebih dahulu.");
     const bps = parsePercentToBps(text(f, "ratePercent"));
     if (bps !== null && Number.isNaN(bps)) throw new DomainError("invalid", "Isi tarif komisi dalam persen (misal 12 atau 7,5) atau kosongkan untuk tarif standar.");
@@ -80,10 +91,10 @@ export async function optInOfferAction(f: FormData) {
   });
 }
 
-export async function setOfferRateAction(f: FormData) {
+export async function setOfferRateAction(_: KeepFormState, f: FormData): Promise<KeepFormState> {
   await requirePortalCsrf(f, PROGRAM);
   const scope = await sellerScope();
-  await run(PROGRAM, (s) => tabSaved("program", "aff-offers-heading", s), async () => {
+  return keep((s) => tabSaved("program", "aff-offers-heading", s), async () => {
     const offerId = posInt(text(f, "offerId"), "Penawaran tidak valid.");
     const bps = parsePercentToBps(text(f, "ratePercent"));
     if (bps !== null && Number.isNaN(bps)) throw new DomainError("invalid", "Isi tarif komisi dalam persen atau kosongkan untuk tarif standar.");
@@ -172,11 +183,11 @@ export async function recordPaymentAction(affiliateId: number, _: KeepFormState,
   redirect(savedAt(page, "seller-payments-heading", "payment_recorded"));
 }
 
-export async function recordCorrectionAction(affiliateId: number, f: FormData) {
+export async function recordCorrectionAction(affiliateId: number, _: KeepFormState, f: FormData): Promise<KeepFormState> {
   const page = detailPath(affiliateId);
   await requirePortalCsrf(f, page);
   const scope = await sellerScope();
-  await run(page, (s) => savedAt(page, "record-correction-heading", s), async () => {
+  return keep((s) => savedAt(page, "record-correction-heading", s), async () => {
     const rawAmount = Number(text(f, "amountIdr"));
     if (!Number.isSafeInteger(rawAmount) || rawAmount === 0) throw new DomainError("invalid", "Isi nominal koreksi dalam Rupiah bulat (bukan nol).");
     const direction = text(f, "direction");

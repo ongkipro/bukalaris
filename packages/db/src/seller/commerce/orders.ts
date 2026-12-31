@@ -9,6 +9,7 @@ import { bookCodSale, settleTerminalOrder } from "../../ledger/ledger.ts";
 import { orderMoneyMode } from "../../ledger/boundary.ts";
 import { orderPaymentOutcome, orderPaymentView } from "../../payments/view.ts";
 import { paymentAttempt, paymentProof } from "../../payments/schema-payments.ts";
+import { BUYER_ACTOR } from "../../payments/settings.ts";
 import { can, DomainError, requireCap, type SellerScope } from "../../platform/scoped.ts";
 import { COURIER_LABELS } from "../../shipping/mengantar/adapter.ts";
 import { enqueuePurchase } from "../../storefront/signals.ts";
@@ -563,7 +564,7 @@ export async function applyTransition(tx: Executor, storeId: number, orderId: nu
     .where(and(eq(order.storeId, storeId), eq(order.id, orderId)));
 
   if (RESTOCKING.includes(action)) {
-    await restockOrder(tx, storeId, orderId, opts.replaced ? "Pesanan diubah" : action === "reject" ? "Penolakan pesanan COD" : "Pembatalan pesanan", note, actorUserId);
+    await restockOrder(tx, storeId, orderId, opts.replaced ? "Pesanan diubah" : action === "reject" && actorUserId !== BUYER_ACTOR ? "Penolakan pesanan COD" : "Pembatalan pesanan", note, actorUserId);
     // T-112 (ADR-0016 decision 18): cancelling revokes any active digital grants on the order.
     await revokeOrderDigitalGrantsInTx(tx, storeId, orderId, actorUserId, note?.trim() || "Pesanan dibatalkan");
     await settleTerminalOrder(tx, storeId, orderId, "order_cancelled");

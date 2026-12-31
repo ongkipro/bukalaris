@@ -105,6 +105,8 @@ const capabilities = {
   "members.remove": ["owner"],
   "integrations.revoke": ["owner"],
   "marketing.revoke": ["owner"],
+  // D-127: a store that is behind may end a running voucher or flash sale; starting or changing one stays `promotions.manage`.
+  "promotions.stop": ["owner"],
 } as const satisfies Record<string, readonly Role[]>;
 export type Capability = keyof typeof capabilities;
 export const SELLER_CAPABILITIES = Object.keys(capabilities) as readonly Capability[];
@@ -121,7 +123,7 @@ export function can(scope: SellerScope, cap: Capability): boolean {
  */
 // T-109 (D-39 B): recording what the store paid its affiliates is a duty to a third party, like the buyer-data duty of `privacy.manage`.
 // D-49: removing access (`members.remove`, `integrations.revoke`, `marketing.revoke`) is a security clean-up, never gated by a debt.
-export const BILLING_READ_ONLY_ALLOWED: readonly Capability[] = ["catalog.read", "orders.read", "shipping.read", "privacy.manage", "finance.read", "billing.read", "billing.pay", "promotions.read", "carts.read", "affiliate.read", "affiliate.payments.manage", "members.remove", "integrations.revoke", "marketing.revoke"];
+export const BILLING_READ_ONLY_ALLOWED: readonly Capability[] = ["catalog.read", "orders.read", "shipping.read", "privacy.manage", "finance.read", "billing.read", "billing.pay", "promotions.read", "promotions.stop", "carts.read", "affiliate.read", "affiliate.payments.manage", "members.remove", "integrations.revoke", "marketing.revoke"];
 
 /**
  * A READ behind a write capability (owner-only screens: provider and bank accounts, channels, invitations, marketing destinations,

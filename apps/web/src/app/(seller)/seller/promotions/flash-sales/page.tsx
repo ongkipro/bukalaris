@@ -26,7 +26,7 @@ const rank = (s: Parameters<typeof runState>[0]) => GROUPS.findIndex((g) => g.st
 
 export default async function FlashSalesPage({ searchParams }: PageProps<"/seller/promotions/flash-sales">) {
   const sp = await searchParams;
-  const { data, writable, readOnly, choices } = await promotionPage();
+  const { data, writable, stoppable, readOnly, choices } = await promotionPage();
   const tabs = byRunState(data.sales, sp.tab, PATH);
   const list = pageOf([...tabs.shown].sort((a, b) => rank(a) - rank(b)), parsePage(sp.page));
   const toPage = (n: number) => listHref(PATH, tabs.current.value, n);
@@ -89,7 +89,7 @@ export default async function FlashSalesPage({ searchParams }: PageProps<"/selle
                       </TableCell>
                       <TableCell place="state" className="align-top"><RunBadge rule={s} /></TableCell>
                       <TableCell place="menu" className="text-right align-top">
-                        {writable && <SwitchMenu kind="flash" rule={s} name={s.title} back={toPage(list.page)} more={[{ label: "Ubah", icon: <PencilIcon />, href: listHref(PATH, tabs.current.value, list.page, `edit-${s.id}`) }]} />}
+                        {(writable || (stoppable && s.status === "active")) && <SwitchMenu kind="flash" rule={s} name={s.title} back={toPage(list.page)} more={writable ? [{ label: "Ubah", icon: <PencilIcon />, href: listHref(PATH, tabs.current.value, list.page, `edit-${s.id}`) }] : []} />}
                       </TableCell>
                     </TableRow>
                   );

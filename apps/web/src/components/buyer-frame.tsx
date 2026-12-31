@@ -6,7 +6,8 @@ import type { ReactNode } from "react";
  * Frame of the platform-owned buyer pages: checkout, its confirmation and the signed order-status link (UI-10, D-65). The store's
  * name leads, because the buyer is buying from the store (UI-1: approved store identity may identify the seller); Bukalaris shows
  * only as the quiet "Ditenagai Bukalaris" line, as in the storefront footer. Without a store (an invalid link) there is no top bar.
- * `home` makes the name a way back to the store; the order-status page passes none (no navigation beyond the one order, T-36).
+ * `home` makes the name a way back to the store. Its link sends no referrer: the address of an order page holds the signed token, and the store's
+ * pages may carry the pixels of an ad network.
  * T-136 (UI-10, D-69): the store's logo may stand for its name (the name is its text); the frame keeps the neutral buyer tokens, so a
  * store's accent never restyles checkout.
  */
@@ -20,7 +21,7 @@ export function BuyerFrame({ storeName, home, logo, narrow = false, children }: 
         <header className="border-b bg-background">
           <div className={`${wrap} flex min-h-14 items-center py-2.5`}>
             {home ? (
-              <a href={home} className={`${name} inline-flex min-h-11 items-center rounded-sm sm:min-h-9`} data-testid="buyer-store">{identity}</a>
+              <a href={home} referrerPolicy="no-referrer" className={`${name} inline-flex min-h-11 items-center rounded-sm sm:min-h-9`} data-testid="buyer-store">{identity}</a>
             ) : (
               <p className={name} data-testid="buyer-store">{identity}</p>
             )}

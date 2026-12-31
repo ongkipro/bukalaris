@@ -61,7 +61,7 @@ export default async function BreakGlassPage({ searchParams }: PageProps<"/admin
                   <legend className="mb-1 font-medium">Izin yang dipinjam</legend>
                   {BREAK_GLASS_ALLOWLIST.map((c) => <label key={c} className={checkRowClass}><Checkbox name="capabilities" value={c} defaultChecked={c === "accounts.reveal"} className="mt-0.5" />{capabilityLabel(c)}</label>)}
                 </fieldset>
-                <div className="grid gap-1.5"><Label htmlFor="minutes">Lama (menit)</Label><Input id="minutes" name="minutes" type="number" min={1} defaultValue={30} required /></div>
+                <div className="grid gap-1.5"><Label htmlFor="minutes">Lama (menit, paling lama 60)</Label><Input id="minutes" name="minutes" type="number" min={1} max={60} defaultValue={30} required /></div>
                 <div className="grid gap-1.5"><Label htmlFor="reason">Alasan</Label><Input id="reason" name="reason" required minLength={5} maxLength={500} defaultValue={from ? `Menangani kasus ${from.caseNumber}` : undefined} /></div>
               </PanelBody>
               <PanelFooter><SubmitButton pendingText="Meminta…">Minta persetujuan</SubmitButton></PanelFooter>

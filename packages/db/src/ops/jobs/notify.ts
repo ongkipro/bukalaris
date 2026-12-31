@@ -221,7 +221,7 @@ async function loadOrder(exec: Executor, storeId: number, orderId: number) {
   const bill = o.paymentMethod === "cod" ? await orderBill(exec, storeId, orderId) : null;
   // T-113 (decision 37): a bank-transfer order carries the destination accounts it froze at submit; the mail shows them with the exact total.
   const [bank] = o.paymentMethod === "bank_transfer" ? await exec.select({ accounts: orderBankTransfer.accounts, expiresAt: bankTransferDeadline(), uniqueCode: orderBankTransfer.uniqueCode }).from(orderBankTransfer).where(and(eq(orderBankTransfer.storeId, storeId), eq(orderBankTransfer.orderId, orderId))) : [];
-  return { ...o, lines, paymentExpired: (await orderPaymentOutcome(exec, storeId, orderId)).paymentExpired, bank: bank ?? null, cod: bill && bill.codFeeIdr > 0 ? { codFeeIdr: bill.codFeeIdr, billIdr: bill.billIdr } : null };
+  return { ...o, lines, ...(await orderPaymentOutcome(exec, storeId, orderId).then((r) => ({ paymentExpired: r.paymentExpired, cancelledByBuyer: r.cancelledByBuyer }))), bank: bank ?? null, cod: bill && bill.codFeeIdr > 0 ? { codFeeIdr: bill.codFeeIdr, billIdr: bill.billIdr } : null };
 }
 const wib = new Intl.DateTimeFormat("id-ID", { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Jakarta" });
 const wibDate = new Intl.DateTimeFormat("id-ID", { dateStyle: "medium", timeZone: "Asia/Jakarta" });
@@ -317,7 +317,7 @@ function copy(event: OrderMailEvent, recipient: NotifyRecipient, o: OrderForMail
           lead: [`Halo ${o.buyerName}, pesananmu sudah dikirim lewat ${o.courier}.`, `Nomor resi: ${o.trackingNumber ?? "-"}`],
         };
       case "cancelled":
-        return { subject: `Pesanan ${n} dibatalkan`, lead: [`Halo ${o.buyerName}, pesananmu di ${o.storeName} dibatalkan${o.paymentExpired ? " otomatis karena pembayarannya belum masuk sampai batas waktu. Kalau kamu sudah bayar, hubungi penjualnya" : ". Ada pertanyaan? Hubungi penjualnya"}.`] };
+        return { subject: `Pesanan ${n} dibatalkan`, lead: [o.cancelledByBuyer ? `Halo ${o.buyerName}, pesananmu di ${o.storeName} sudah dibatalkan sesuai permintaanmu. Tidak ada yang perlu dibayar.` : `Halo ${o.buyerName}, pesananmu di ${o.storeName} dibatalkan${o.paymentExpired ? " otomatis karena pembayarannya belum masuk sampai batas waktu. Kalau kamu sudah bayar, hubungi penjualnya" : ". Ada pertanyaan? Hubungi penjualnya"}.`] };
     }
   }
   switch (event) {
@@ -335,7 +335,7 @@ function copy(event: OrderMailEvent, recipient: NotifyRecipient, o: OrderForMail
           ? { subject: `[${o.storeName}] Pesanan transfer bank ${n} menunggu pembayaran`, lead: [`Ada pesanan transfer bank baru dari ${o.buyerName}, ${o.bank.uniqueCode ? `jumlah transfer ${rupiah(o.total + o.bank.uniqueCode)} (termasuk kode unik ${rupiah(o.bank.uniqueCode)})` : `total ${rupiah(o.total)}`}.`, "Cek mutasi rekeningmu. Kalau uangnya sudah masuk, konfirmasi transfernya di pesanan ini. Bukti dari pembeli saja belum mengubah status pesanan."] }
           : { subject: `[${o.storeName}] Pesanan baru ${n} menunggu pembayaran`, lead: [`Ada pesanan transfer baru dari ${o.buyerName}.`, "Kalau uangnya sudah masuk, tandai sudah dibayar di Seller Admin."] };
     case "cancelled":
-      return { subject: `[${o.storeName}] Pesanan ${n} dibatalkan`, lead: [`Pesanan ${n} dari ${o.buyerName} dibatalkan${o.paymentExpired ? " otomatis karena pembayarannya belum masuk sampai batas waktu" : ""}. Stoknya sudah kembali.`] };
+      return { subject: `[${o.storeName}] Pesanan ${n} dibatalkan`, lead: [`Pesanan ${n} dari ${o.buyerName} dibatalkan${o.cancelledByBuyer ? " pembelinya sendiri. Jangan dikirim" : o.paymentExpired ? " otomatis karena pembayarannya belum masuk sampai batas waktu" : ""}. Stoknya sudah kembali.`] };
     default:
       return { subject: `[${o.storeName}] Pesanan ${n}: ${BUYER_STATUS_LABEL[o.status]}`, lead: [`Status pesanan ${n} dari ${o.buyerName} sekarang: ${BUYER_STATUS_LABEL[o.status]}.`] };
   }

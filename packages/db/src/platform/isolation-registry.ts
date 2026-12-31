@@ -182,7 +182,7 @@ export const ISOLATION_REGISTRY: Record<string, TableEntry> = {
   // T-46: seller-owned configuration and atomic checkout reservations. Redemption evidence is append-only.
   discount: tenant("SELECT,INSERT,UPDATE", "SELECT,UPDATE"),
   discount_buyer_usage: tenant("SELECT,INSERT,UPDATE", "SELECT,UPDATE"),
-  discount_redemption: tenant("SELECT,INSERT", "SELECT,INSERT"),
+  discount_redemption: { ...tenant("SELECT,INSERT", "SELECT,INSERT"), appColumns: columnGrants({ UPDATE: ["released_at"] }) }, // T-231: once, and only for an order its buyer ended (promotion_evidence_guard)
   flash_sale: tenant("SELECT,INSERT,UPDATE", "SELECT"),
   flash_sale_item: tenant("SELECT,INSERT,UPDATE", "SELECT,UPDATE"),
   flash_sale_redemption: tenant("SELECT,INSERT", "SELECT,INSERT"),
@@ -385,6 +385,7 @@ export interface DefinerFunction {
 
 export const DEFINER_FUNCTIONS: Record<string, DefinerFunction> = {
   "promotion_counter_guard()": { owner: "bukalaris_owner", kind: "guard", execute: [] },
+  "promotion_voucher_release()": { owner: "bukalaris_owner", kind: "guard", execute: [] }, // T-231: gives a voucher use back when `released_at` is set
   "promotion_financial_guard()": { owner: "bukalaris_owner", kind: "guard", execute: [] },
   "promotion_evidence_guard()": { owner: "bukalaris_owner", kind: "guard", execute: [] },
   "checkout_session_guard()": { owner: "bukalaris_owner", kind: "guard", execute: [] }, // T-45: transitions, monotonic stamps and the 60-minute idle rule of checkout_session

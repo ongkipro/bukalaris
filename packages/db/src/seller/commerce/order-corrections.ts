@@ -1,4 +1,4 @@
-import { and, asc, eq, inArray, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, like, sql } from "drizzle-orm";
 import { z } from "zod";
 import type { Executor } from "../../client.ts";
 import { DomainError, requireCap, requireRead, type SellerScope } from "../../platform/scoped.ts";
@@ -16,7 +16,7 @@ import { unitPriceAt } from "./quantity-price.ts";
 type Booking = Pick<typeof shipment.$inferSelect, "status" | "providerOrderId" | "lastError">;
 const OPEN: readonly OrderStatus[] = ["awaiting_confirmation", "on_hold", "awaiting_payment", "placed", "processing"];
 /** The courier has, or may have, an order with the present recipient. Only a cancelled booking and a proven refusal leave none behind. */
-const booked = (s: Booking | null | undefined) => !!s && s.status !== "cancelled" && (s.status !== "failed" || s.providerOrderId !== null || bookingUncertain(s));
+export const booked = (s: Booking | null | undefined) => !!s && s.status !== "cancelled" && (s.status !== "failed" || s.providerOrderId !== null || bookingUncertain(s));
 /** Whether the recipient can still be corrected: the order is not on its way or closed, not erased, and no courier holds its data. */
 export const recipientOpen = (o: { status: OrderStatus; hasPhysical: boolean; redacted: boolean }, s: Booking | null | undefined): boolean => !o.redacted && goodsOpen(o, s);
 /** Whether the goods can still be changed: no parcel is on its way and none is booked. */
@@ -24,6 +24,7 @@ export const goodsOpen = (o: { status: OrderStatus; hasPhysical: boolean }, s: B
 
 const recipientInput = z.strictObject({ buyerName: checkoutInput.shape.buyerName, buyerPhone: checkoutInput.shape.buyerPhone, shippingAddress: z.string().trim().min(10, "Alamat terlalu pendek.").max(500) });
 const FIELD = { buyerName: "nama", buyerPhone: "nomor HP", shippingAddress: "alamat" } as const;
+const CORRECTED = "Data penerima diubah: ";
 
 /** The order locked as `bookShipment` locks it, so a booking and a correction never see half of each other, with its booking and whether it was erased. */
 async function locked(tx: Executor, storeId: number, orderId: number) {
@@ -49,9 +50,15 @@ export async function correctRecipient(scope: SellerScope, orderId: number, raw:
     if (changed.length === 0) return;
     await tx.update(order).set({ ...input, updatedAt: new Date() }).where(and(eq(order.storeId, scope.storeId), eq(order.id, orderId)));
     const fields = changed.map((k) => FIELD[k]).join(", ");
-    await tx.insert(orderStatusHistory).values({ storeId: scope.storeId, orderId, fromStatus: o.status, toStatus: o.status, actorUserId: scope.userId, note: `Data penerima diubah: ${fields}` });
+    await tx.insert(orderStatusHistory).values({ storeId: scope.storeId, orderId, fromStatus: o.status, toStatus: o.status, actorUserId: scope.userId, note: `${CORRECTED}${fields}` });
     await tx.insert(auditLog).values({ storeId: scope.storeId, actorUserId: scope.userId, actorCapability: "orders.fulfill", action: "order.recipient.correct", subjectKind: "order", subjectId: String(orderId), accessLevel: "write", outcome: "allowed", reason: `fields:${changed.join(",")}` });
   });
+}
+
+/** Whether the phone of the order is no longer the one it was placed with. */
+export async function phoneCorrected(tx: Executor, storeId: number, orderId: number): Promise<boolean> {
+  const [row] = await tx.select({ id: orderStatusHistory.id }).from(orderStatusHistory).where(and(eq(orderStatusHistory.storeId, storeId), eq(orderStatusHistory.orderId, orderId), like(orderStatusHistory.note, `${CORRECTED}%${FIELD.buyerPhone}%`))).limit(1);
+  return !!row;
 }
 
 /** "Ubah resi": the waybill the store typed itself. One the courier issued to a booking is the courier's fact and stays; that of an ended booking is no parcel of this order. */
