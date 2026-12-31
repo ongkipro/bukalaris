@@ -19,6 +19,7 @@ import { inlineLinkClass } from "@/lib/ui";
 import { log } from "@/lib/log";
 import { jobStatusLabel, jobStatusTone } from "@/lib/status";
 import { consoleFailedJobs, consoleFunctionHealth, consoleJobHealth, consoleMailHealth, consoleWebhookHealth, operatorSignalHealth, REQUEUE_GROUP_MAX, retentionOverview, type ConsoleJobHealth, type DeadLetterPage, type FunctionHealthRow, type StoreSignalHealth, type WebhookSource } from "@bukalaris/db";
+import { cn } from "cn";
 import { CircleCheckIcon, CircleXIcon, RotateCcwIcon } from "lucide-react";
 import Link from "next/link";
 import { AccessDenied } from "../access-denied";
@@ -131,10 +132,10 @@ export default async function OpsPage({ searchParams }: PageProps<"/admin/ops">)
             <KpiStrip
               label="Kesehatan sistem"
               items={[
-                { label: "Penjadwal", value: <span data-testid="scheduler-state" className={h.scheduler.state === "ok" ? undefined : "text-destructive"}>{SCHEDULER[h.scheduler.state] ?? h.scheduler.state}</span>, note: h.scheduler.lastTickAt && <>Terakhir <time dateTime={h.scheduler.lastTickAt.toISOString()}>{tanggal(h.scheduler.lastTickAt)}</time></> },
+                { label: "Penjadwal", value: <span data-testid="scheduler-state" className={cn("block pt-1 text-base leading-6", h.scheduler.state !== "ok" && "text-destructive")}>{SCHEDULER[h.scheduler.state] ?? h.scheduler.state}</span>, note: h.scheduler.lastTickAt && <>Terakhir <time dateTime={h.scheduler.lastTickAt.toISOString()}>{tanggal(h.scheduler.lastTickAt)}</time></> },
                 {
                   label: "Pembersihan data",
-                  value: <span data-testid="cleanup-state" className={h.cleanup.state === "ok" ? undefined : "text-destructive"}>{CLEANUP[h.cleanup.state]}</span>,
+                  value: <span data-testid="cleanup-state" className={cn("block pt-1 text-base leading-6 text-balance", h.cleanup.state !== "ok" && "text-destructive")}>{CLEANUP[h.cleanup.state]}</span>,
                   note: (h.cleanup.lastDoneAt || h.cleanup.lastFailedAt) && (
                     <>
                       {h.cleanup.lastDoneAt && <span className="block">Berhasil <time dateTime={h.cleanup.lastDoneAt.toISOString()}>{tanggal(h.cleanup.lastDoneAt)}</time></span>}

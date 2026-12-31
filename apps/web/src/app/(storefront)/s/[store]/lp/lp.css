@@ -66,8 +66,14 @@
   text-decoration: none;
   transition: filter 150ms, transform 150ms;
 }
-.lp-btn:hover { filter: brightness(1.08); }
+@media (hover: hover) {
+  .lp-btn:hover { filter: brightness(1.08); }
+}
 .lp-btn:active { transform: translateY(1px); }
+@media (prefers-reduced-motion: reduce) {
+  .lp-btn { transition: none; }
+  .lp-btn:active { transform: none; }
+}
 .lp-btn:focus-visible,
 .lp-option:has(:focus-visible),
 .lp-field:focus-visible,

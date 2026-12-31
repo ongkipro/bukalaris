@@ -1,10 +1,11 @@
 import { ConfirmSubmit } from "@/components/confirm-submit";
-import { ConsoleSection, Facts } from "@/components/console-section";
+import { ConsoleSection, Facts, Panel } from "@/components/console-section";
 import { EmptyState } from "@/components/empty-state";
 import { KeepForm } from "@/components/keep-form";
 import { Notice } from "@/components/notice";
 import { PageHeader } from "@/components/page-header";
 import { PlainActions } from "@/components/plain-actions";
+import { Disclosure } from "@/components/disclosure";
 import { PanelBody, PanelFooter, keepPanelClass } from "@/components/panel-form";
 import { RowMenu } from "@/components/row-menu";
 import { SidePanel } from "@/components/side-panel";
@@ -150,18 +151,21 @@ export default async function MarketingPage({ searchParams }: PageProps<"/seller
 
 /** When each event leaves (N-10): `recordOrderSignals` and `enqueuePurchase` in storefront/signals.ts, `SignalEvent` on the pages. A paid Purchase has a server leg only. */
 const EventTimes = () => (
-  <ConsoleSection id="waktu-event" title="Kapan event dikirim" split description="Nilai Purchase adalah harga barang, sebelum potongan dan tanpa ongkir." data-testid="event-times">
-    <Facts
-      items={[
-        ["ViewContent", "Pembeli membuka halaman produk, atau landing page yang menjual produk."],
-        ["AddToCart", "Produk masuk keranjang."],
-        ["InitiateCheckout", "Checkout dibuka, sekali per keranjang."],
-        ["Purchase, COD", "Begitu pesanan dibuat, sebelum kamu konfirmasi. Pesanan yang kemudian batal tetap terhitung. Google Ads perlu label konversi."],
-        ["Purchase, transfer", "Setelah pembayarannya tercatat lunas. Hanya ke Meta dan TikTok, dan hanya kalau access token-nya diisi."],
-        ["Pesanan dari chat", "Pesanan yang kamu buat sendiri tidak dikirim sebagai Purchase."],
-      ]}
-    />
-  </ConsoleSection>
+  <Panel id="waktu-event" data-testid="event-times" className="gap-0 py-2 sm:py-3">
+    <Disclosure title="Kapan event dikirim">
+      <p className="text-muted-foreground">Nilai Purchase adalah harga barang, sebelum potongan dan tanpa ongkir.</p>
+      <Facts
+        items={[
+          ["ViewContent", "Pembeli membuka halaman produk, atau landing page yang menjual produk."],
+          ["AddToCart", "Produk masuk keranjang."],
+          ["InitiateCheckout", "Checkout dibuka, sekali per keranjang."],
+          ["Purchase, COD", "Begitu pesanan dibuat, sebelum kamu konfirmasi. Pesanan yang kemudian batal tetap terhitung. Google Ads perlu label konversi."],
+          ["Purchase, transfer", "Setelah pembayarannya tercatat lunas. Hanya ke Meta dan TikTok, dan hanya kalau access token-nya diisi."],
+          ["Pesanan dari chat", "Pesanan yang kamu buat sendiri tidak dikirim sebagai Purchase."],
+        ]}
+      />
+    </Disclosure>
+  </Panel>
 );
 
 /** T-40: token-protected catalog feeds for Meta Commerce Manager and Google Merchant Center. */

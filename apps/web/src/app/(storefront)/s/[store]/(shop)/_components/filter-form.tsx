@@ -2,7 +2,7 @@ import { buttonVariants } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { rupiah } from "@/lib/format";
 import type { ProductFilter } from "@bukalaris/db";
-import { XIcon } from "lucide-react";
+import { SlidersHorizontalIcon, XIcon } from "lucide-react";
 import Link from "next/link";
 
 /**
@@ -18,11 +18,15 @@ export function FilterForm({ action, filter, keep, href }: { action: string; fil
   ].filter((a) => !!a);
   const price = "h-11 w-32 tabular-nums";
   return (
-    <div className="-my-2 flex flex-wrap items-center gap-x-5 text-sm" data-testid="product-filter">
+    <div className="flex flex-wrap items-center gap-2 text-sm" data-testid="product-filter">
       {/* Keyed by the filter: after a word is removed the fields start from what is left. */}
       <details key={active.map((a) => a.label).join()} className="open:w-full">
-        <summary className="inline-flex min-h-11 cursor-pointer list-none items-center rounded-sm font-medium underline underline-offset-4 [&::-webkit-details-marker]:hidden">Filter</summary>
-        <form action={action} className="flex flex-wrap items-end gap-x-4 gap-y-3 pt-1 pb-3">
+        <summary className="inline-flex min-h-11 cursor-pointer list-none items-center gap-2 rounded-lg border border-(--button-border) px-3.5 font-medium transition-colors hover:bg-muted [&::-webkit-details-marker]:hidden">
+          <SlidersHorizontalIcon className="size-4 text-muted-foreground" aria-hidden />
+          <span>Filter</span>
+          {active.length > 0 && <span className="inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-primary px-1.5 text-xs leading-none font-semibold tabular-nums text-primary-foreground">{active.length}</span>}
+        </summary>
+        <form action={action} className="mt-3 flex flex-wrap items-end gap-x-4 gap-y-3 rounded-lg bg-muted/50 p-4">
           {Object.entries(keep).map(([k, v]) => <input key={k} type="hidden" name={k} value={v} />)}
           <div className="grid gap-1.5">
             <label htmlFor="sf-filter-min" className="inline-flex min-h-6 items-center">Harga terendah</label>
@@ -40,10 +44,15 @@ export function FilterForm({ action, filter, keep, href }: { action: string; fil
         </form>
       </details>
       {active.map((a) => (
-        <Link key={a.label} href={href(a.without)} prefetch={false} className="inline-flex min-h-11 items-center gap-1 rounded-sm tabular-nums underline-offset-4 hover:underline">
-          <span className="sr-only">Hapus filter </span>{a.label}<XIcon className="size-4 text-muted-foreground" aria-hidden />
+        <Link key={a.label} href={href(a.without)} prefetch={false} className="inline-flex min-h-11 items-center gap-1.5 rounded-full bg-muted px-3.5 text-xs font-medium tabular-nums transition-colors hover:bg-border/70">
+          <span className="sr-only">Hapus filter </span>{a.label}<XIcon className="size-3.5 text-muted-foreground" aria-hidden />
         </Link>
       ))}
+      {active.length >= 2 && (
+        <Link href={href({})} prefetch={false} className="inline-flex min-h-11 items-center px-1 text-xs font-medium text-muted-foreground underline underline-offset-4 hover:text-foreground">
+          Hapus semua
+        </Link>
+      )}
     </div>
   );
 }

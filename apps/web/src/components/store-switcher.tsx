@@ -6,7 +6,7 @@ import { cn } from "cn";
 import { ChevronsUpDownIcon } from "lucide-react";
 import { useTransition, type ReactNode } from "react";
 
-const Initial = ({ name, className }: { name: string; className: string }) => (
+export const Initial = ({ name, className }: { name: string; className: string }) => (
   <span aria-hidden className={cn("grid size-7 shrink-0 place-items-center rounded-md text-xs font-bold uppercase", className)}>{name.trim().slice(0, 1)}</span>
 );
 

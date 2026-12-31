@@ -4,7 +4,7 @@ import { CsrfProvider } from "@/lib/auth-csrf-form";
 import { SignalEvent } from "@/components/pixels/runtime";
 import { VisitCounter } from "@/components/visit-counter";
 import { readNotice } from "@/lib/errors";
-import { mediaUrl } from "@/lib/media";
+import { logoImage, mediaUrl } from "@/lib/media";
 import { signalsFor } from "@/lib/signals";
 import { storeOr404 } from "@/lib/storefront";
 import { getPublishedLandingPage, publishedProductImages } from "@bukalaris/db";
@@ -35,7 +35,7 @@ export default async function LandingPage({ params, searchParams }: PageProps<"/
   const { scope, base } = await storeOr404(store);
   const lp = await getPublishedLandingPage(scope, slug);
   if (!lp) notFound();
-  const [signals, { closedUntil, closedMessage }] = await Promise.all([signalsFor(scope.storeId), storeProfile(store)]);
+  const [signals, { closedUntil, closedMessage, logo }] = await Promise.all([signalsFor(scope.storeId), storeProfile(store)]);
   const viewed = lp.product?.status === "active" ? (lp.product.variants.find((v) => !v.trackStock || v.stock > 0) ?? lp.product.variants[0]) : undefined;
   return (
     <CsrfProvider token={await cartCsrfToken(scope)}>
@@ -47,6 +47,7 @@ export default async function LandingPage({ params, searchParams }: PageProps<"/
         lp={lp}
         storeName={scope.storeName}
         storeHome={base || "/"}
+        logo={logo ? logoImage(base, logo) : null}
         imageSrc={(m) => mediaUrl(base, m.id)}
         order={{ store: scope.storeSlug, signals, action: orderFromLanding.bind(null, store, slug) }}
         paused={closedUntil ? { until: closedUntil, message: closedMessage } : undefined}

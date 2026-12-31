@@ -169,7 +169,7 @@ function EntryTable({ page, fold, here }: { page: AuditPage; fold: boolean; here
                 </details>
               )}
             </TableCell>
-            <TableCell place="fact" className="align-top whitespace-normal [overflow-wrap:anywhere]"><Actor id={e.actorUserId} names={page.names} /></TableCell>
+            <TableCell place="fact" className="align-top"><span className="block max-w-44 truncate" title={page.names.people[e.actorUserId] ?? e.actorUserId}><Actor id={e.actorUserId} names={page.names} /></span></TableCell>
             <TableCell place="state" className="align-top text-muted-foreground"><time dateTime={e.createdAt.toISOString()}>{tanggal(e.createdAt)}</time></TableCell>
           </TableRow>
         ))}

@@ -147,9 +147,9 @@ export default async function ProductPage({ params, searchParams }: PageProps<"/
         {p.variants.map((v) => {
           const out = v.trackStock && v.stock === 0;
           return (
-            <label key={v.id} className="relative flex min-h-11 min-w-14 max-w-full cursor-pointer flex-col justify-center rounded-lg border border-input px-4 py-2 text-center text-sm transition-colors hover:bg-muted/50 has-checked:border-primary has-checked:bg-primary/5 has-checked:ring-1 has-checked:ring-primary has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-ring has-disabled:cursor-not-allowed has-disabled:border-dashed has-disabled:bg-muted/40 has-disabled:text-muted-foreground">
+            <label key={v.id} className="relative flex min-h-[46px] min-w-14 max-w-full cursor-pointer flex-col justify-center rounded-lg border border-input px-4 py-2 text-center text-sm transition-colors hover:bg-muted/50 has-checked:border-primary has-checked:bg-primary/10 has-checked:ring-1 has-checked:ring-primary has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-ring has-disabled:cursor-not-allowed has-disabled:border-dashed has-disabled:bg-muted/40 has-disabled:text-muted-foreground">
               <input type="radio" name="variantId" value={v.id} defaultChecked={v.id === first?.id} disabled={out} required className="absolute inset-0 size-full cursor-[inherit] opacity-0" />
-              <span className="font-medium break-words">{v.title}</span>
+              <span className={`font-medium break-words ${out ? "line-through" : ""}`}>{v.title}</span>
               {noScriptPrice(v)}
               {/* The stock is named only when it matters for the choice. */}
               {v.trackStock && v.stock <= 5 && <span className="tabular-nums text-muted-foreground">{out ? "Stok habis" : `Sisa ${v.stock}`}</span>}

@@ -102,7 +102,7 @@ export const themeLabel: Record<StoreTheme, string> = { responsive: "Responsif",
 /** Unknown values fall back to the raw code so a new theme is still visible rather than blank. */
 export const themeName = (t: string) => themeLabel[t as StoreTheme] ?? t;
 
-export const templateLabel: Record<Template, string> = { etalase: "Etalase", minimalis: "Minimalis", galeri: "Galeri" };
+export const templateLabel: Record<Template, string> = { etalase: "Etalase", minimalis: "Minimalis", galeri: "Galeri", "custom-a": "Custom A", "custom-b": "Custom B" };
 export const templateName = (t: string) => templateLabel[t as Template] ?? t;
 
 /**

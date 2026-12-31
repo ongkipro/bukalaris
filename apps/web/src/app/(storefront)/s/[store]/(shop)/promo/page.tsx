@@ -30,8 +30,8 @@ function VoucherRow({ v }: { v: Voucher }) {
         <strong className="text-base font-semibold">{voucherText(v)}</strong>
         <span className="text-muted-foreground">{v.minPurchaseIdr > 0 ? `Min. belanja ${rupiah(v.minPurchaseIdr)}` : "Tanpa minimum belanja"}, sampai {tanggal(v.endsAt)}</span>
       </p>
-      <div className="flex -mr-2 min-w-0 items-center gap-3 [&_button]:h-11 [&_button]:px-0 [&_button]:text-sm [&_button]:text-foreground">
-        <span className="min-w-0 font-mono break-all text-muted-foreground">{v.code}</span>
+      <div className="flex min-w-0 items-center gap-3 [&_button]:h-11 [&_button]:rounded-lg [&_button]:border [&_button]:border-(--button-border) [&_button]:px-3.5 [&_button]:text-sm [&_button]:text-foreground">
+        <span className="min-w-0 rounded-md border border-dashed border-input bg-muted/60 px-2.5 py-1.5 font-mono text-sm font-semibold tracking-wide break-all text-foreground">{v.code}</span>
         <CopyButton value={v.code} label={`kode ${v.code}`} />
       </div>
     </li>
@@ -58,18 +58,32 @@ export default async function PromoPage({ params }: PageProps<"/s/[store]/promo"
       action={<Link href={base || "/"} className={buttonVariants({ variant: "outline", className: "h-11 px-5" })}>Lihat semua produk</Link>}
     />
   );
-  const h2 = "sf-part-title text-lg font-semibold tracking-tight @3xl:text-xl";
+  const h2 = "sf-part-title scroll-mt-[calc(var(--sf-head)+1rem)] text-lg font-semibold tracking-tight @3xl:text-xl";
   // A voucher for the whole store names no products of its own: whole rows of what the flash sale above does not show already, and the way to the rest.
   const others = promo.products.filter((p) => !promo.flashes.some((f) => f.productId === p.id));
   const row = fullRow(profile.look);
   const some = others.length >= row && promo.vouchers.some((v) => v.scope === "all" && v.kind !== "free_shipping");
   const products = some ? others.slice(0, Math.floor(others.length / row) * row) : afterFlash(promo.products, promo.flashes, row, true);
+  const jumps = [
+    promo.flashes.length > 0 && { href: "#flash", label: `Flash sale (${promo.flashes.length})` },
+    promo.vouchers.length > 0 && { href: "#voucher", label: `Voucher (${promo.vouchers.length})` },
+    products.length > 0 && { href: "#discounted", label: "Produk promo" },
+  ].filter((x): x is { href: string; label: string } => Boolean(x));
   return (
     <div className="grid grid-cols-[minmax(0,1fr)] gap-(--sf-section)">
       <div className="sf-promo-hero grid gap-4">
         <Hero base={base} image={promo.banner} title={promo.hub.title} subtitle={promo.hub.subtitle} ctaLabel={promo.hub.bannerCtaLabel} ctaHref={promo.hub.bannerCtaHref} as="h1" sizes={profile.template === "minimalis" ? "100vw" : undefined} className={promo.banner ? (profile.template === "minimalis" ? "sf-banner" : "-mt-(--sf-main-pt) @2xl:mt-0") : ""} />
         {freeShipping && <div className="text-muted-foreground">{freeShipping}</div>}
       </div>
+      {jumps.length >= 2 && (
+        <nav aria-label="Bagian halaman promo" className="-my-2 flex gap-2 overflow-x-auto [scrollbar-width:none] @2xl:flex-wrap">
+          {jumps.map((j) => (
+            <a key={j.href} href={j.href} className="inline-flex min-h-11 shrink-0 items-center rounded-full bg-muted px-4 text-sm font-medium whitespace-nowrap text-foreground transition-colors hover:bg-border/70">
+              {j.label}
+            </a>
+          ))}
+        </nav>
+      )}
       {empty && emptyState}
       {promo.flashes.length > 0 && <FlashStrip base={base} items={promo.flashes} covers={covers} all />}
       {promo.vouchers.length > 0 && (

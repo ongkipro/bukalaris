@@ -148,7 +148,7 @@ export function Summary({ items }: { items: ReactNode }) {
   return (
     <div className="group/summary">
       <label className="-mx-4 flex min-h-14 cursor-pointer items-center gap-2 px-4 py-3 has-focus-visible:outline-2 has-focus-visible:-outline-offset-2 has-focus-visible:outline-ring sm:-mx-6 sm:px-6 md:hidden">
-        <input type="checkbox" className="sr-only" />
+        <input id="checkout-summary-toggle" type="checkbox" className="sr-only" />
         <span className="text-sm font-medium text-primary">Lihat ringkasan pesanan</span>
         <ChevronDownIcon aria-hidden className="size-4 shrink-0 text-primary transition-transform group-has-[label>input:checked]/summary:rotate-180" />
         <span className="ml-auto text-lg font-semibold tabular-nums">{rupiah(payable(t))}</span>
@@ -212,10 +212,27 @@ export function OrderEnd({ submit, form, cart }: { submit: boolean; form?: strin
   return (
     <>
       <section aria-labelledby="rincian" className="md:hidden">
-        <h2 id="rincian" className="mb-3 text-base font-semibold tracking-tight">Rincian pembayaran</h2>
+        <div className="mb-3 flex items-baseline justify-between gap-3">
+          <h2 id="rincian" className="text-base font-semibold tracking-tight">Rincian pembayaran</h2>
+          <button
+            type="button"
+            onClick={() => {
+              const toggle = document.getElementById("checkout-summary-toggle") as HTMLInputElement | null;
+              if (toggle && !toggle.checked) toggle.click();
+              const field = document.getElementById("voucherCode");
+              const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+              field?.scrollIntoView({ behavior: reduced ? "auto" : "smooth", block: "center" });
+              field?.focus({ preventScroll: true });
+            }}
+            className="inline-flex min-h-11 items-center text-sm font-medium text-primary underline-offset-4 hover:underline [@media(scripting:none)]:hidden"
+          >
+            {t.hasVoucher ? "Ubah voucher" : "Punya kode voucher?"}
+          </button>
+        </div>
         <dl className="grid gap-2 text-sm"><Amounts /></dl>
       </section>
-      <div data-order-bar className="sticky bottom-0 z-20 -mx-4 border-t bg-background px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:-mx-6 sm:px-6 md:static md:mx-0 md:border-0 md:p-0">
+      {cart && <a href={cart} className="mx-auto flex min-h-11 w-fit items-center text-sm text-muted-foreground underline underline-offset-4 hover:text-primary md:order-last md:-mt-4">Kembali ke keranjang</a>}
+      <div data-order-bar className="sticky bottom-0 z-20 -mx-4 border-t bg-background px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] shadow-[0_-4px_16px_rgb(0_0_0/0.06)] sm:-mx-6 sm:px-6 md:static md:mx-0 md:border-0 md:p-0 md:shadow-none">
         <div aria-live="polite">{t.problem && <p role="alert" className="mb-3 text-sm text-destructive">{t.problem}</p>}</div>
         {t.code.trim() && !t.hasVoucher && <p className="mb-3 text-sm text-muted-foreground">Kode voucher belum diterapkan, jadi potongannya belum masuk total ini.</p>}
         <div className="flex items-center gap-4">
@@ -227,7 +244,6 @@ export function OrderEnd({ submit, form, cart }: { submit: boolean; form?: strin
           <SubmitButton form={form} size="lg" pendingText="Membuat pesanan…" className="h-12 shrink-0 px-6 text-base font-semibold md:w-full" disabled={!submit}>Buat pesanan</SubmitButton>
         </div>
       </div>
-      {cart && <a href={cart} className="mx-auto -mt-4 flex min-h-11 w-fit items-center text-sm text-muted-foreground underline underline-offset-4 hover:text-primary">Kembali ke keranjang</a>}
     </>
   );
 }

@@ -1,10 +1,11 @@
 import { MarkdownLite } from "@/app/(storefront)/s/[store]/(shop)/_components/markdown-lite";
 import { Countdown } from "@/app/(storefront)/s/[store]/(shop)/promo/countdown";
 import { tanggal } from "@/lib/format";
-import { mediaSrcSet } from "@/lib/media";
+import { mediaSrcSet, type LogoImage } from "@/lib/media";
 import type { BrowserSignals, LandingBlock, ResolvedLanding, StoreMedia } from "@bukalaris/db";
 import { PauseNotice, pausedText } from "@/components/store-pause";
 import { NoPhoto } from "@/components/dummy-image";
+import { StoreLogo } from "@/components/store-logo";
 import { CheckIcon, XIcon, ZapIcon } from "lucide-react";
 import Link from "next/link";
 import "../lp.css";
@@ -21,6 +22,7 @@ export function LandingRenderer({
   lp,
   storeName,
   storeHome,
+  logo,
   imageSrc,
   order,
   paused,
@@ -30,6 +32,7 @@ export function LandingRenderer({
   storeName: string;
   /** Link back to the store (host root or /s/<slug>). */
   storeHome: string;
+  logo?: LogoImage | null;
   imageSrc: (m: StoreMedia) => string;
   order: { store: string; signals: BrowserSignals | null } & ({ action: (f: FormData) => Promise<void>; preview?: false } | { action?: undefined; preview: true });
   /** R-05: the store takes no orders now; the page stays readable. */
@@ -53,9 +56,11 @@ export function LandingRenderer({
     <div className="lp flex flex-1 flex-col" data-accent={design.accent} data-scale={design.fontScale} data-testid="lp-root">
       <a href="#lp-main" className="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-50 focus:rounded-md focus:bg-white focus:px-3 focus:py-2">Langsung ke konten</a>
       <div className="lp-page">
-      <header className="border-b border-black/10">
-        <div className="lp-wrap flex items-center justify-between gap-3 py-3.5">
-          <Link href={storeHome} className="lp-brand lp-sm inline-flex min-h-9 min-w-0 items-center truncate py-1 font-semibold">{storeName}</Link>
+      <header className="sticky top-0 z-20 border-b border-black/10 bg-white/95 backdrop-blur supports-backdrop-filter:bg-white/85">
+        <div className="lp-wrap flex items-center justify-between gap-3 py-3">
+          <Link href={storeHome} className="lp-brand lp-sm inline-flex min-h-11 min-w-0 items-center truncate py-1 font-semibold">
+            {logo ? <StoreLogo logo={logo} storeName={storeName} testId="lp-store-logo" priority logoClass="h-8 w-auto max-w-36 rounded-md object-contain" /> : <span className="truncate">{storeName}</span>}
+          </Link>
           {!paused && hasOrder && <a href="#order" className="lp-btn lp-sm shrink-0">Pesan</a>}
         </div>
       </header>
@@ -264,7 +269,7 @@ function Block({
     case "order": {
       const p = lp.product;
       return (
-        <section id="order" className="lp-sec scroll-mt-6" aria-labelledby={`h-${b.id}`}>
+        <section id="order" className="lp-sec scroll-mt-20" aria-labelledby={`h-${b.id}`}>
           <div className="lp-wrap grid gap-5">
             <div className="grid gap-1">
               <h2 id={`h-${b.id}`} className="lp-h2">{b.title}</h2>

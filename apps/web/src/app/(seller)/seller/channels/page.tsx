@@ -1,5 +1,4 @@
 import { ConfirmSubmit } from "@/components/confirm-submit";
-import { ConsoleSection } from "@/components/console-section";
 import { EmptyState } from "@/components/empty-state";
 import { Notice } from "@/components/notice";
 import { PageHeader } from "@/components/page-header";
@@ -33,7 +32,7 @@ export default async function ChannelsPage({ searchParams }: PageProps<"/seller/
   }
   const channels = await listChannels(scope);
   return (
-    <section className="grid max-w-4xl gap-6">
+    <section className="grid gap-6">
       <PageHeader
         title="Channel"
         description="Jual produk toko ini di website lain milikmu."
@@ -45,8 +44,7 @@ export default async function ChannelsPage({ searchParams }: PageProps<"/seller/
       />
       <Notice error={error} saved={saved} />
 
-      <ConsoleSection id="daftar-channel" title="Daftar channel">
-        {channels.length === 0 ? (
+      {channels.length === 0 ? (
           <EmptyState title="Belum ada channel">Satu channel untuk satu website.</EmptyState>
         ) : (
           <Table cards>
@@ -92,7 +90,6 @@ export default async function ChannelsPage({ searchParams }: PageProps<"/seller/
             </TableBody>
           </Table>
         )}
-      </ConsoleSection>
     </section>
   );
 }

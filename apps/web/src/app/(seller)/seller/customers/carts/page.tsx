@@ -79,7 +79,7 @@ export default async function AbandonedCartsPage({ searchParams }: PageProps<"/s
         </p>
       )}
 
-      <ConsoleSection id="antrean" title="Perlu dihubungi">
+      <section aria-label="Perlu dihubungi" className="grid min-w-0 gap-6">
         {view.queue.length > 0 && (
           <div className="grid gap-4">
             <FilterTabs
@@ -178,7 +178,7 @@ export default async function AbandonedCartsPage({ searchParams }: PageProps<"/s
         )}
         <Pager page={list.page} pages={list.pages} total={list.total} noun="keranjang" href={(n) => href({ page: n > 1 ? String(n) : undefined })} />
         {view.truncated && <p className="text-xs text-muted-foreground">Menampilkan {view.queue.length} keranjang dengan prioritas tertinggi.</p>}
-      </ConsoleSection>
+      </section>
 
       {counts.abandoned + counts.rescued > 0 && <ConsoleSection
         id="ringkasan"

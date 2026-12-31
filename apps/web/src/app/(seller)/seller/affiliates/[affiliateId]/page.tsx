@@ -97,7 +97,7 @@ export default async function SellerAffiliateDetailPage({
   const pickerKey = `${payableLines.map((l) => l.commissionId).join(",")}:${openCorrections.map((c) => c.correctionId).join(",")}`;
 
   return (
-    <section className="grid max-w-5xl gap-6">
+    <section className="grid gap-6">
       <PageHeader
         title={displayName}
         back={{ href: "/seller/affiliates?tab=tagihan", label: "Komisi" }}

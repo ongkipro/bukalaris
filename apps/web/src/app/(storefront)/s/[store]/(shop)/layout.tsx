@@ -40,7 +40,9 @@ export default async function StoreLayout({ children, params }: LayoutProps<"/s/
         <Announcement text={profile.content.announcement} />
         <ShellHeader {...shell} cartCount={cartCount} />
         {profile.closedUntil && <PauseNotice until={profile.closedUntil} message={profile.closedMessage} className="sf-wrap grid gap-0.5 bg-muted py-3 text-sm" />}
-        <main id="sf-main" tabIndex={-1} className="sf-wrap sf-main @container flex-1 py-6 outline-none">{children}</main>
+        <main id="sf-main" tabIndex={-1} className="sf-main @container mx-auto w-full max-w-(--sf-wrap) flex-1 py-6 outline-none">
+          <div className="px-(--sf-gutter)">{children}</div>
+        </main>
         <ShellFooter {...shell} />
         {profile.look.bar && <ShellTabs base={base} menus={menus} categories={collections.length > 0} promo={promo} />}
       </div>
