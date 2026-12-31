@@ -64,7 +64,7 @@ Later work and what each waits for: the open-task index in `docs/TASKS.md` and `
 | Item | Who | Blocks |
 |---|---|---|
 | Workers Paid, the addresses of three operators | Owner | Signing in to production |
-| The R2 token and the offline key of the offsite backup (bucket, rules and hourly job are ready, the job is off) (`docs/RUNBOOK.md` "Offsite copy") | Owner | The first real store (D-19) |
+| Two more copies of the offline key of the offsite backup, away from the owner's computer (the hourly job runs since 2026-12-31) (`docs/RUNBOOK.md` "Offsite copy") | Owner | The first real store (D-19) |
 | Names of three console people, and of who leads when data leaks | Owner | Opening a store |
 | Subscription bank account, NPWP, address and PKP date (`/admin/settings`) | Owner | The first subscription payment and faktur |
 | Seller terms v2, privacy position of D-33, affiliate terms | Privacy or legal adviser | Production shipping switch (T-116) |
