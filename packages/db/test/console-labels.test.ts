@@ -39,6 +39,7 @@ const HELPERS: Record<string, RegExp> = {
   "promotions/manage.ts": /\brecord\(/g,
   "affiliate/payments.ts": /\baudit\(/g,
   "payments/bank-transfer.ts": /(?<!function )\baudit\(/g,
+  "shipping/account-request.ts": /\baudit\(/g,
   "shipping/fulfillment.ts": /\bauditShipment\(/g,
   "ops/jobs/manage.ts": /\baudit\(/g,
   "seller/commerce/notes.ts": /\baudit\(/g,

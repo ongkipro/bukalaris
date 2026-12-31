@@ -3998,11 +3998,13 @@ Source: [ADR-0013](adr/ADR-0013-seller-owned-shipping-and-payment-accounts.md), 
 - Follow-up outside this repository: the same clean-up for TokoPhi, whose repository is public too. Only recorded here; nothing is changed there without the owner.
 
 ### T-241 — A store asks Bukalaris to open its Mengantar account
-- Status: Planned (2027-01-01, ADR-0018), against a fake only
+- Status: In progress (2027-01-01, ADR-0018), against a fake only. Part 1 (database, services, worker) is built and waits for its independent review; part 2 (seller screen, refresh and disconnect, the owner's switch) is not started
 - Primary requirement: PR-27
 - Risk Level: R4
 - Scope: request and consent tables with their database guards, the worker that carries a request out, the seller screen, refresh and disconnect, the owner's switch. Each change to the database or a credential gets one independent review before it is merged.
 - Done when: the tests of ADR-0018 decisions 1, 4, 5, 7, 8 and 10 each failed once when the rule was broken on purpose; the seller screen works at 320 px, with the keyboard and without JavaScript.
+- Part 1, built 2027-01-01: migration `0076` (consent, request, `connected_via`, the switch, the guards), `shipping/account-request.ts`, `shipping/mengantar/account-port.ts` with its fake, JOB-48, and the rule of the paste path in `payments/provider-accounts.ts`. Test `packages/db/test/t241-mengantar-request.test.ts`; the rules broken on purpose are in BUILD-LOG 2027-01-01.
+- Open for part 2 or later: nothing starts the stopped requests again when the switch goes back on, except the owner's next click; a job that used its ten attempts needs that click or a requeue; a shared budget for calls; the consent text itself (only its version is stored); how long a consent is kept (Q-11); connecting an account again after its key was removed; a mail when a request ends without an account.
 - Waits for the owner: the conditions of ADR-0018 before the first call.
 
 ### T-239 — No store is registered with the courier aggregator by itself

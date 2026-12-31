@@ -3532,3 +3532,23 @@ the one failure was the sign-in limit above. Screens were read at 320 px and des
 - #103 (stage U7, `cad0ea91`) merged with all eight checks green.
 - T-237: the earlier note that checkout opens with COD and a courier without it was wrong. Opened on staging without touching a choice, it shows JNE with COD; the trial script had clicked SiCepat itself, because it looked for a radio with "COD" in its name. The real gap: a buyer who chose SiCepat kept COD and was refused. Now the other choice follows the last one, with the reason. The new browser test failed on the old build at that point and passes on the new one.
 - #104 (`cacf7ea7`) merged with all eight checks green and installed on `stag-on.bukalaris.com`, data kept, 75 migrations. All demo logins answer and checkout opens with JNE and COD. The trial then stopped: with three of a product whose flash sale had one left, the payment did not follow the courier. The rule depended on the totals, which do not exist for a refused cart. Repaired in the next pull request; the test has that case and failed on #104 at that line.
+
+## 2027-01-01 — A store asks for its Mengantar account, part 1: database, services, worker (T-241, ADR-0018)
+
+- Migration `0076_t241_mengantar_request`, `shipping/account-request.ts`, `shipping/mengantar/account-port.ts` (a neutral port and an in-memory fake that refuses to run in production), JOB-48, and one new rule in the paste path. No screen, no route, no switch screen, no real adapter, no provider call.
+- What a request sends is fixed by the row: the database makes the external id, and name, e-mail and phone live in the append-only consent. The state is `unknown` before a call leaves, so a crash after it is not read as "not sent".
+- `provider_account_guard` binds a requested key to its request for every login, the superuser included. It also stops the worker login from connecting a key it calls a pasted one; the re-seal of existing keys goes on as before.
+- Broken once on purpose, each time a named test of `t241-mengantar-request.test.ts` failed, and each file restored byte for byte (SHA-256 compared):
+  - `partner_request_needs_owner_step_up`: the service not consuming the proof (the database then refused every request, so nearly all tests failed); the subject of a pasted key accepted; the database not asking for a consumed proof; the database not comparing the verified e-mail.
+  - `only the owner's verified e-mail is used`: an unverified address accepted.
+  - `double_submit_creates_one_registration`: no look at the open request; no lease; `unknown` not written first.
+  - `partner_key_is_bound_to_the_requesting_store`: the found account not compared; an account of another store not checked.
+  - `worker_cannot_seal_without_consent`: no request asked for; the request of another store; of another environment; a key labelled as pasted; a pasted key replaced.
+  - `the re-seal keeps the requested key`: a removed key sealed again by the old request.
+  - `consent is append-only`: a new external id on a row. `unknown_registration_reuses_identity`: no lookup after `unknown`.
+  - `late_result_cannot_replace_pasted_key` and the two paste tests: the paste not closing the request. `an answer of an older round is dropped`: the generation, then the account revision, not compared.
+  - `partner_calls_stay_closed` and `the entry gate alone`: the switch, the stop, the gate, a suspended store, the fake beside a real connection, the fake in production.
+  - `a refusal of Bukalaris itself`: the stop not written; the attempt counted. `a wait the provider asks for`: the wait ignored. `cancel works only before the first call`, `an owner who is no longer the owner`, `partner_key_stays_sealed` (the provider's text logged), `the seller login reads neutral columns only` (the account id granted; staff shown the request).
+  - The first version of the "pasted key replaced" test passed with the rule removed, because another rule refused first. It now brings a valid request, and fails without the rule.
+- The migration on a copy of the staging database (73 migrations, 6 stores, 626 orders, 16 shipping accounts): 77 migrations afterwards, every table with the same number of rows, two new empty tables, every account `own_key`, a planted waiting `shipping.account.provision` job gone. The copy was dropped.
+- Changed after reading it once more: the first build refused a pasted key while the outcome of a request was `unknown`. That went against ADR-0018 decision 2 (pasting never depends on this feature), and a job that had used its attempts would have locked the store out. A pasted key now closes a request in any state, the late answer is dropped, and the audit keeps the state the request left.

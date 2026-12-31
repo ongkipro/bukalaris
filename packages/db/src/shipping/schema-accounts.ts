@@ -2,7 +2,7 @@
 // T-104 (ADR-0013 sections 1 and 2): `seller_owned` is the store's own Mengantar account. Its key is entered by the store owner with a fresh
 // step-up, sealed under `shipping_credentials`, and the row carries a fixed `environment` instead of any provider URL.
 import { sql } from "drizzle-orm";
-import { bigint, boolean, check, integer, pgTable, text, timestamp, unique, uuid } from "drizzle-orm/pg-core";
+import { bigint, boolean, check, foreignKey, integer, pgTable, text, timestamp, unique, uniqueIndex, uuid } from "drizzle-orm/pg-core";
 import { store } from "../schema.ts";
 
 export const SHIPPING_ACCOUNT_KINDS = ["partner_managed", "platform_master", "seller_owned"] as const;
@@ -39,6 +39,8 @@ export const storeShippingAccount = pgTable("store_shipping_account", {
   pickupAddressId: text("pickup_address_id"),
   /** The step-up proof consumed by the last key or environment change (provider_account_guard). */
   stepUpRef: uuid("step_up_ref"),
+  /** T-241: how a `seller_owned` key arrived: pasted by the owner, or from an account opened at the owner's request. Moves only with the key. */
+  connectedVia: text("connected_via", { enum: ["own_key", "request"] }).notNull().default("own_key"),
   revision: integer("revision").notNull().default(0),
   createdAt: at("created_at").notNull().defaultNow(),
   updatedAt: at("updated_at").notNull().defaultNow(),
@@ -56,8 +58,63 @@ export const storeShippingAccount = pgTable("store_shipping_account", {
     and (${t.kind} <> 'seller_owned' or (${t.status} in ('active', 'needs_key') and (${t.status} = 'active') = (${t.sealedKey} is not null)))
     and (${t.sealedKey} is null or ${t.kind} <> 'seller_owned' or (${t.keyFingerprint} is not null and ${t.keyHint} is not null))
     and (${t.sealedKey} is not null or (${t.keyFingerprint} is null and ${t.keyHint} is null and ${t.pickupRegisteredAt} is null))`),
+  check("shipping_account_via_chk", sql`${t.connectedVia} = 'own_key' or (${t.connectedVia} = 'request' and ${t.kind} = 'seller_owned')`),
   check("shipping_account_attempts_chk", sql`${t.registrationAttempts} >= 0`),
   check("shipping_account_pickup_chk", sql`(${t.pickupRegisteredAt} is null) = (${t.pickupAddressId} is null) and (${t.pickupAddressId} is null or ${t.pickupAddressId} ~ '^[A-Za-z0-9_-]{1,64}$')`),
+]);
+
+/** T-241 (ADR-0018 decision 4): what the owner saw and agreed to. Append-only; a request points at it, so the identity sent cannot change. */
+export const storeMengantarConsent = pgTable("store_mengantar_consent", {
+  id: bigint("id", { mode: "number" }).primaryKey().generatedAlwaysAsIdentity(),
+  storeId: bigint("store_id", { mode: "number" }).notNull().references(() => store.id),
+  userId: text("user_id").notNull(),
+  textVersion: integer("text_version").notNull(),
+  accountName: text("account_name").notNull(),
+  accountEmail: text("account_email").notNull(),
+  accountPhone: text("account_phone").notNull(),
+  createdAt: at("created_at").notNull().defaultNow(),
+}, (t) => [
+  unique("store_mengantar_consent_store_id_uq").on(t.storeId, t.id),
+  check("store_mengantar_consent_values_chk", sql`${t.textVersion} > 0 and length(btrim(${t.accountName})) between 3 and 100 and length(${t.accountEmail}) between 3 and 254 and ${t.accountPhone} ~ '^628[0-9]{7,12}$'`),
+]);
+
+/**
+ * `unknown` is written BEFORE the first call leaves, so a crash in between reads as "the answer is not known". `key_pending`: the account exists,
+ * its key is not here yet. `restricted` waits for a person. The others are final.
+ */
+export const MENGANTAR_REQUEST_STATES = ["queued", "unknown", "key_pending", "restricted", "connected", "email_taken", "needs_input", "cancelled", "closed"] as const;
+export type MengantarRequestState = (typeof MENGANTAR_REQUEST_STATES)[number];
+/** T-241: the owner's request to open an account at Mengantar. Written by the request, carried out by the worker (mengantar_request_guard). */
+export const storeMengantarRequest = pgTable("store_mengantar_request", {
+  id: bigint("id", { mode: "number" }).primaryKey().generatedAlwaysAsIdentity(),
+  storeId: bigint("store_id", { mode: "number" }).notNull().references(() => store.id),
+  environment: text("environment", { enum: PROVIDER_ENVIRONMENTS }).notNull(),
+  /** Made by the database on insert: random, so it never repeats in another database, and never changed. */
+  externalId: text("external_id").notNull(),
+  consentId: bigint("consent_id", { mode: "number" }).notNull(),
+  stepUpRef: uuid("step_up_ref").notNull(),
+  state: text("state", { enum: MENGANTAR_REQUEST_STATES }).notNull().default("queued"),
+  attempts: integer("attempts").notNull().default(0),
+  /** Moves with every claim, cancel and close: an answer that belongs to an older one is dropped. */
+  generation: integer("generation").notNull().default(0),
+  leaseUntil: at("lease_until"),
+  nextTryAt: at("next_try_at"),
+  resultCode: text("result_code"),
+  resultField: text("result_field", { enum: ["name", "email", "phone"] }),
+  providerAccountId: text("provider_account_id"),
+  connectedAt: at("connected_at"),
+  createdAt: at("created_at").notNull().defaultNow(),
+  updatedAt: at("updated_at").notNull().defaultNow(),
+}, (t) => [
+  foreignKey({ name: "store_mengantar_request_consent_fk", columns: [t.storeId, t.consentId], foreignColumns: [storeMengantarConsent.storeId, storeMengantarConsent.id] }),
+  unique("store_mengantar_request_external_uq").on(t.externalId),
+  unique("store_mengantar_request_consent_uq").on(t.consentId),
+  uniqueIndex("store_mengantar_request_open_uq").on(t.storeId, t.environment).where(sql`${t.state} in ('queued', 'unknown', 'key_pending', 'restricted')`),
+  uniqueIndex("store_mengantar_request_account_uq").on(t.environment, t.providerAccountId).where(sql`${t.providerAccountId} is not null`),
+  check("store_mengantar_request_external_chk", sql`${t.environment} in ('sandbox', 'production') and ${t.externalId} ~ ('^bukalaris:' || ${t.environment} || ':[0-9a-f-]{36}$')`),
+  check("store_mengantar_request_state_chk", sql`${t.state} in ('queued', 'unknown', 'key_pending', 'restricted', 'connected', 'email_taken', 'needs_input', 'cancelled', 'closed')`),
+  check("store_mengantar_request_values_chk", sql`${t.attempts} >= 0 and ${t.generation} >= 0 and coalesce(${t.resultCode}, 'x') ~ '^[a-z_]{1,40}$' and coalesce(${t.resultField}, 'name') in ('name', 'email', 'phone') and length(coalesce(${t.providerAccountId}, 'x')) between 1 and 100`),
+  check("store_mengantar_request_account_chk", sql`(${t.state} not in ('key_pending', 'connected') or ${t.providerAccountId} is not null) and (${t.state} = 'connected') = (${t.connectedAt} is not null)`),
 ]);
 
 /** Named conservative settings; an empty/off cashback policy cannot invent provider income (D-22, OPEN-F9). */
