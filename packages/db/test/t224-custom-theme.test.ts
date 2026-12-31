@@ -24,7 +24,7 @@ describe("D-120: a custom theme belongs to one store", () => {
     await save(a, "custom-a");
     expect(await getStorefrontStore(a.sf)).toMatchObject({ template: "custom-a", look: { corner: "bulat" }, content: { announcement: "Halo" } });
 
-    for (const refused of [save(b, "custom-a"), save(a, "custom-b"), updateStoreTemplate(b.owner, { template: "custom-a" })]) await expect(refused).rejects.toMatchObject({ code: "not_found" });
+    for (const refused of [() => save(b, "custom-a"), () => save(a, "custom-b"), () => updateStoreTemplate(b.owner, { template: "custom-a" })]) await expect(refused()).rejects.toMatchObject({ code: "not_found" });
     expect(await row(b)).toEqual({ template: "etalase", custom: null });
   });
 
