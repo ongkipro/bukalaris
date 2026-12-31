@@ -1,6 +1,6 @@
 import { and, asc, count, desc, eq, getTableColumns, ilike, inArray, isNotNull, isNull, max, or, sql, type SQL } from "drizzle-orm";
 import { z } from "zod";
-import { accountStatusEvent, ACCENTS, type Accent, auditLog, collection, collectionProduct, landingPage, landingPageRevision, media, membership, order, page, product, promoHub, store, type Template, TEMPLATES, user, variant } from "../schema.ts";
+import { accountStatusEvent, ACCENTS, type Accent, auditLog, CUSTOM_TEMPLATES, collection, collectionProduct, landingPage, landingPageRevision, media, membership, order, page, product, promoHub, store, type Template, TEMPLATES, user, variant } from "../schema.ts";
 import { DomainError, requireCap, type OperatorScope, type SellerScope, type StorefrontScope } from "../platform/scoped.ts";
 import { isReservedHostLabel, RESERVED_ROUTE_ROOTS, surfaceOriginsFromEnv, validClaimableLabel } from "../platform/host.ts";
 import { inStore } from "../platform/tenant.ts";
@@ -60,7 +60,7 @@ export const storeSettingsInput = z.strictObject({
   description: z.string().trim().max(2000).default(""),
   whatsapp: whatsapp.prefault(""),
   theme: z.enum(["responsive", "mobile"]).default("responsive"),
-  template: z.enum(TEMPLATES).default("etalase"),
+  template: z.enum([...TEMPLATES, ...CUSTOM_TEMPLATES]).default("etalase"), // a custom one: `ownTemplate`
   accent: z.enum(ACCENTS).default("ink"),
 });
 
@@ -116,7 +116,7 @@ export const logoRef = (storeId: number, logo: StoreLogo) => ({ storeId, id: log
 export async function getStoreSettings(scope: SellerScope) {
   return inStore(scope, async (scope) => {
     const [row] = await scope.exec
-      .select({ name: store.name, slug: store.slug, description: store.description, whatsapp: store.whatsapp, theme: store.theme, template: store.template, themeConfig: store.themeConfig, accent: store.accent, ...pauseColumns, ...contactColumns, ...logoColumns })
+      .select({ name: store.name, slug: store.slug, description: store.description, whatsapp: store.whatsapp, theme: store.theme, template: store.template, customTemplate: store.customTemplate, themeConfig: store.themeConfig, accent: store.accent, ...pauseColumns, ...contactColumns, ...logoColumns })
       .from(store)
       .where(eq(store.id, scope.storeId));
     const { version, width, height, ...settings } = row!;
@@ -161,6 +161,11 @@ export const updateStoreTemplate = (scope: SellerScope, raw: unknown) =>
 /** What `/seller/theme/atur` saves in one go (P-16, D-116). Everything is required: a form without it is a mistake, not a wish for the default. */
 const themeInput = z.strictObject({ template: storeSettingsInput.shape.template.unwrap(), theme: storeSettingsInput.shape.theme.unwrap(), accent: storeSettingsInput.shape.accent.unwrap(), look: z.unknown(), content: z.unknown() });
 
+/** D-120: a custom theme is for the store it was given to; to every other store it does not exist. `store_template_chk` holds the same rule. */
+function ownTemplate(template: Template, custom: string | null) {
+  if (!(TEMPLATES as readonly string[]).includes(template) && template !== custom) throw notFound("Tema");
+}
+
 async function saveSettings(scope: SellerScope, parse: () => Partial<z.output<typeof storeSettingsInput> & StoreContact>): Promise<void> {
   requireCap(scope, "settings.manage"); // owner only; refused while the subscription is past due (T-50), like every Seller Admin write
   const input = parse();
@@ -168,6 +173,7 @@ async function saveSettings(scope: SellerScope, parse: () => Partial<z.output<ty
   if (!fields.length) return;
   const action = input.theme ? `store.settings:${input.theme}` : input.template ? `store.template:${input.template}` : "store.settings";
   await inStore(scope, async ({ exec: tx }) => {
+    if (input.template) ownTemplate(input.template, (await tx.select({ custom: store.customTemplate }).from(store).where(eq(store.id, scope.storeId)))[0]!.custom);
     await lockProduct(tx, () => tx.update(store).set(input).where(eq(store.id, scope.storeId)), STORE_BUSY);
     await tx.insert(auditLog).values({ actorUserId: scope.userId, storeId: scope.storeId, action, ...(action === "store.settings" && { reason: `fields=${fields.join(",")}` }) }); // names only, never a value
   });
@@ -219,10 +225,11 @@ async function saveBrand(scope: SellerScope, saved: SavedTheme | null, change: U
   }
   const out = bytes && (await renderVariants(bytes, scope.storeId));
   return inStore(scope, async ({ exec: tx }) => {
-    const [before] = await lockProduct(tx, () => tx.select({ ...logoColumns, themeConfig: store.themeConfig }).from(store).where(eq(store.id, scope.storeId)).for("no key update"), STORE_BUSY);
+    const [before] = await lockProduct(tx, () => tx.select({ ...logoColumns, themeConfig: store.themeConfig, custom: store.customTemplate }).from(store).where(eq(store.id, scope.storeId)).for("no key update"), STORE_BUSY);
     const old = logoOf(before!);
     // Without a new logo the version stays, so the next one never takes a key whose file may still be cached.
     const logo = out ? { version: before!.version + 1, width: out.width, height: out.height } : change === "remove" ? null : old;
+    if (saved) ownTemplate(saved.template, before!.custom);
     if (saved) await ownThemeContent(tx, scope.storeId, saved.content);
     await tx
       .update(store)
@@ -724,7 +731,7 @@ const showsImage = sql`(r.document @> jsonb_build_object('blocks', jsonb_build_a
 /** Store `s` has image `media.id` in its story (D-116). */
 const storyImage = sql`s.id = ${media.storeId} and s.theme_config #> '{content,story,mediaId}' = to_jsonb(${media.id})`;
 /** The parts each theme shows until the seller saves a look for it, as `lookOf` reads them. */
-const themeParts = sql.raw(`'${JSON.stringify(Object.fromEntries(TEMPLATES.map((t) => [t, THEMES[t].look.parts])))}'::jsonb`);
+const themeParts = sql.raw(`'${JSON.stringify(Object.fromEntries(Object.entries(THEMES).map(([t, { look }]) => [t, look.parts])))}'::jsonb`);
 /**
  * Something a buyer can open now shows this image: the promo page that is switched on, the published revision of a published landing page, or the story on
  * the home page of the theme in use.
@@ -1173,6 +1180,28 @@ export async function updateStoreIdentity(op: OperatorScope, storeId: number, ra
     if (constraint(err) === "store_slug_unique") throw new DomainError("slug_taken", "Slug toko sudah dipakai.");
     throw err;
   }
+}
+
+const customThemeInput = z.strictObject({
+  template: z.enum(CUSTOM_TEMPLATES).nullable(),
+  /** What the form showed, so a change by another person is never overwritten unseen. */
+  was: z.enum(CUSTOM_TEMPLATES).nullable(),
+  reason: z.string().trim().min(5, "Alasan minimal 5 karakter.").max(200),
+});
+/**
+ * D-120: gives a store its custom theme, or takes it back (`null`). Giving only offers it: the seller puts it in use. Taking back a theme that is in use
+ * returns the store to Etalase in the same step; its settings and content stay, so giving it again brings the same look back.
+ */
+export async function setStoreCustomTheme(op: OperatorScope, storeId: number, raw: unknown): Promise<void> {
+  await requirePlatformCap(op, "tenants.manage");
+  const i = customThemeInput.parse(raw);
+  if (i.template === i.was) throw new DomainError("invalid", "Tidak ada yang berubah.");
+  await governed(op, { capability: "tenants.manage", action: "store.custom_theme", subjectKind: "store", subjectId: String(storeId), storeId, reasonCode: i.template ? "custom_theme_given" : "custom_theme_taken", reason: `${i.was ?? "tanpa"} → ${i.template ?? "tanpa"}. ${i.reason}` }, async (tx) => {
+    const [s] = await lockProduct(tx, () => tx.select({ template: store.template, custom: store.customTemplate }).from(store).where(eq(store.id, storeId)).for("no key update"), STORE_BUSY);
+    if (!s) throw new DomainError("not_found", "Toko tidak ditemukan.");
+    if (s.custom !== i.was) throw new DomainError("conflict", "Tema custom toko ini baru saja diubah. Muat ulang halaman, lalu coba lagi.");
+    await tx.update(store).set({ customTemplate: i.template, ...(s.template === s.custom && { template: "etalase" as const }) }).where(eq(store.id, storeId));
+  });
 }
 
 /** Needs `tenants.read`; the audit rows are included only for an operator who also holds `audit.read` (otherwise `audit` is null). */

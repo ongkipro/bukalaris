@@ -4,7 +4,7 @@ import { buttonVariants } from "@/components/ui/button";
 import { CsrfField } from "@/lib/auth-csrf-form";
 import { sellerScope } from "@/lib/context";
 import { templateLabel } from "@/lib/status";
-import { can, getStoreSettings, TEMPLATES, themeOf } from "@bukalaris/db";
+import { can, getStoreSettings, templatesOf, themeOf } from "@bukalaris/db";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { applyThemeAction } from "../../theme/actions";
@@ -25,7 +25,8 @@ export default async function ThemePreviewPage({ searchParams }: PageProps<"/sel
     );
   const s = await getStoreSettings(scope);
   const sp = await searchParams;
-  const template = TEMPLATES.find((t) => t === sp.template) ?? s.template;
+  const templates = templatesOf(s.customTemplate);
+  const template = templates.find((t) => t === sp.template) ?? s.template;
   const used = template === s.template;
   return (
     <section className="grid gap-6">
@@ -47,7 +48,7 @@ export default async function ThemePreviewPage({ searchParams }: PageProps<"/sel
         }
       />
       <nav aria-label="Pilih tema pratinjau" className="flex flex-wrap items-center gap-2">
-        {TEMPLATES.map((t) => (
+        {templates.map((t) => (
           <Link key={t} href={`/seller/settings/preview?template=${t}`} aria-current={t === template ? "page" : undefined} data-testid={`preview-template-${t}`} className={buttonVariants({ variant: t === template ? "default" : "outline" })}>
             {templateLabel[t]}
           </Link>

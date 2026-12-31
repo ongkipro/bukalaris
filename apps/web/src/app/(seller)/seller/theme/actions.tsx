@@ -5,7 +5,7 @@ import { requirePortalCsrf } from "@/lib/auth-csrf";
 import { sellerScope } from "@/lib/context";
 import { userError } from "@/lib/errors";
 import { unlinkMedia, writeLogo } from "@/lib/media";
-import { can, getStoreSettings, saveStoreTheme, updateStoreTemplate } from "@bukalaris/db";
+import { can, getStoreSettings, templatesOf, saveStoreTheme, updateStoreTemplate } from "@bukalaris/db";
 import { redirect } from "next/navigation";
 import type { ReactNode } from "react";
 import { run, text } from "../_run";
@@ -47,5 +47,5 @@ export async function previewThemeAction(f: FormData): Promise<ReactNode> {
   const scope = await sellerScope();
   if (!can(scope, "settings.manage")) return null;
   // Read through the store's own scope: an id of another store's collection or image finds nothing.
-  return <StorePreview slug={scope.storeSlug} {...themeDraft(f)} />;
+  return <StorePreview slug={scope.storeSlug} {...themeDraft(f, templatesOf((await getStoreSettings(scope)).customTemplate))} />;
 }

@@ -18,7 +18,7 @@ import { sellerScope } from "@/lib/context";
 import { LOGO_CLASS, logoImage } from "@/lib/media";
 import { pickerImage } from "@/lib/media-thumb";
 import { publishStatusLabel, templateLabel, themeLabel } from "@/lib/status";
-import { can, getStoreSettings, listCollections, listStoreImages, TEMPLATES, THEMES, themeOf, type HomePart, type Look } from "@bukalaris/db";
+import { can, getStoreSettings, listCollections, listStoreImages, templatesOf, THEMES, themeOf, type HomePart, type Look } from "@bukalaris/db";
 import { cn } from "cn";
 import { EyeIcon } from "lucide-react";
 import Link from "next/link";
@@ -71,7 +71,7 @@ export default async function ThemeSettingsPage({ searchParams }: PageProps<"/se
   const { tema, saved } = await searchParams;
   const scope = await sellerScope();
   const s = await getStoreSettings(scope);
-  const template = TEMPLATES.find((t) => t === tema) ?? s.template;
+  const template = templatesOf(s.customTemplate).find((t) => t === tema) ?? s.template;
   const used = template === s.template;
   const owner = can(scope, "settings.manage");
   const view = { template, ...themeOf(template, s.themeConfig) };

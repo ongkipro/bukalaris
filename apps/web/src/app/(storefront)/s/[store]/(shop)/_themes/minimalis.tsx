@@ -31,7 +31,7 @@ export const minimalis: StoreTheme = {
                     <div className="overflow-hidden rounded-lg bg-muted">
                       <StoreImage base={(photo && imageBase?.(photo.productId)) ?? base} image={photo} sizes={`(min-width: 1152px) ${span * 92}px, (min-width: 704px) ${Math.round((span * 100) / 12)}vw, ${n % 2 === 1 && i === 0 ? 100 : 50}vw`} className="sf-card-img w-full" fallbackLabel="" />
                     </div>
-                    <h3 className="mt-3 text-base wrap-anywhere underline-offset-4 group-hover:underline">{c.title}{"\u00a0"}<ArrowRightIcon className="inline size-4 align-[-0.125em]" aria-hidden /></h3>
+                    <h3 className="mt-3 text-base wrap-anywhere underline-offset-4 group-hover:underline">{c.title}{"\u00a0"}<ArrowRightIcon className="inline size-4 align-[-0.125em] motion-safe:transition-transform motion-safe:group-hover:translate-x-1" aria-hidden /></h3>
                   </Link>
                 </li>
               );
