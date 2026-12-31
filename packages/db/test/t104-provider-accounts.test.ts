@@ -15,6 +15,7 @@ import { credentialKeyring, keyFingerprint, keyHint, paymentKeyring, sealCredent
 import { storeShippingAccount } from "../src/shipping/schema-accounts.ts";
 import { saveCourierRules } from "../src/shipping/rules.ts";
 import { admin, db, makeStore, makeUser, platform } from "./helpers.ts";
+import { partnerRow } from "./t48-fixtures.ts";
 import { sessionOf } from "./t37-fixtures.ts";
 
 // T-104 (ADR-0013 sections 1 to 3, D-27): the store's own Mengantar and AutoLaris keys. Everything runs on the FAKE connection check; the keys
@@ -198,7 +199,8 @@ describe("T-104 seller provider accounts: sealed keys, environment, connection c
     expect(await asApp(sql`update store_payment_account set sealed_key = ${sealed.sealedKey}, key_id = ${sealed.keyId}, key_fingerprint = 'hmac:x', key_hint = 'x' where id = ${row.id}`)).toBe("42501");
     expect(await asApp(sql`update store_payment_account set environment = 'production' where id = ${row.id}`)).toBe("42501");
     expect(await asApp(sql`update store_payment_account set sealed_key = null, key_id = null, sealed_at = null, key_fingerprint = null, key_hint = null, status = 'needs_key', step_up_ref = ${used} where id = ${row.id}`)).toBe("42501"); // an old, already consumed proof
-    expect(await asApp(sql`update store_shipping_account set status = 'active' where kind = 'platform_master'`)).toBe("42501"); // never a master row
+    await partnerRow(s.storeId);
+    for (const kind of ["platform_master", "partner_managed"]) expect(await asApp(sql`update store_shipping_account set status = 'active' where kind = ${kind}`)).toBe("42501"); // never a row of the platform
     const t = await makeStore("toko-b");
     expect(await code(withStore(db, t.storeId, (tx) => tx.execute(sql`insert into store_payment_account (store_id, environment, status, sealed_key, key_id, sealed_at, key_fingerprint, key_hint) values (${t.storeId}, 'sandbox', 'active', 'x.y.z', 'testpay', now(), 'f', 'h')`)))).toBe("42501");
     expect((await payRow(s.storeId))!.sealedKey).toBe(row.sealedKey);
