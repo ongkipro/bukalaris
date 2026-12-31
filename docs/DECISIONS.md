@@ -1544,6 +1544,7 @@ Ceiling: a database that hangs still waits for the driver timeout.
 5. **No backorder.** A submit without enough stock is refused, as in D-5.
 6. **Off** without a gateway (D-79), and in live mode until the provider's paid words are verified (`AUTOLARIS_PAID.verified`).
 7. **The voucher or promotion use is not given back**, as with every other cancellation (T-46 report, decision 3). The task text asked for the opposite. The rule against abuse was kept because it is the safer default; the owner may decide otherwise. Decided on 2026-12-31 for an order its buyer ends (D-124).
+   Changed on 2027-01-01 for the flash sale quota, which comes back with every cancellation before delivery: D-133.
 
 ## D-85 — A store can open on cash on delivery alone (2026-12-23, T-164)
 
@@ -1995,6 +1996,7 @@ The owner: only while the order is not confirmed and not processed, and the vouc
 4. The limit is RL-ORDER-CANCEL in `docs/16-OBSERVABILITY-RATE-LIMITING.md`.
 
 Ceilings: the quota of a flash sale stays used, because the decision names the voucher. After the seller corrected the phone of the order, only the store's limit gets the use back and the buyer's own does not (accepted by the owner, 2026-12-31): the number it was counted under is no longer known, and taking one from the new number would be somebody else's. A buyer can hold and release stock again and again within the limits of checkout.
+The ceiling about the flash sale quota ended on 2027-01-01: D-133.
 
 Changes or refines: D-84 item 7.
 
@@ -2062,3 +2064,21 @@ The owner wants COD to stay what the buyer chose. Replaces the first rule of T-2
 This is a choice for this product, not a convention: in the platforms with public documentation (WooCommerce, Berdu, COD apps for Shopify) the courier decides whether COD is offered. No usable source was found for the large marketplaces.
 
 To reverse: `settle` and `CourierRadio` in `order-totals.tsx`.
+
+## D-133 — A cancelled order gives its flash sale quota back (owner, 2027-01-01, T-238)
+
+The owner said yes to the recommendation of T-235 item 10.
+
+1. **The flash sale quota follows the stock: it comes back whenever an order becomes `cancelled` before delivery.** That is a cancellation by the buyer, a rejection or cancellation by the seller, an unpaid bank transfer or gateway order that expires, and a courier cancellation that ends the order. It happens in the same transaction, once per order line, and gives back exactly the pieces that were taken.
+2. **It does not come back** for a returned parcel or a failed delivery, for a courier booking that is only released, or for an order that another one replaced (D-117): the new order takes its pieces before the old one ends.
+3. The voucher rule does not change: only the buyer's own cancellation gives a voucher use back (D-124).
+4. A sale that ended or is switched off only counts down; nobody gets its price again. A sold-out sale that still runs opens again at its price. A normal price that fell to or below the flash price since does not stop a cancellation.
+5. The redemption row stays as evidence with `released_at`. The database sets it once and only for a cancelled order without a replacement, and lowers `sold_count` itself; the app and the worker cannot lower it.
+6. Quota lost before this decision stays lost. The seller can raise the quota of the sale.
+
+Why: keeping the quota was never decided on its merits. A flash sale has no limit per buyer, so a fake order used the quota up for good, also after the seller rejected it. That hurt the shop and honest buyers, not the one who placed it. The storefront also prints "Terjual N dari M" from this counter, and only true numbers are shown (D-93).
+
+Ceilings: a buyer can hold quota and let it go again, within the limits of checkout, as with stock. A fake COD order that nobody handles keeps its quota. The app's own database login could still write a redemption row for a cancelled order and release it; no service does that, and that login may already raise the quota of a sale, so it gains nothing. The voucher tables have the same limit. The answer to both is a flash sale limit per buyer, which is not built.
+To reverse: take the two calls of `releaseFlash` out of `packages/db/src/seller/commerce/orders.ts` and `lockOrderFlash` out of `buyer-cancel.ts`, and put the sentence in the flash sale form back. The column and triggers can stay unused; quota already given back is not taken again.
+
+Changes: D-84 item 7 and the ceiling about the flash sale quota in D-124.

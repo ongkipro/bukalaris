@@ -19,8 +19,8 @@ import { callbackToken } from "../src/payments/signature.ts";
 import { bindSession, type SellerScope } from "../src/platform/scoped.ts";
 import { acceptSellerTerms } from "../src/platform/terms.ts";
 import { withStore } from "../src/platform/tenant.ts";
-import { saveVoucher } from "../src/promotions/manage.ts";
-import { discount } from "../src/promotions/schema-promotions.ts";
+import { saveFlashSale, saveVoucher } from "../src/promotions/manage.ts";
+import { discount, flashSaleItem } from "../src/promotions/schema-promotions.ts";
 import { ledgerEntry, mailOutbox, order, orderSellerRefund, orderStatusHistory, stockAdjustment, variant } from "../src/schema.ts";
 import { createProduct, updateProduct } from "../src/seller/commerce/catalog.ts";
 import { placeOrder, searchDestinationAreas } from "../src/seller/commerce/checkout.ts";
@@ -324,13 +324,22 @@ describe("T-88 expiry of unpaid AutoLaris orders", () => {
     expect([await statusOf(notice.orderId), await statusOf(closed.orderId)]).toEqual(["awaiting_payment", "awaiting_payment"]);
   });
 
-  it("an expired order keeps its voucher use, like every other cancellation (T-46 decision 3, D-84)", async () => {
+  it("an expired order keeps its voucher use, like every other cancellation (D-84, D-124)", async () => {
     const s = await ownStore("voucher");
     const v = await saveVoucher(s.me, { kind: "percent", scope: "all", value: 1_000, usageLimit: 1, startsAt: new Date(Date.now() - 3_600_000), endsAt: new Date(Date.now() + 3_600_000) });
     const { orderId } = await overdue(s, { voucherCode: v.code });
     expect(await sweep()).toBe(1);
     expect(await statusOf(orderId)).toBe("cancelled");
     expect((await admin.select({ used: discount.usedCount }).from(discount).where(eq(discount.id, v.id)))[0]).toEqual({ used: 1 });
+  });
+
+  it("an expired order gives its flash sale quota back, on the worker's own login (T-238, D-133)", async () => {
+    const s = await ownStore("kilat");
+    await saveFlashSale(s.me, { title: "Kilat", startsAt: new Date(Date.now() - 3_600_000), endsAt: new Date(Date.now() + 3_600_000), items: [{ variantId: s.variantId, salePriceIdr: 60_000, stockCap: 3 }] });
+    const sold = async () => (await admin.select({ n: flashSaleItem.soldCount }).from(flashSaleItem))[0]!.n;
+    const { orderId } = await overdue(s, {}, 2);
+    expect(await sold()).toBe(2);
+    expect([await sweep(), await statusOf(orderId), await sold()]).toEqual([1, "cancelled", 0]);
   });
 
   it("the buyer cannot end an order that has an online bill: money may be on its way (T-231)", async () => {

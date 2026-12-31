@@ -19,7 +19,7 @@ All active tasks in the 2026-11-14/15 direction work order (`T-100` to `T-117`, 
 | On `main` and staging, not in production | T-223 to T-234 (the deploy waits for the owner) |
 | Waits for one answer or acceptance of the owner or an adviser | T-33, T-45, T-86 |
 | Waits for a step in production or with a provider | T-6 (Mengantar sandbox pass), T-50 (first subscription payment), T-73 (mail proof), T-74 (retention periods), T-79 (outside alarm, key copies), T-94 (HSTS) |
-| Work left to build | T-235 (small findings), T-59 (role contract step, staff invitation; T-2 and T-17 end with it), T-3, T-9, T-16, T-52, T-63, T-65, T-68, T-71, T-87, T-91 |
+| Work left to build | T-238 (waits for its review), T-235 (small findings), T-59 (role contract step, staff invitation; T-2 and T-17 end with it), T-3, T-9, T-16, T-52, T-63, T-65, T-68, T-71, T-87, T-91 |
 | Buyer portal | T-58 (planned); T-57 and slices B and C of T-72 wait for it |
 | Built, off until the owner sets a token | T-15 (sellers' own domains; the fallback origin on Cloudflare is active since 2026-12-31) |
 
@@ -3991,8 +3991,17 @@ Source: [ADR-0013](adr/ADR-0013-seller-owned-shipping-and-payment-accounts.md), 
 - Status: Planned (2026-12-31); none blocks the first store
 - Primary requirement: PR-1
 - Risk Level: R2
-- Scope: (1) the refund account and the review form on `/o/<token>` lose what was typed when the server refuses; (2) so do reasons asked in a dialog; (3) names of about 190 characters without a space widen `/seller/navigation`, the storefront product page and the landing preview; (4) the security policy reports a hidden `<svg>` of React on `/admin/logs` and `/seller/analytics?bagian=produk`, without visible effect; (5) `/admin/accounts` answers 500 to a search above 512 characters; (6) an unknown id in the detail of audit and logs answers 200; (7) `/admin/stores/new` says "Slug" where `docs/design/ADMIN-UI.md` says "Alamat link", which five browser tests read; (8) the page of an invalid order link has a decorative icon that the other empty pages no longer have, and no way on; (9) moved to T-237; (10) a cancelled order gives its voucher use back but not its part of a flash sale quota (kept on purpose so far, `promotions/checkout.ts`), so a few cancelled orders can use a small quota up: seen on staging, 9 of 10 used by two trial orders, both cancelled. Question for the owner: give it back too?
+- Scope: (1) the refund account and the review form on `/o/<token>` lose what was typed when the server refuses; (2) so do reasons asked in a dialog; (3) names of about 190 characters without a space widen `/seller/navigation`, the storefront product page and the landing preview; (4) the security policy reports a hidden `<svg>` of React on `/admin/logs` and `/seller/analytics?bagian=produk`, without visible effect; (5) `/admin/accounts` answers 500 to a search above 512 characters; (6) an unknown id in the detail of audit and logs answers 200; (7) `/admin/stores/new` says "Slug" where `docs/design/ADMIN-UI.md` says "Alamat link", which five browser tests read; (8) the page of an invalid order link has a decorative icon that the other empty pages no longer have, and no way on; (9) moved to T-237; (10) closed: the owner decided on 2027-01-01 that a cancelled order gives its flash sale quota back too (D-133), built as T-238.
 - Done when: each has a test that failed before its repair, or a line that says why it stays.
+
+### T-238 — A cancelled order gives its flash sale quota back
+- Status: In progress: built, waits for an independent review (2027-01-01, owner decision D-133)
+- Primary requirement: PR-26
+- Risk Level: R3
+- Scope: migration `t238_flash_quota` (`flash_sale_redemption.released_at`, its guard, the trigger that lowers `sold_count`), `releaseFlash` in both status writers, the lock order of the buyer's own cancellation, and the two sentences about quota in the promotion form. No backfill; the voucher rule stays (D-124).
+- Constraints: D-133, D-117, D-124; the app role cannot lower `sold_count` or release a live order; a cancellation never fails because a price changed; locks as in checkout: promotion lock, flash sale rows by variant, voucher, stock.
+- Done when: `t238-flash-quota.test.ts` and the flash sale test in `t88-unpaid-expiry.test.ts` pass, each invariant failed a named test when it was broken on purpose, the migration ran on a copy with data, and the review has no open finding.
+- Left: the independent review.
 
 ### T-237 — Courier and payment in checkout stay a pair that can be ordered
 - Status: Done 2027-01-01 (owner request)

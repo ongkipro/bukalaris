@@ -125,7 +125,7 @@ export type OrderToReplace = {
   billIdr: number;
   paymentMethod: "cod" | "manual_transfer" | "bank_transfer";
   courierCode: string | null;
-  /** Its use is not given back (D-84), and a new order never takes it along by itself. */
+  /** Its use is not given back (D-117), and a new order never takes it along by itself. */
   voucherCode: string | null;
   /** It took pieces of a flash sale; those are not given back either. */
   flash: boolean;
