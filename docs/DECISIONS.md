@@ -2053,6 +2053,18 @@ Taken by the engineering side on the owner's instruction of 2026-12-31 to run th
 
 To reverse: change the status line of the one concerned and note it here.
 
+## D-132 — COD stays chosen; couriers without it are locked (owner, 2027-01-01, T-237)
+
+The owner wants COD to stay what the buyer chose. Replaces the first rule of T-237, where the payment followed the courier.
+
+1. While COD is chosen, a courier without COD is shown with the reason and cannot be picked. Paying by bank transfer or online unlocks it, and a line above the couriers says so.
+2. Choosing COD beside such a courier moves the courier to the one checkout opens with, and says why. The payment method never changes by itself.
+3. The lock needs JavaScript. Without it nothing is locked, because nothing could unlock it; the server refuses the pair as before. Totals and server rules did not change.
+
+This is a choice for this product, not a convention: in the platforms with public documentation (WooCommerce, Berdu, COD apps for Shopify) the courier decides whether COD is offered. No usable source was found for the large marketplaces.
+
+To reverse: `settle` and `CourierRadio` in `order-totals.tsx`.
+
 ## D-133 — A cancelled order gives its flash sale quota back (owner, 2027-01-01, T-238)
 
 The owner said yes to the recommendation of T-235 item 10.
