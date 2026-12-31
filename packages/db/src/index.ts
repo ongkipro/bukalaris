@@ -175,7 +175,7 @@ export * from "./promotions/storefront.ts";
 export * from "./ops/console-issue-health.ts";
 export * from "./ops/affiliate-arrears.ts";
 export { ISSUE_STATUSES, ISSUE_CATEGORIES, ISSUE_SEVERITIES } from "./ops/schema-console.ts";
-export { ACCOUNT_STATES, sellerShippingAccounts, shippingAccountHealth, queueShippingAccountRecovery } from "./shipping/accounts.ts";
+export { ACCOUNT_STATES, sellerShippingAccounts, shippingAccountHealth } from "./shipping/accounts.ts";
 export * from "./shipping/policy.ts";
 export * from "./shipping/reconciliation.ts";
 export * from "./shipping/copy.ts";

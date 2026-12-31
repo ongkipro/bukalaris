@@ -27,7 +27,7 @@ Owner decision (2026-11-14): the seller connects their own Mengantar account and
 1. Every store connects **its own Mengantar API key** and **its own AutoLaris H2H API key**. Shipping quotes, bookings and tracking run on the store's Mengantar key; payment instructions and status checks run on the store's AutoLaris key.
 2. A new shipping account kind `seller_owned` joins `store_shipping_account`, and a `store_payment_account` holds the AutoLaris connection. Each order snapshots the account it was created under, as today.
 3. The platform keeps exactly one use of platform-owned credentials: its own AutoLaris account for **subscription invoices** (PR-18, BILL-7, T-50). Subscription is Bukalaris's revenue; there is no shipping margin, no shipping cashback split and no fee on buyer payments.
-4. The `partner_managed` and `platform_master` kinds, the Partner client and the seller ledger stay in the code, unused for `seller_owned` stores. Removing them is reviewed after the pilot (D-31).
+4. The `partner_managed` and `platform_master` kinds and the seller ledger stay in the code, unused for `seller_owned` stores. Removing them is reviewed after the pilot (D-31). The Partner client was removed on 2027-01-01 (T-240); a store may later ask for an account to be opened ([ADR-0018](ADR-0018-optional-mengantar-account-creation.md)).
 
 ### 2. Credential custody (stricter than the reference)
 
@@ -101,7 +101,7 @@ The method list a buyer sees and the check at submit use the same function, so a
 | Partner provisioning, routing e-mail, cashback rules, platform margin (ADR-0007, T-48) | Not used |
 | White-label names `Bukalaris Kirim` / `Bukalaris Bayar` on seller screens | Seller Admin names Mengantar and AutoLaris, because the seller holds those accounts. Buyer screens show the courier and the payment channel by their own names. Since 2026-12-25 (D-109) the public pages for a future seller and the legal pages name Mengantar too |
 | Custody review Q-17, OPEN-F3, OPEN-F6, OPEN-F7, OPEN-F8, OPEN-F9 as launch gates | No longer gate a `seller_owned` store |
-| Partner Secret rotation gate (T-48) | Still gates every call made with **platform** Mengantar credentials. It does not gate a call made with a seller's own key. Owner answer 2026-11-14 (D-31): the exposed secret is not rotated and the owner accepts the exposure; the gate stays in the code and keeps blocking the Partner path |
+| Partner Secret rotation gate (T-48) | Still gates every call made with **platform** Mengantar credentials. It does not gate a call made with a seller's own key. The Partner path stays closed until a credential of its own exists (ADR-0018) |
 
 `order_financials` is still written once per order: it is the record of what the buyer was charged and who bore each fee, and it feeds the seller dashboard and the affiliate commission base.
 

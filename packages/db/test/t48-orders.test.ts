@@ -8,7 +8,7 @@ import { consumeApproval, decideApproval, payloadHash } from "../src/ops/capabil
 import { runOnce } from "../src/ops/jobs/jobs.ts";
 import { withStore } from "../src/platform/tenant.ts";
 import { bookShipment, setBookingAdapter, type BookingAdapter, type BookingInput } from "../src/shipping/fulfillment.ts";
-import { orderShippingAccount, queueShippingAccountRecovery, sellerShippingAccounts, shippingAccountHealth } from "../src/shipping/accounts.ts";
+import { orderShippingAccount, sellerShippingAccounts, shippingAccountHealth } from "../src/shipping/accounts.ts";
 import { applyShippingDiscount, applyShippingSettings, effectiveShippingDiscount, requestShippingSettings, saveCashbackRule, setCourierPolicy, shippingPolicyOverview } from "../src/shipping/policy.ts";
 import { shippingReconciliationByAccount } from "../src/shipping/reconciliation.ts";
 import { fakeMengantar } from "../src/payments/providers.ts";
@@ -390,8 +390,5 @@ describe("seller and console views: which account, never a secret; isolation and
     } finally {
       if (saved !== undefined) process.env.MENGANTAR_PARTNER_SECRET_ROTATED_AT = saved;
     }
-    await queueShippingAccountRecovery(op, { accountId: s.partner.id, revision: s.partner.revision, reason: "uji pemulihan kunci" });
-    const [audit] = await platform.select().from(auditLog).where(eq(auditLog.action, "shipping.account.recover"));
-    expect(audit).toMatchObject({ subjectKind: "shipping_account", subjectId: String(s.partner.id), actorUserId: op.userId });
   });
 });

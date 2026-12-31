@@ -2,7 +2,7 @@ import { expect, type Page } from "@playwright/test";
 import { execFileSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { resolve } from "node:path";
-import { answerDialog, evidence, login, signOut, test } from "./helpers";
+import { evidence, login, signOut, test } from "./helpers";
 
 // T-48 (unified Partner shipping accounts) end to end against the FAKE adapters. The worker (a Playwright web server) registers the account the
 // fixture asks for with its own fake Partner transport (no schedule does that since T-239); no provider is ever called and the entry gate stays locked (no rotation is recorded in this environment).
@@ -18,7 +18,6 @@ function runDb<T = unknown>(body: string): T {
     import { account, platformOperator, user } from "./src/schema.ts";
     import { grantAsSystem } from "./src/ops/capabilities-grants.ts";
     import { decideApproval } from "./src/ops/capabilities-approvals.ts";
-    import { enqueue } from "./src/ops/jobs/jobs.ts";
     import { createStore } from "./src/platform/platform.ts";
     import { operatorScope } from "./src/platform/scoped.ts";
     import { applyApprovedMargin, applyShippingSettings, requestMarginRule, requestShippingSettings } from "./src/shipping/policy.ts";
@@ -45,9 +44,8 @@ function seedStore(slug: string, ownerEmail: string): number {
     const storeId = await createStore(op, { slug: ${JSON.stringify(slug)}, name: "Toko ${slug}", ownerUserId: id });
     // Only a store from before D-37 ships on an account Bukalaris manages; every newer one connects its own (T-164).
     await db.$client.unsafe("update store set legacy_platform_shipping = true where id = $1", [storeId]);
-    // An account of the old model: its row and the job that registers it.
-    await admin.$client.unsafe("insert into store_shipping_account (store_id, kind, status, external_user_id) values ($1, 'partner_managed', 'pending', $2)", [storeId, "store:" + storeId]);
-    await enqueue(db, { storeId, kind: "shipping.account.provision", key: "e2e-t48:" + storeId, payload: {} });
+    // An account of the old model. No code makes one any more (ADR-0018).
+    await admin.$client.unsafe("insert into store_shipping_account (store_id, kind, status, external_user_id, mengantar_seller_id, sealed_key, key_id, sealed_at, last_result) values ($1, 'partner_managed', 'active', $2, 'fake-seller', 'not.a.key', 'none', now(), 'ready')", [storeId, "store:" + storeId]);
     return storeId;
   `);
 }
@@ -89,7 +87,7 @@ function approveByDb(b: string, approvalId: number) {
 const status = (page: Page) => page.getByRole("main").getByRole("status");
 const lastApproval = (action: string) => Number(q<{ id: string }[]>(`select id from approval_request where action_key = '${action}' order by id desc limit 1`)[0]!.id);
 
-test("Owner console SA-07: locked provider gate, four-eyes margin and discount, cashback stays a draft, courier policy, account health and recovery; the seller sees the account without any secret", async ({ page }, info) => {
+test("Owner console SA-07: locked provider gate, four-eyes margin and discount, cashback stays a draft, courier policy and account health; the seller sees the account without any secret", async ({ page }, info) => {
   test.setTimeout(240_000);
   const tag = unique(info);
   const slug = `ship-${tag}`;
@@ -174,20 +172,13 @@ test("Owner console SA-07: locked provider gate, four-eyes margin and discount, 
   await expect(page.getByTestId(`service-${code}`)).toContainText("COD tidak");
   await expect(page.getByTestId("service-SPX")).toContainText("Retur gratis");
 
-  // Account health: statuses and results only. Wait for the worker to register the store, then recover its key through the console.
-  await expect.poll(() => q<{ status: string }[]>(`select status from store_shipping_account where store_id = ${storeId} and kind = 'partner_managed'`)[0]!.status, { timeout: 120_000, intervals: [1000, 2000] }).toBe("active");
-  const accountId = Number(q<{ id: string }[]>(`select id from store_shipping_account where store_id = ${storeId} and kind = 'partner_managed'`)[0]!.id);
+  // Account health: statuses and results only.
   await page.goto(`/admin/shipping?tab=kurir&q=${slug}`);
   const row = page.getByRole("row").filter({ has: page.locator(`a[href="/admin/stores/${storeId}"]`) }).filter({ hasText: "Akun mitra toko" });
   await expect(row).toContainText("Aktif");
   const html = await page.content();
   expect(html).not.toMatch(/fake-[0-9a-f]{40}/);
   expect(html).not.toMatch(/sealed|api[-_ ]?key/i);
-  await row.getByRole("button", { name: `Status akun ${accountId}` }).click();
-  await page.getByRole("menuitem", { name: "Pulihkan akun" }).click();
-  await answerDialog(page, `Alasan pemulihan akun ${accountId}`, "uji pemulihan kunci e2e");
-  await expect(status(page)).toContainText("Pemulihan akun dijadwalkan");
-  await expect.poll(() => q<{ status: string }[]>(`select status from store_shipping_account where store_id = ${storeId} and kind = 'partner_managed'`)[0]!.status, { timeout: 60_000, intervals: [1000, 2000] }).toBe("active");
   await evidence(page, info, "t48-admin-accounts");
 
   // Reconciliation by account (SA-53): the store's summary row exists per account.

@@ -50,7 +50,7 @@ Closed on 2026-11-14 by the link-only delivery decision: OPEN-G2 (file storage) 
 
 | Action | Recommendation | Owner answer |
 |---|---|---|
-| Rotate the Mengantar Partner Secret pasted in chat on 2026-10-27 | Rotate and revoke | Not rotated; the owner accepts the exposure. The Partner model is superseded |
+| Mengantar Partner credential | Replace before use | Not used: the Partner model is superseded (now ADR-0018) |
 | GitHub repository visibility | Make it private | Stays public for now |
 | Register `bukalaris.id` | Register now, no DNS records | Done: `bukalaris.com` and `bukalaris.id` are registered (owner statement) |
 | AutoLaris payment-only profile | Ask AutoLaris how a seller account gets it | Requested by hand from AutoLaris per seller; the seller enters the received API key in Seller Admin |

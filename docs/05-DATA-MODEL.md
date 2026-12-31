@@ -361,7 +361,7 @@ before accepting the implementation.
 - Owner: Bukalaris data owner
 - Source: PR-27, BILL-6, UX-17, [ADR-0007](adr/ADR-0007-hybrid-mengantar-shipping-accounts.md).
 - Statement *(legacy `platform_held` only)*: Bukalaris-provisioned Partner Mengantar seller accounts (`partner_managed`), the platform master account fallback (`platform_master`), shipping discount/margin rules, and shipping cashback rules (`cashback_rule`) were explicit records controlled by the Owner console (`SA-07`). Under that legacy model, sellers did not supply external API keys; D-27 / ADR-0013 supersedes this for all `seller_owned` stores.
-- Acceptance: Each store has at most one active `partner_managed` binding provisioned via `POST /api/partner/v1/sellers` (`externalUserId = 'store:' || store.id`); foreign-store account/key mutations are denied; every quote/order/financial snapshot identifies its account (`partner_managed` | `platform_master`) and booking cannot silently replace it. Sealed Partner API keys never appear in any read DTO, log or export.
+- Acceptance: Each store has at most one active `partner_managed` binding provisioned; foreign-store account/key mutations are denied; every quote/order/financial snapshot identifies its account (`partner_managed` | `platform_master`) and booking cannot silently replace it. Sealed Partner API keys never appear in any read DTO, log or export.
 - Constraints: DATA-1, DATA-2, DATA-7, BILL-6, TEN-1, TEN-3, ADR-0007.
 
 | Record | Key columns / lifecycle | Constraints and access |

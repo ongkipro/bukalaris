@@ -1,13 +1,11 @@
 // Worker registrations of the T-48 jobs (JOB-08, JOB-23). Imported by `worker.ts` only, like `billing/jobs.ts` and `payments/jobs.ts`:
 // a module that merely needs the account services must not add schedules to the process.
-import { registerHandler, registerPlatformHandler } from "../ops/jobs/jobs.ts";
+import { registerPlatformHandler } from "../ops/jobs/jobs.ts";
 import { registerSchedule } from "../ops/jobs/scheduler.ts";
 import { resealShippingKeys, SHIPPING_ACCOUNT_SCAN_SWEEP, SHIPPING_PARCEL_SWEEP, sweepAccountScans, sweepParcels } from "./sync.ts";
-import { provisionShippingAccount, SHIPPING_ACCOUNT_PROVISION, SHIPPING_CREDENTIAL_RESEAL } from "./accounts.ts";
+import { SHIPPING_CREDENTIAL_RESEAL } from "./accounts.ts";
 
-// A store-scoped recovery job, queued only by the Owner console for an account that exists: no schedule registers a store by itself (T-239). And the key
-// re-seal under the leading ring key (JOB-23). Both replay-safe: each is idempotent on its own rows.
-registerHandler(SHIPPING_ACCOUNT_PROVISION, async ({ db }, j) => { await provisionShippingAccount(db, j.storeId); }, { replaySafe: true });
+// The key re-seal under the leading ring key (JOB-23), replay-safe. Nothing here registers a store at the courier aggregator (T-239, ADR-0018).
 registerSchedule({ kind: SHIPPING_CREDENTIAL_RESEAL, period: "hour", catchUp: 0 });
 // JOB-23: the account keys first, then the Webhook Secret envelopes, the second even when the first fails (T-133, `resealShippingKeys`).
 registerPlatformHandler(SHIPPING_CREDENTIAL_RESEAL, async ({ db }) => { await resealShippingKeys(db); }, { replaySafe: true });

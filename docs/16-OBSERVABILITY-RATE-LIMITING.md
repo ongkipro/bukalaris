@@ -126,7 +126,7 @@ deployment document records the chosen topology and the trusted-proxy list.
 | RL-FEED-CATALOG | Catalog feeds (T-40) | Store (valid token only) | 429 + `Retry-After` | 60 / store / hour (implemented) |
 | RL-AUTOLARIS-CB | AutoLaris payment callback | Signature check first (before DB) → source IP → provider reference | Invalid signature: 401, no side effect, counted; replay: harmless duplicate | OPEN until provider facts are verified |
 | RL-MENGANTAR-WH | Mengantar webhook (HTTP-26) | Signature check first → source IP → event key | as above | OPEN |
-| RL-PARTNER-MENGANTAR | Outbound partner calls (Mengantar) | One token bucket `partner:mengantar` (DB-backed), calls from the worker only | The job waits outside its lease and retries; never holds the lease while waiting | 60 / min shared (ADR-0007, UNVERIFIED) |
+| RL-PARTNER-MENGANTAR | Outbound partner calls (Mengantar) | One token bucket `partner:mengantar` (DB-backed), calls from the worker only | The job waits outside its lease and retries; never holds the lease while waiting | Not in use (ADR-0018) |
 | RL-PRIVACY-EXPORT | Privacy export (HTTP-18) | Subject → staff | 429 | OPEN |
 
 ### Rate-limit register additions (D-33, 2026-11-15)
@@ -308,7 +308,7 @@ read-audit failure follows the separately documented audit policy.
 | Outbox lag | Age of the oldest runnable job per kind and priority (OBS-7) | Oldest due job older than the kind's configured bound | Check worker, replay safely |
 | Scheduler liveness | Heartbeat of the periodic enqueuer (JOB-21) | Heartbeat older than two intervals | Restart scheduler; periodic jobs (billing, release, expiry) are late |
 | Webhook signature failures | Rejected signatures per provider (Mengantar HTTP-26, AutoLaris callback) | Failure rate above the configured bound in a window | Suspect wrong or leaked secret; rotate (SEC-22) |
-| Partner budget *(legacy `platform_held` only)* | Token-bucket use and 429 count of `partner:mengantar` | Use above the configured share, any sustained 429 | Reduce polling; check egress IP (unused for `seller_owned` stores) |
+| Partner budget *(legacy `platform_held` only)* | Token-bucket use and 429 count of `partner:mengantar` | Use above the configured share, any sustained 429 | Reduce polling (not in use, ADR-0018) |
 | Payout age *(legacy `platform_held` only)* | Oldest payout or refund in `requested` or `processing` | Older than the accepted age (SA-18, numbers OPEN) | Operator follow-up (unused for `seller_owned` stores) |
 | Per-host TLS | Days to certificate expiry per host (apex `bukalaris.com`, `owner`, `app`, `checkout`, `affiliate`, `buyer`, `logs`, `*.bukalaris.id` for storefronts, each custom domain; `*.affiliate` deferred with T-55) | Under the configured days | Renew; DNS-01 wildcard check |
 | Issue-report notification | New `issue_report` rows | Any `high` or `blocking` report immediately, others in a digest | Engineer triages in SA-50; a report that cannot reach the sink is itself an alert |

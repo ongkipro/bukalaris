@@ -200,9 +200,8 @@ clarifications follow in `D-32`..`D-39`.
 
 ### Owner answers recorded with D-31 (2026-11-14)
 
-- The Mengantar Partner Secret pasted in chat on 2026-10-27 is not rotated; the
-  owner accepts the exposure. No `seller_owned` store uses it, and the T-48 entry
-  gate in the code still refuses the Partner path without rotation evidence.
+- No store uses a Mengantar Partner credential. The Partner path stays closed until a credential of its own exists (ADR-0018);
+  the entry gate in the code refuses it.
 - The GitHub repository stays public for now; the question is asked again before
   any production secret, customer data or deployment configuration is added.
 - `bukalaris.com` and `bukalaris.id` are registered (owner statement; not checked

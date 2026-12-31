@@ -373,27 +373,13 @@ with `INTEGRATION_TOKEN_KEY` while it is set. Rotation:
 
 Losing a ring without an offline backup makes its envelopes unreadable: affected
 sellers must re-enter their Meta/TikTok tokens, Mengantar keys/Webhook Secrets, or
-AutoLaris keys (`SC-32`, `SC-34`). *(Legacy T-48 Partner rows, unused for
-`seller_owned` stores, had operator recovery via `queueShippingAccountRecovery` on
-SA-07 behind the Partner rotation gate.)* The offline key backup and its rehearsal
+AutoLaris keys (`SC-32`, `SC-34`). The offline key backup and its rehearsal
 are in `14-SLA-DISASTER-RECOVERY.md`.
 
-### Partner calls: egress IP and budget (legacy T-48 only — unused for `seller_owned` stores)
+### Partner calls
 
-> **Superseded for `seller_owned` stores (D-27, D-31, D-33; implemented in T-105, T-106):** Partner calls are not made for `seller_owned` stores, so the allow-list and shared `partner:mengantar` budget below are not a launch requirement. Per D-33 item 1 (owner statement), AutoLaris has no IP allow-list (confirm on first sandbox call). The bullets below remain only for the dormant legacy Partner path.
-
-- Production Partner API calls are accepted only from an allow-listed source IP
-  (ADR-0007). Production egress IP: **not recorded.** The server exists since
-  2026-12-24; before this path is ever used, record the public IPv4 here (an address is not a secret) and in
-  the DR runbook (14, "Host replaced"), and have Mengantar allow it before the
-  first call. A replacement host changes the IP.
-- Partner calls are made by the worker only. A seller-connect action enqueues a
-  job instead of calling the API from the web process, because an in-process
-  serializer cannot enforce a budget shared by two processes or by replicas. A DB
-  token bucket keyed `partner:mengantar` (a `rate_limit`-style row shared by every
-  process) enforces the shared budget (60 requests per minute, ADR-0007,
-  UNVERIFIED) and a job that cannot get budget reschedules itself with
-  `next_attempt_at` instead of waiting out the 60 s lease.
+Not made (ADR-0018). They need the owner's approval, a credential of Bukalaris's own and the steps in Mengantar's private partner documents. Only the
+worker would make them, under one budget shared in the database. AutoLaris has no IP allow-list (owner statement, D-33; confirm on the first sandbox call).
 
 ## Worker and cleanup (services in `docker-compose.production.yml`)
 
@@ -636,7 +622,7 @@ waiting claims.
 - **Logging, worker, cleanup & e-mail:** external log sink/alerting (`16-OBSERVABILITY`), worker (`node src/worker.ts`) with JOB-21 heartbeat alert, cleanup (`node src/cleanup.ts`, ≥ every 15 min), and real mail transport with SPF/DKIM/DMARC (`Q-16`, `T-73`).
 - **Secrets & key rings:** generate fresh production values for every ring (`KEYRING_SHIPPING_CREDENTIALS`, `KEYRING_PAYMENT_CREDENTIALS`, `KEYRING_BUYER_FINGERPRINT`, `KEYRING_CHECKOUT_RESUME`, `KEYRING_INTEGRATION_TOKENS`, `ORDER_LINK_SECRET` — no fallback since `T-126`, `BETTER_AUTH_SECRET`, `AUTOLARIS_CALLBACK_SECRET`) and rehearse the offline key backup before storing any live seller key.
 - **Two DNS zones & TLS (`D-28`):** `bukalaris.com` (exact platform hosts) and `*.bukalaris.id` (native storefronts) provisioned and verified before routing live traffic. (`*.affiliate` cert concerns deferred `T-55` only.)
-- **Legacy `platform_held` / Partner gates (NOT launch gates for `seller_owned` stores):** `Q-17` COD custody, Mengantar Partner Secret rotation (`D-31` accepted exposure; dormant Partner gate keeps path closed), Partner egress IP allow-list, and post-restore seller payout freeze (`payout_control.frozen`) apply only if a legacy platform-held mode ever returns.
+- **Legacy `platform_held` / Partner gates (NOT launch gates for `seller_owned` stores):** `Q-17` COD custody, the Mengantar Partner credential (ADR-0018; the gate keeps the path closed), and post-restore seller payout freeze (`payout_control.frozen`) apply only if a legacy platform-held mode ever returns.
 
 ## Rollback
 
