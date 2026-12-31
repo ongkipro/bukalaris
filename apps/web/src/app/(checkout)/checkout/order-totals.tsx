@@ -18,6 +18,8 @@ type State = {
   choice: Choice;
   shown: CheckoutTotal | null;
   problem: string | null;
+  /** The other choice was changed along with the buyer's own, and why. */
+  follow: string | null;
   code: string;
   hasVoucher: boolean;
   note: { text: string; error: boolean } | null;
@@ -36,6 +38,7 @@ const useTotals = () => use(Totals)!;
 export function OrderTotals({ needsShipping, goods, totals, totalsError, initial, children }: { needsShipping: boolean; goods: State["goods"]; totals: CheckoutTotals | null; totalsError?: string; initial: Choice; children: ReactNode }) {
   const request = useRef(0);
   const [choice, setChoice] = useState<Choice>(initial);
+  const [follow, setFollow] = useState<string | null>(null);
   const [code, setCode] = useState("");
   const [applied, setApplied] = useState<CheckoutTotal | null>(null);
   const [note, setNote] = useState<State["note"]>(null);
@@ -49,10 +52,13 @@ export function OrderTotals({ needsShipping, goods, totals, totalsError, initial
   if (seen !== now) {
     setSeen(now);
     setChoice(initial);
+    setFollow(null);
     setApplied(null);
     if (applied) setNote({ text: "Pilihanmu berubah. Terapkan voucher lagi untuk melihat total yang baru.", error: false });
   }
 
+  // A string, so that a render with equal totals does not count as a change.
+  const withoutCod = Object.entries(totals?.couriers ?? {}).filter(([, t]) => t.cod === null).map(([courier]) => courier).join(",");
   useEffect(() => {
     const form = document.getElementById(ORDER_FORM) as HTMLFormElement | null;
     if (!form) return;
@@ -61,18 +67,37 @@ export function OrderTotals({ needsShipping, goods, totals, totalsError, initial
       const c = form.querySelector<HTMLInputElement>('input[name="courier"]:checked');
       setChoice({ courier: c?.value ?? null, courierLabel: c?.dataset.courierLabel ?? "", cod: pay ? pay.value === "cod" : initial.cod });
     };
+    // COD and a courier without it cannot go together (the server refuses the order): the choice the buyer made last stays and the other one
+    // follows, with the reason. Without JavaScript the row of the courier says it and the server refuses the pair.
+    const refuses = withoutCod.split(",");
+    const settle = (last: "courier" | "paymentMethod") => {
+      const c = form.querySelector<HTMLInputElement>('input[name="courier"]:checked');
+      const cod = form.querySelector<HTMLInputElement>('input[name="paymentMethod"][value="cod"]:checked');
+      if (!c || !cod || !refuses.includes(c.value)) return null;
+      const other = last === "courier"
+        ? form.querySelector<HTMLInputElement>('input[name="paymentMethod"]:not([value="cod"]):enabled')
+        : [...form.querySelectorAll<HTMLInputElement>('input[name="courier"]:enabled')].find((o) => o.value === initial.courier && !refuses.includes(o.value));
+      if (!other) return null;
+      other.checked = true;
+      return `${c.dataset.courierLabel} tidak melayani COD, jadi ${last === "courier" ? `pembayaran diganti ke ${other.value === "bank_transfer" ? "transfer bank" : "bayar online"}` : `kurir diganti ke ${other.dataset.courierLabel}`}.`;
+    };
     // A voucher total belongs to one courier, payment method and phone number: any change of those makes it stale.
     const change = (e: Event) => {
+      const { name } = e.target as HTMLInputElement;
+      if (name === "courier" || name === "paymentMethod") setFollow(settle(name));
       sync();
-      if (!["courier", "paymentMethod", "buyerPhone"].includes((e.target as HTMLInputElement).name)) return;
+      if (!["courier", "paymentMethod", "buyerPhone"].includes(name)) return;
       request.current++;
       if (hasVoucher) setNote({ text: "Pilihanmu berubah. Terapkan voucher lagi untuk melihat total yang baru.", error: false });
       setApplied(null);
     };
+    // A browser can bring back an older choice of the buyer on reload.
+    const restored = settle("courier");
+    if (restored) setFollow(restored);
     sync();
     form.addEventListener("change", change);
     return () => form.removeEventListener("change", change);
-  }, [initial.cod, hasVoucher, now]);
+  }, [initial.cod, initial.courier, hasVoucher, now, withoutCod]);
 
   const apply = () => {
     const form = document.getElementById(ORDER_FORM) as HTMLFormElement | null;
@@ -101,7 +126,7 @@ export function OrderTotals({ needsShipping, goods, totals, totalsError, initial
   const option = choice.courier === null ? undefined : totals?.couriers[choice.courier];
   const base = !totals ? null : !needsShipping ? totals.digital : option ? (choice.cod ? option.cod : option.prepaid) : null;
   const problem = totalsError ?? (needsShipping && choice.cod && option && option.cod === null ? `${choice.courierLabel} tidak melayani COD. Pilih kurir lain atau ganti metode pembayaran.` : null);
-  return <Totals value={{ needsShipping, goods, choice, shown: problem ? null : (applied ?? base), problem, code, hasVoucher, note, pending, apply, edit }}>{children}</Totals>;
+  return <Totals value={{ needsShipping, goods, choice, shown: problem ? null : (applied ?? base), problem, follow, code, hasVoucher, note, pending, apply, edit }}>{children}</Totals>;
 }
 
 const payable = ({ shown, goods }: State) => shown?.total ?? goods.subtotal - goods.flashOff;
@@ -233,7 +258,7 @@ export function OrderEnd({ submit, form, cart }: { submit: boolean; form?: strin
       </section>
       {cart && <a href={cart} className="mx-auto flex min-h-11 w-fit items-center text-sm text-muted-foreground underline underline-offset-4 hover:text-primary md:order-last md:-mt-4">Kembali ke keranjang</a>}
       <div data-order-bar className="sticky bottom-0 z-20 -mx-4 border-t bg-background px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] shadow-[0_-4px_16px_rgb(0_0_0/0.06)] sm:-mx-6 sm:px-6 md:static md:mx-0 md:border-0 md:p-0 md:shadow-none">
-        <div aria-live="polite">{t.problem && <p role="alert" className="mb-3 text-sm text-destructive">{t.problem}</p>}</div>
+        <div aria-live="polite">{t.problem && <p role="alert" className="mb-3 text-sm text-destructive">{t.problem}</p>}{!t.problem && t.follow && <p className="mb-3 text-sm" data-testid="choice-follow">{t.follow}</p>}</div>
         {t.code.trim() && !t.hasVoucher && <p className="mb-3 text-sm text-muted-foreground">Kode voucher belum diterapkan, jadi potongannya belum masuk total ini.</p>}
         <div className="flex items-center gap-4">
           <p className="min-w-0 flex-1 md:hidden">

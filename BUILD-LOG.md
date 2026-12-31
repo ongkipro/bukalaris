@@ -3526,3 +3526,8 @@ the one failure was the sign-in limit above. Screens were read at 320 px and des
 - #101 (`f6125599`) and #102 (`4f104310`) merged with all eight checks green. The last repair of #102, the guard that lets only the owner of the tables lower a voucher counter, had no independent review; the owner accepted that.
 - U7 by AGY, reviewed here: 14 files, wording and layout only. Its reports: public site, storefront and checkout, Seller Admin, Owner console, Affiliate Portal.
 - `4f104310` installed on `stag-on.bukalaris.com` with its data kept: 75 migrations. Tried there at 390 px: a COD order with a voucher, the same voucher refused for the same buyer, the order cancelled, the way back to the store, the voucher accepted again on a bank-transfer order, and that one cancelled too. All eight demo logins answer. Production is unchanged.
+
+## 2027-01-01 — #103 merged, courier and payment in checkout (T-237)
+
+- #103 (stage U7, `cad0ea91`) merged with all eight checks green.
+- T-237: the earlier note that checkout opens with COD and a courier without it was wrong. Opened on staging without touching a choice, it shows JNE with COD; the trial script had clicked SiCepat itself, because it looked for a radio with "COD" in its name. The real gap: a buyer who chose SiCepat kept COD and was refused. Now the other choice follows the last one, with the reason. The new browser test failed on the old build at that point and passes on the new one.
