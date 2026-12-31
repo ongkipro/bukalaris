@@ -8,6 +8,7 @@ test("Pemasaran says when each event leaves, for COD and for a transfer", async 
   await login(page, "owner-a@bukalaris.local");
   await page.goto("/seller/marketing");
   const times = page.getByTestId("event-times");
+  await times.getByText("Kapan event dikirim").click();
   await expect(times.getByRole("term")).toHaveText(["ViewContent", "AddToCart", "InitiateCheckout", "Purchase, COD", "Purchase, transfer", "Pesanan dari chat"]);
   await expect(times).toContainText("Begitu pesanan dibuat, sebelum kamu konfirmasi.");
   await expect(times).toContainText("Setelah pembayarannya tercatat lunas.");

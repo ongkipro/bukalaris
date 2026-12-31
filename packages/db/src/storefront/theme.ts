@@ -1,5 +1,5 @@
 import { z } from "zod";
-import type { Template } from "../schema.ts";
+import { type CustomTemplate, type Template, TEMPLATES } from "../schema.ts";
 
 // D-116: how a store's theme looks. Rules only, no database: the storefront, the seller's editor and the save read the same table.
 // Every theme keeps its own look while another one is in use; the content (announcement, chosen collection, story) belongs to the store and shows in each.
@@ -33,13 +33,15 @@ type Theme = { look: Look; /** What the seller may choose; a choice that is not 
 const SHAPE = { heading: ["sans", "serif"], corner: ["siku", "halus", "bulat"], ground: ["putih", "hangat", "abu"] } as const;
 const YES_NO = [true, false] as const;
 
+// Many products: offers first, a dense grid, search at hand.
+const ETALASE: Theme = {
+  look: { heading: "sans", corner: "halus", ground: "putih", photo: "kotak", wide: "4", phone: "2", logo: "kiri", rating: true, bar: true, parts: ["banner", "voucher", "flash", "produk"] },
+  offers: { ...SHAPE, photo: ["kotak", "tegak"], wide: ["3", "4", "5"], phone: ["2", "1"], rating: YES_NO, bar: YES_NO },
+  parts: ["banner", "voucher", "flash", "pilihan", "cerita", "ulasan", "produk"], // the collections are tabs over the product list
+};
+
 export const THEMES: Record<Template, Theme> = {
-  // Many products: offers first, a dense grid, search at hand.
-  etalase: {
-    look: { heading: "sans", corner: "halus", ground: "putih", photo: "kotak", wide: "4", phone: "2", logo: "kiri", rating: true, bar: true, parts: ["banner", "voucher", "flash", "produk"] },
-    offers: { ...SHAPE, photo: ["kotak", "tegak"], wide: ["3", "4", "5"], phone: ["2", "1"], rating: YES_NO, bar: YES_NO },
-    parts: ["banner", "voucher", "flash", "pilihan", "cerita", "ulasan", "produk"], // the collections are tabs over the product list
-  },
+  etalase: ETALASE,
   // A calm shop window: one large picture, few words, much air.
   minimalis: {
     look: { heading: "sans", corner: "siku", ground: "putih", photo: "tegak", wide: "4", phone: "2", logo: "tengah", rating: false, bar: false, parts: ["banner", "pilihan", "koleksi", "cerita", "produk"] },
@@ -52,7 +54,13 @@ export const THEMES: Record<Template, Theme> = {
     offers: { ...SHAPE, photo: ["asli", "tegak"], wide: ["5", "4", "3"], rating: YES_NO, bar: YES_NO },
     parts: ["banner", "voucher", "flash", "pilihan", "cerita", "ulasan", "produk"], // the collections are chips over the wall
   },
+  // D-120: like Etalase until a store orders its own design.
+  "custom-a": ETALASE,
+  "custom-b": ETALASE,
 };
+
+/** D-120: the themes a store may choose from. */
+export const templatesOf = (custom: CustomTemplate | null): Template[] => (custom ? [...TEMPLATES, custom] : [...TEMPLATES]);
 
 const line = (max: number, message: string) => z.string().transform((s) => s.trim().replace(/\s+/g, " ")).refine((s) => s.length <= max, message);
 const themeContent = z.strictObject({

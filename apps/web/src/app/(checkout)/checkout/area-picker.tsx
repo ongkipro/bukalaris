@@ -182,7 +182,7 @@ export function AreaPicker({ store, here, q, kec, area, villages, results, error
                 setPicked(id);
                 go(`${here}&q=${encodeURIComponent(q)}&kec=${encodeURIComponent(kec)}&area=${encodeURIComponent(id)}`);
               }}
-              className={cn("block h-12 w-full appearance-none truncate rounded-lg border border-input bg-background pt-5 pr-10 pb-1.5 pl-3 text-base leading-5 outline-none focus:border-ring focus:ring-1 focus:ring-ring disabled:bg-muted disabled:text-muted-foreground disabled:opacity-100", !current && "text-muted-foreground")}
+              className={cn("block h-12 w-full appearance-none truncate rounded-lg border border-input bg-background pt-5 pr-10 pb-1.5 pl-3 text-base leading-5 outline-none focus:border-ring focus:ring-1 focus:ring-ring focus-visible:outline-none! focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring disabled:bg-muted disabled:text-muted-foreground disabled:opacity-100", !current && "text-muted-foreground")}
             >
               <option value="" disabled={Boolean(area)}>{kec ? "Pilih kelurahan" : "Pilih kecamatan dulu"}</option>
               {villages.map((a) => <option key={a.id} value={a.id}>{nice(a.kelurahan)}{twice(a) && a.zip && ` · ${a.zip}`}</option>)}

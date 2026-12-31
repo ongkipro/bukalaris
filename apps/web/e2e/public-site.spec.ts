@@ -35,7 +35,7 @@ test("every public page answers 200 with metadata, one h1, no horizontal scroll,
     expect(await noOverflow(page), `${entry.path}: no sideways scroll`).toBe(true);
 
     const footer = page.getByRole("contentinfo");
-    await expect(footer, `${entry.path}: brand line in footer`).toContainText("bukalaris.com | Buka toko langsung laris");
+    await expect(footer, `${entry.path}: slogan in footer`).toContainText("Buka Toko Langsung Laris");
     for (const legalPath of LEGAL_FOOTER_PATHS) {
       await expect(footer.locator(`a[href="${legalPath}"]`), `${entry.path}: footer link ${legalPath}`).toBeVisible();
     }

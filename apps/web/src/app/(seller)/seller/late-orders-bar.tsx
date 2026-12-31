@@ -30,7 +30,7 @@ export function LateOrdersBar({ late: rendered, hrefs, renew }: { late: LateOrde
   return (
     <div aria-live="polite" aria-atomic="true" className="print:hidden">
       {veryLate > 0 ? (
-        <aside aria-label="Pesanan telat" data-testid="late-orders" data-level="72" className="mb-4 flex items-start gap-2 rounded-lg bg-destructive px-3 py-2.5 text-sm text-white sm:mb-6 sm:gap-2.5 sm:px-4 sm:py-3">
+        <aside aria-label="Pesanan telat" data-testid="late-orders" data-level="72" className="mb-4 flex items-start gap-2 rounded-lg bg-destructive px-3 py-2.5 text-sm text-white sm:gap-2.5 sm:px-4 sm:py-3">
           <TriangleAlertIcon aria-hidden className="mt-0.5 size-4 shrink-0 sm:size-5" />
           <div className="flex min-w-0 flex-1 flex-wrap items-center justify-between gap-x-3 gap-y-1">
             <p className="font-bold leading-snug sm:text-base">{shownVery} pesanan menunggu lebih dari 3 hari</p>
@@ -41,11 +41,11 @@ export function LateOrdersBar({ late: rendered, hrefs, renew }: { late: LateOrde
           </div>
         </aside>
       ) : late > 0 ? (
-        <aside aria-label="Pesanan telat" data-testid="late-orders" data-level="48" className="mb-4 flex items-start gap-2 rounded-lg bg-warning-soft px-3 py-2.5 text-sm sm:mb-6 sm:gap-2.5 sm:px-4 sm:py-3">
-          <ClockIcon aria-hidden className="mt-0.5 size-4 shrink-0 text-warning" />
-          <div className="flex min-w-0 flex-1 flex-wrap items-center justify-between gap-x-3 gap-y-1">
-            <p className="leading-snug">{shownLate} pesanan menunggu lebih dari 2 hari</p>
-            <Link href={hrefs.late} className={`${link} text-[0.8125rem] font-medium sm:text-sm`}>Lihat pesanan</Link>
+        <aside aria-label="Pesanan telat" data-testid="late-orders" data-level="48" className="mb-4 flex items-center gap-2 rounded-lg bg-warning-soft px-3 text-sm sm:gap-2.5 sm:px-4 sm:py-1.5">
+          <ClockIcon aria-hidden className="size-4 shrink-0 text-warning" />
+          <div className="flex min-w-0 flex-1 items-center justify-between gap-x-3">
+            <p className="py-1 leading-snug">{shownLate} pesanan menunggu lebih dari 2 hari</p>
+            <Link href={hrefs.late} className={`${link} text-[0.8125rem] font-medium sm:text-sm`}>Lihat<span className="whitespace-pre max-sm:sr-only"> pesanan</span></Link>
           </div>
         </aside>
       ) : null}

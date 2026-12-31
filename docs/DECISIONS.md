@@ -1909,3 +1909,22 @@ A replacement parcel after delivery (FEAT-8) is not built; it waits for the retu
 1. A month of subscription income and PPN counts by the WIB day the money arrived: the recorded transfer date, else the day of settlement. The faktur register and the Owner home use the same rule. The home also counts paid invoices without PPN, which the register does not hold.
 2. The printed invoice shows the newest company name and registered address, read at that moment, so a reprint of an old invoice shows them too. It never shows the NPWP. Where nothing is filled in, the fixed text of the site stands.
 3. The seller's invoice CSV carries the amounts of the invoice page under the column names of the faktur CSV. Its headers are now Indonesian.
+
+## D-119 — The Bukalaris logo: the name, with one awning scallop, and BL as its icon (owner, 2026-12-31, T-223)
+
+1. The logo stays the word "Bukalaris" (D-57 §3), now drawn from the outlined letters of Geist Bold, so it looks the same without the font. The dot of the "i" is one scallop of the shop awning. One colour at a time: blue, white or ink.
+2. The icon is "BL" from the same letters, white on the brand blue: browser tab, phone home screen. The slogan is "Buka Toko Langsung Laris" and stands under the logo in the public footer and on the share picture.
+3. It stands on the public site, the sign-in pages, the three consoles and the subscription invoice. A page of a store and the checkout keep the store's own logo (D-69); a store without a logo shows the BL icon in the browser tab, where the framework's icon stood before.
+4. `components/brand/logo.tsx` draws it. `docs/brand/` holds the SVG and PNG files to hand out.
+
+Revisit when: the owner commissions another logo, or the name is registered as a trademark in another form.
+
+## D-120 — A custom theme belongs to one store (owner, 2026-12-31, T-224)
+
+1. Beside the three themes of D-116 there are two places, Custom A and Custom B, for a theme Bukalaris makes for one store. Until a store orders a design they draw Etalase.
+2. Only the Owner console gives or takes one (`tenants.manage`, with a reason, in the audit trail). Giving it only offers it; the seller puts it in use. A store without it does not see it, and the server answers "not found" when it asks for it.
+3. The database holds the same rule: `store.template` is one of the three public themes or equals `store.custom_template`, and the app role may not write that column.
+4. Taking back a theme that is in use returns the store to Etalase in the same step. Settings and content stay, so giving it again brings the look back.
+5. Products, prices, promotions, checkout, payment and shipping are the shared ones. There is no free HTML or script field.
+
+Revisit when: a store orders a design, or more than two different designs are in use at once.

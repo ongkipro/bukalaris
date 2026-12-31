@@ -122,9 +122,10 @@ export default async function SellerAffiliatesPage({ searchParams }: PageProps<"
   const savedKey = typeof saved === "string" ? saved : undefined;
   const settings = await affiliateSettings(scope);
   return (
-    <section className="grid max-w-5xl gap-6">
+    <section className="grid gap-6">
       <PageHeader
         title="Program afiliasi toko"
+        description={<span data-testid="seller-pays-note">Komisi kamu bayar langsung ke afiliator. Bukalaris tidak memegang uangnya.</span>}
         badge={
           <StatusBadge
             label={settings.participation === "open" ? "Program aktif" : "Program nonaktif"}
@@ -188,10 +189,6 @@ async function programme(scope: SellerScope, settings: Awaited<ReturnType<typeof
           <p className="text-xs">Pendaftaran dan komisi baru berhenti; komisi yang sudah ada tetap harus dibayar.</p>
         </aside>
       )}
-
-      <p role="note" data-testid="seller-pays-note" className="text-sm text-muted-foreground">
-        Komisi kamu bayar langsung ke afiliator. Bukalaris tidak memegang uangnya.
-      </p>
 
       <FilterTabs<Tab>
         label="Bagian afiliasi"

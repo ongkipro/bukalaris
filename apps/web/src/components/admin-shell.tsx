@@ -1,4 +1,5 @@
 import { AccountMenu, type AccountLink } from "@/components/account-menu";
+import { Logo } from "@/components/brand/logo";
 import { CommandPalette, CreateMenu, SearchField, SearchIconButton, type PaletteAction, type PaletteSetting } from "@/components/command-palette";
 import { ConsoleNav, ShellMenuButton, ShellNav, type ConsoleNavGroup, type LiveCounts } from "@/components/console-nav";
 import { MotionIcon } from "@/components/motion-icon";
@@ -64,7 +65,7 @@ export function AdminShell({
         <div className="flex h-14 items-center gap-1 px-3 text-sm sm:gap-2 sm:px-4 lg:h-16 lg:gap-0 lg:pr-6 lg:pl-0">
           {hasNav && <ShellMenuButton />}
           <Link href={home} className={cn("flex min-w-0 shrink-0 items-baseline gap-1.5 rounded-sm text-lg font-bold tracking-tight max-lg:min-h-11 max-lg:items-center max-[25rem]:flex-col max-[25rem]:items-start max-[25rem]:justify-center max-[25rem]:gap-0 max-[25rem]:leading-tight lg:w-64 lg:px-6", context && hasNav && "max-lg:hidden")}>
-            Bukalaris
+            <Logo className="h-4" />
             <span className="truncate text-sm font-medium text-shell-muted max-[25rem]:text-xs">{brand}</span>
           </Link>
           {context && <div className="flex min-w-0 items-center gap-x-2 lg:pl-8">{context}</div>}

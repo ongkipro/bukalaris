@@ -2,7 +2,7 @@ import { cn } from "cn";
 import type { ComponentProps, ReactNode } from "react";
 
 const control =
-  "peer block w-full rounded-lg border border-input bg-background px-3 pt-5 pb-1.5 text-base leading-5 text-foreground outline-none transition-colors focus:border-ring focus:ring-1 focus:ring-ring";
+  "peer block w-full rounded-lg border border-input bg-background px-3 pt-5 pb-1.5 text-base leading-5 text-foreground outline-none transition-colors focus:border-ring focus:ring-1 focus:ring-ring focus-visible:outline-none! focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring";
 const floating =
   "pointer-events-none absolute top-3 left-3 max-w-[calc(100%-1.5rem)] truncate text-base leading-6 text-muted-foreground transition-[top,font-size] motion-reduce:transition-none peer-focus:top-0.5 peer-focus:text-xs peer-[:not(:placeholder-shown)]:top-0.5 peer-[:not(:placeholder-shown)]:text-xs";
 

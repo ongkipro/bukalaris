@@ -40,7 +40,7 @@ export default async function ChatOrderPage({ searchParams }: PageProps<"/seller
   const scope = await sellerScope();
   if (!can(scope, "orders.fulfill"))
     return (
-      <section className="grid max-w-3xl gap-6">
+      <section className="grid max-w-4xl gap-6">
         <PageHeader back={back} title="Catat pesanan chat" />
         <p role="note" className="text-sm text-muted-foreground">Akun ini tidak punya izin untuk mencatat pesanan.</p>
       </section>
@@ -53,7 +53,7 @@ export default async function ChatOrderPage({ searchParams }: PageProps<"/seller
   const title = change && old ? `Ubah pesanan #${sourceId}` : "Catat pesanan chat";
   if (change && (!old || old.closed))
     return (
-      <section className="grid max-w-3xl gap-6">
+      <section className="grid max-w-4xl gap-6">
         <PageHeader back={old ? { href: `/seller/orders/${sourceId}`, label: `Pesanan #${sourceId}` } : back} title={old ? title : "Ubah pesanan"} />
         <p role="alert" className="text-sm">{old ? old.closed : "Pesanan ini tidak ditemukan."}</p>
         <Link href={old ? `/seller/orders/${old.replacedBy ?? sourceId}` : "/seller/orders"} className={buttonVariants({ variant: "outline", className: "w-fit max-sm:h-11" })}>{old ? `Buka pesanan #${old.replacedBy ?? sourceId}` : "Buka Pesanan"}</Link>
@@ -62,7 +62,7 @@ export default async function ChatOrderPage({ searchParams }: PageProps<"/seller
   // The steps of the form keep what was read at its start, so a correction saved in between starts it over.
   if (old && !first && str(sp.sejak) !== String(old.seenAt))
     return (
-      <section className="grid max-w-3xl gap-6">
+      <section className="grid max-w-4xl gap-6">
         <PageHeader back={{ href: `/seller/orders/${sourceId}`, label: `Pesanan #${sourceId}` }} title={title} />
         <p role="alert" className="text-sm">Pesanan #{sourceId} baru saja diubah orang lain. Mulai lagi dengan data terbarunya.</p>
         <Link href={`${PATH}?from=${sourceId}&ganti=1`} className={buttonVariants({ variant: "outline", className: "w-fit max-sm:h-11" })}>Mulai lagi</Link>
@@ -73,7 +73,7 @@ export default async function ChatOrderPage({ searchParams }: PageProps<"/seller
   const fromCart = Number.isSafeInteger(cartId) && can(scope, "carts.read") ? await chatOrderFromCart(scope, cartId) : null;
   if (cartAsked && !fromCart)
     return (
-      <section className="grid max-w-3xl gap-6">
+      <section className="grid max-w-4xl gap-6">
         <PageHeader back={{ href: "/seller/customers/carts", label: "Keranjang tertinggal" }} title="Catat pesanan chat" />
         <p role="alert" className="text-sm">Keranjang ini tidak ada lagi di daftar. Pembelinya kembali ke checkout, pesanannya sudah ada, atau datanya sudah dihapus.</p>
         <Link href={PATH} className={buttonVariants({ variant: "outline", className: "w-fit max-sm:h-11" })}>Catat pesanan baru</Link>
@@ -97,7 +97,7 @@ export default async function ChatOrderPage({ searchParams }: PageProps<"/seller
   const href = (over: Record<string, string | undefined>) => `${PATH}?${new URLSearchParams(view(over))}`;
 
   return (
-    <section className="grid min-w-0 max-w-3xl grid-cols-[minmax(0,1fr)] gap-6">
+    <section className="grid min-w-0 max-w-4xl grid-cols-[minmax(0,1fr)] gap-6">
       <PageHeader back={old ? { href: `/seller/orders/${sourceId}`, label: `Pesanan #${sourceId}` } : back} title={title} />
       {old && (
         <div role="note" className="grid gap-1.5 text-sm text-muted-foreground" data-testid="replace-note">

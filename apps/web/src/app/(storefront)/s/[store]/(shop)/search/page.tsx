@@ -27,14 +27,16 @@ export default async function SearchPage({ params, searchParams }: PageProps<"/s
   const { q, products: found, more } = await searchPublishedProducts(scope, typeof rawQ === "string" ? rawQ.slice(0, 100) : "", sort, shown, filter);
   // Without a search: the categories and the newest products, the page behind "Kategori" in the bottom bar (D-114).
   const browse = q === "";
+  const noMatch = !browse && found.length === 0 && !isFiltered(filter);
   const products = browse ? (await listPublishedProductPage(scope, { limit: 8 }, "newest")).products : found;
+  const fallback = noMatch ? (await listPublishedProductPage(scope, { limit: 4 }, "newest")).products : [];
   const longer = more ? gridMore(shown) : undefined;
   const href = (s = sort, f: ProductFilter = filter, length?: number) => gridHref(`${base}/search`, s, null, length, f, q);
   const longerHref = longer ? href(sort, filter, longer) : undefined;
   const narrowed = products.length === 0 && isFiltered(filter);
-  const ids = products.map((p) => p.id);
+  const ids = [...new Set([...products, ...fallback].map((p) => p.id))];
   const [covers, flash, ratings] = await Promise.all([coverImages(scope, ids), cardFlashPrices(scope, ids), cardRatings(scope, profile, ids)]);
-  const form = <SearchForm id="sf-search-page" base={base} q={q} className="sf-search-page w-full max-w-lg" autoFocus={rawQ === ""} showSubmit />;
+  const form = <SearchForm id="sf-search-page" base={base} q={q} className="sf-search-page w-full max-w-lg" autoFocus={rawQ === "" && collections.length === 0} showSubmit />;
   return (
     <section className="grid gap-5 @3xl:gap-6">
       <nav aria-label="Jalur halaman" className={`text-sm text-muted-foreground ${browse && collections.length > 0 ? "@max-3xl:hidden" : ""}`}>
@@ -89,10 +91,34 @@ export default async function SearchPage({ params, searchParams }: PageProps<"/s
             {products.length > 1 && <SortTabs sort={sort} defaultLabel="Nama A–Z" href={(s) => href(s)} />}
             {offersFilter({ products }, filter) && <FilterForm action={`${base}/search`} filter={filter} keep={{ q, ...(sort !== "default" && { sort }) }} href={(f) => href(sort, f)} />}
             {products.length === 0 ? (
-              <EmptyState
-                title={<span role="status">{narrowed ? "Tidak ada produk yang cocok dengan filter." : "Produk tidak ditemukan."}</span>}
-                action={<Link href={narrowed ? href(sort, {}) : base || "/"} className={buttonVariants({ variant: "outline", className: "h-11 px-5" })}>{narrowed ? "Hapus filter" : "Lihat semua produk"}</Link>}
-              />
+              <div className="grid gap-6">
+                <EmptyState
+                  title={<span role="status">{narrowed ? "Tidak ada produk yang cocok dengan filter." : "Produk tidak ditemukan."}</span>}
+                  hint={narrowed ? undefined : "Coba kata kunci lain."}
+                  action={<Link href={narrowed ? href(sort, {}) : base || "/"} className={buttonVariants({ variant: "outline", className: "h-11 px-5" })}>{narrowed ? "Hapus filter" : "Lihat semua produk"}</Link>}
+                />
+                {noMatch && collections.length > 0 && (
+                  <section aria-labelledby="jelajahi-koleksi" className="grid gap-3">
+                    <h2 id="jelajahi-koleksi" className="sf-part-title text-lg font-semibold tracking-tight @3xl:text-xl">Jelajahi koleksi</h2>
+                    <ul className="sf-cat-list grid @2xl:grid-cols-2 @2xl:gap-x-10">
+                      {collections.map((c) => (
+                        <li key={c.id} className="border-b border-border">
+                          <Link href={`${base}/collections/${c.slug}`} className="flex min-h-13 items-center justify-between gap-4 py-2 underline-offset-4 hover:underline">
+                            <span className="min-w-0 wrap-anywhere">{c.title}</span>
+                            <ChevronRightIcon className="size-4 shrink-0 text-muted-foreground" aria-hidden />
+                          </Link>
+                        </li>
+                      ))}
+                    </ul>
+                  </section>
+                )}
+                {fallback.length > 0 && (
+                  <section aria-labelledby="terbaru-fallback" className="grid gap-5">
+                    <h2 id="terbaru-fallback" className="sf-part-title text-lg font-semibold tracking-tight @3xl:text-xl">Produk terbaru</h2>
+                    <ProductGrid base={base} products={fallback} covers={covers} flash={flash} ratings={ratings} view={profile} priorityCount={0} />
+                  </section>
+                )}
+              </div>
             ) : (
               <>
                 <ProductGrid base={base} products={products} covers={covers} flash={flash} ratings={ratings} view={profile} />

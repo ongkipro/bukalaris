@@ -29,6 +29,7 @@ import { besideOn, LIST_PARAMS, openedFrom } from "../../opened-from";
 import { reinviteOwnerAction } from "../actions";
 import { storeListFilter } from "../list-filter";
 import { ContactOwner, OwnerEmail } from "./contact-owner";
+import { CustomTheme } from "./custom-theme";
 import { StoreIdentity } from "./identity";
 import { TeamNotes } from "./notes";
 import { StoreReadiness } from "./readiness";
@@ -193,6 +194,8 @@ export default async function StoreDetailPage({ params, searchParams }: PageProp
 
         <div className="grid min-w-0 gap-6 lg:col-start-1">
           <StoreIdentity store={s} orders={s.counts.orders} canManage={g.caps.includes("tenants.manage")} />
+
+          <CustomTheme store={s} canManage={g.caps.includes("tenants.manage")} />
 
           <TeamNotes storeId={s.id} notes={panel.notes} canWrite={g.caps.includes("tenants.manage")} />
 

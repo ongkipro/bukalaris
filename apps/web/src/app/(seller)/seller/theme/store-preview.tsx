@@ -22,8 +22,8 @@ export async function StorePreview({ slug, theme, accent, view, logo = true }: {
         <div className="sf-shell flex w-full flex-col bg-background">
           <Announcement text={view.content.announcement} />
           <ShellHeader {...shell} />
-          <div className="sf-wrap sf-main @container py-6">
-            <HomeView base={base} storeName={scope.storeName} description={profile.description} collections={collections} page={page} data={await homeData(scope, page, view, collections)} view={view} imageBase={sellerImageBase} />
+          <div className="sf-main @container mx-auto w-full max-w-(--sf-wrap) py-6">
+            <div className="px-(--sf-gutter)"><HomeView base={base} storeName={scope.storeName} description={profile.description} collections={collections} page={page} data={await homeData(scope, page, view, collections)} view={view} imageBase={sellerImageBase} /></div>
           </div>
           <ShellFooter {...shell} />
           {view.look.bar && <ShellTabs base={base} menus={menus} categories={collections.length > 0} promo={promo} />}

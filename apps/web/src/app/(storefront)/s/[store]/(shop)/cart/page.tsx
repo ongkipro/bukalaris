@@ -1,4 +1,5 @@
 import { Notice } from "@/components/notice";
+import { NoticeMessage } from "@/components/notice-message";
 
 import { CsrfField } from "@/lib/auth-csrf-form";
 import { QuantityInput } from "@/components/quantity-input";
@@ -25,7 +26,7 @@ const LOW_STOCK = 5;
 export default async function CartPage({ params, searchParams }: PageProps<"/s/[store]/cart">) {
   const { store } = await params;
   const { error, added } = await searchParams;
-  const { scope, base, profile } = await storeShell(store);
+  const { scope, base, profile, promo } = await storeShell(store);
   const cart = await storeCart(store);
   const ids = cart.lines.map((l) => l.productId);
   const [covers, flash, freeFrom] = await Promise.all([coverImages(scope, ids), flashPrices(scope, ids), freeShippingFrom(scope)]);
@@ -33,10 +34,13 @@ export default async function CartPage({ params, searchParams }: PageProps<"/s/[
   const saleOf = (l: (typeof cart.lines)[number]) => { const f = l.available ? flash.get(l.variantId) : undefined; return f && f.salePrice < l.price ? f : undefined; };
   // Checkout applies the flash price again, or refuses more units than the sale has left.
   const subtotal = cart.lines.reduce((n, l) => n + (saleOf(l)?.salePrice ?? l.price) * l.quantity, 0);
+  const saved = cart.lines.reduce((n, l) => { const u = saleOf(l)?.salePrice ?? l.price; return n + Math.max(0, l.normalPrice - u) * l.quantity; }, 0);
   const freeLeft = freeFrom === null ? null : freeShippingLeft(freeFrom, cart.lines.filter((l) => l.available).map((l) => ({ ...l, price: saleOf(l)?.salePrice ?? l.price })));
-  const freeShipping = freeFrom !== null && freeLeft !== null && <FreeShipping from={freeFrom} left={freeLeft} className="col-span-full @max-3xl:order-first" />;
+  const freeShipping = freeFrom !== null && freeLeft !== null && <FreeShipping from={freeFrom} left={freeLeft} />;
   const addedEvent = await addToCartSignal(scope, cart.lines.map((l) => ({ variantId: l.variantId, price: saleOf(l)?.salePrice ?? l.price })), typeof added === "string" ? added : "");
   const addedLine = typeof added === "string" ? cart.lines.find((l) => added.startsWith(`${l.variantId}:`)) : undefined;
+  const rawQty = typeof added === "string" ? Number(added.split(":")[1]) : NaN;
+  const addedQty = Number.isInteger(rawQty) && rawQty > 0 ? rawQty : null;
   const count = cart.lines.reduce((n, l) => n + l.quantity, 0);
   const home = base || "/";
   const shippingNote = cart.lines.some((l) => l.productKind === "physical")
@@ -46,17 +50,28 @@ export default async function CartPage({ params, searchParams }: PageProps<"/s/[
     <section className="sf-cart-page grid gap-6">
       <h1 className="text-2xl font-semibold tracking-tight @3xl:text-[1.75rem]">Keranjang</h1>
       <Notice error={error} />
+      {addedLine && !error && (
+        <NoticeMessage tone="success">
+          Ditambahkan ke keranjang: <strong className="font-medium">{addedLine.productTitle}</strong> · {addedLine.variantTitle}{addedQty ? ` (${addedQty} pcs)` : ""}.
+        </NoticeMessage>
+      )}
       {addedEvent}
       {addedLine && <VisitCounter store={scope.storeSlug} step="cart" product={addedLine.productCatalogId} />}
       {cart.lines.length === 0 ? (
         <EmptyState
           title="Keranjang masih kosong."
-          action={<Link href={home} className={buttonVariants({ size: "lg", className: "h-11 px-6 font-semibold" })}>Lihat produk</Link>}
+          action={
+            <div className="flex flex-wrap gap-3">
+              <Link href={home} className={buttonVariants({ size: "lg", className: "h-11 px-6 font-semibold" })}>Lihat produk</Link>
+              {promo && <Link href={`${base}/promo`} className={buttonVariants({ variant: "outline", size: "lg", className: "h-11 px-5" })}>Lihat promo</Link>}
+            </div>
+          }
         />
       ) : (
         // A narrow container is a flex column, so the total can stick to the bottom of the screen and still ends below the last line.
-        <div className="flex flex-col gap-5 @3xl:grid @3xl:grid-cols-[minmax(0,1fr)_19.5rem] @3xl:items-start @3xl:gap-8 @5xl:grid-cols-[minmax(0,1fr)_21rem] @5xl:gap-12">
-          <div className="grid min-w-0 gap-2">
+        <div className="flex flex-col gap-5 @3xl:grid @3xl:grid-cols-[minmax(0,1fr)_17.5rem] @3xl:items-start @3xl:gap-8 @4xl:grid-cols-[minmax(0,1fr)_19.5rem] @5xl:grid-cols-[minmax(0,1fr)_21rem] @5xl:gap-12">
+          <div className="grid min-w-0 gap-3">
+            {freeShipping}
             <ul className="divide-y border-y">
               {cart.lines.map((l) => {
                 const sale = saleOf(l);
@@ -116,13 +131,13 @@ export default async function CartPage({ params, searchParams }: PageProps<"/s/[
             </div>
           </div>
           {/* `top` clears the sticky store header with its navigation row. */}
-          <section aria-labelledby="ringkasan" data-bottom-bar className="sticky bottom-0 z-10 -mx-(--sf-gutter) grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-2 border-t bg-background px-(--sf-gutter) pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] @max-3xl:-mb-(--sf-section) @3xl:top-[calc(var(--sf-head)+1rem)] @3xl:bottom-auto @3xl:mx-0 @3xl:grid-cols-1 @3xl:gap-4 @3xl:rounded-lg @3xl:border @3xl:border-border @3xl:bg-background @3xl:p-5 @5xl:p-6">
+          <section aria-labelledby="ringkasan" data-bottom-bar className="sticky bottom-0 z-10 -mx-(--sf-gutter) grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-2 border-t bg-background px-(--sf-gutter) pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] shadow-[0_-4px_16px_rgb(0_0_0/0.06)] @max-3xl:-mb-(--sf-section) @3xl:top-[calc(var(--sf-head)+1rem)] @3xl:bottom-auto @3xl:mx-0 @3xl:grid-cols-1 @3xl:gap-4 @3xl:rounded-lg @3xl:border @3xl:border-border @3xl:bg-background @3xl:p-5 @3xl:shadow-none @5xl:p-6">
             <h2 id="ringkasan" className="text-base font-semibold @max-3xl:sr-only">Ringkasan belanja</h2>
-            <p className="grid gap-0.5 @3xl:flex @3xl:flex-wrap @3xl:items-baseline @3xl:justify-between @3xl:gap-x-2 @3xl:border-b @3xl:border-border @3xl:pb-4">
+            <p className="grid gap-0.5 @3xl:flex @3xl:flex-wrap @3xl:items-baseline @3xl:justify-between @3xl:gap-x-2 @3xl:gap-y-1 @3xl:border-b @3xl:border-border @3xl:pb-4">
               <span className="text-sm text-muted-foreground">Subtotal ({count} barang)</span>
               <strong className="text-xl font-bold tabular-nums" data-testid="cart-subtotal">{rupiah(subtotal)}</strong>
+              {saved > 0 && <span className="text-xs font-medium tabular-nums text-(--success) @3xl:w-full">Hemat {rupiah(saved)}</span>}
             </p>
-            {freeShipping}
             {profile.closedUntil ? (
               <p role="status" className="col-span-full text-sm font-medium" data-testid="paused-buy">{pausedText(profile.closedUntil)}</p>
             ) : cart.lines.every((l) => l.available) ? (

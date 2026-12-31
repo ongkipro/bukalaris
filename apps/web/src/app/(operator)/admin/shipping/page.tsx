@@ -383,7 +383,7 @@ export default async function AdminShippingPage({ searchParams }: PageProps<"/ad
   const q = typeof rawQ === "string" ? rawQ.trim().slice(0, 100) : "";
   if ((await allowed(shippingPolicyOverview(g.op))) === undefined) return <AccessDenied capability="shipping.manage" />;
   return (
-    <section className="grid max-w-5xl gap-6">
+    <section className="grid gap-6">
       <PageHeader title="Kurir dan ongkir" description={tab === "tarif" && <span data-testid="platform-held-only">Untuk pengiriman lewat akun Bukalaris, bukan akun Mengantar milik toko.</span>} />
       <Notice error={error} saved={saved} savedText={typeof saved === "string" ? SAVED[saved] : undefined} />
       <FilterTabs label="Bagian ongkir" current={tab} items={TABS.map(([value, label]) => ({ value, label, href: value === "kurir" ? "/admin/shipping" : `/admin/shipping?tab=${value}` }))} />

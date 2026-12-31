@@ -11,7 +11,7 @@ export default async function NewProductPage({ searchParams }: PageProps<"/selle
   const { error } = await searchParams;
   if (!can(await sellerScope(), "catalog.write")) notFound();
   return (
-    <section className="grid max-w-3xl gap-6">
+    <section className="grid max-w-4xl gap-6">
       <PageHeader width="form" back={{ href: "/seller/products", label: "Semua produk" }} title="Tambah produk" />
       <Notice error={error} />
       <ProductForm digitalHelp={gatewayEnabled() ? "Produk digital aktif setelah ada pembayaran di muka." : "Produk digital aktif setelah transfer bank siap."} />

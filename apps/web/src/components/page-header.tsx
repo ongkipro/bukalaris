@@ -13,7 +13,7 @@ const step = buttonVariants({ variant: "ghost", size: "sm", className: "text-mut
  * the "Lainnya" menu after it. On narrow screens the action drops under a title that leaves no room beside it.
  * `back`: the list this page was opened from; build its address with `listReturn(sp.back, list, known)` so it keeps the filter and never leads elsewhere.
  * `neighbours`: the records before and after this one in the same list; an end has no link.
- * `width="form"`: the header and everything after it in the same parent is 48rem wide, for settings; a list or report uses the whole page.
+ * `width="form"`: the header and everything after it in the same parent is 56rem wide, for settings; a list or report uses the whole page.
  */
 export function PageHeader({
   title,
@@ -37,7 +37,7 @@ export function PageHeader({
   const others = more.some(Boolean);
   const beside = neighbours && (neighbours.previous || neighbours.next) ? neighbours : undefined;
   return (
-    <header className={cn("grid gap-1", width === "form" && "max-w-3xl [&~*]:max-w-3xl")}>
+    <header className={cn("grid gap-1", width === "form" && "max-w-4xl [&~*]:max-w-4xl")}>
       {(back || beside) && (
         <div className="flex items-center justify-between gap-3">
           {back && (

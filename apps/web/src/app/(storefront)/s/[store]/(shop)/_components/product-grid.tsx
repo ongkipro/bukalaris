@@ -14,12 +14,12 @@ import { Wall } from "./wall";
 export type CardProduct = { id: number; catalogId: string; title: string; slug: string | null; minPrice: number | null; soldOut?: boolean };
 
 /** Width of the page between its margins (`--sf-wrap`), and of one card in it: the phone's columns, four from a 704 px screen on, the seller's number on a wide one. */
-const PAGE = { etalase: 1104, minimalis: 1104, galeri: 1360 };
+const pageWidth = (template: ThemeView["template"]) => (template === "galeri" ? 1360 : 1104);
 function cardSizes({ template, look }: ThemeView, n: number) {
   // Minimalis shows few products large (minimalis.css).
   const most = template === "minimalis" ? n : Infinity;
   const wide = Math.min(Number(look.wide), Math.max(2, most));
-  return `(min-width: ${PAGE[template] + 48}px) ${Math.round((PAGE[template] - (wide - 1) * 24) / wide)}px, (min-width: 704px) ${Math.round(100 / Math.min(template === "minimalis" ? 3 : 4, wide))}vw, ${100 / Math.min(Number(look.phone), most)}vw`;
+  return `(min-width: ${pageWidth(template) + 48}px) ${Math.round((pageWidth(template) - (wide - 1) * 24) / wide)}px, (min-width: 704px) ${Math.round(100 / Math.min(template === "minimalis" ? 3 : 4, wide))}vw, ${100 / Math.min(Number(look.phone), most)}vw`;
 }
 
 /** A photo in its own shape, within 9:16 and 16:9: a very long one does not take the whole screen, a very flat one is no mere stripe. */
@@ -44,7 +44,7 @@ export async function ProductGrid({ base, products, covers, flash, ratings, view
 }) {
   const sizes = cardSizes(view, products.length);
   // Etalase says the percent beside the price, the quieter cards on the photo.
-  const onPhoto = view.template !== "etalase";
+  const onPhoto = view.template === "minimalis" || view.template === "galeri";
   const wall = view.look.photo === "asli";
   const cards = products.map((p, i) => {
     const running = p.soldOut ? undefined : flash?.get(p.id);

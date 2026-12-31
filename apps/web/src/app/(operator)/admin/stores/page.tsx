@@ -7,6 +7,7 @@ import { ListToolbar } from "@/components/list-toolbar";
 import { Notice } from "@/components/notice";
 import { PageHeader } from "@/components/page-header";
 import { RowMenu } from "@/components/row-menu";
+import { Initial } from "@/components/store-switcher";
 import { StatusBadge } from "@/components/status-badge";
 import { buttonVariants } from "@/components/ui/button";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
@@ -144,9 +145,14 @@ export default async function AdminStoresPage({ searchParams }: PageProps<"/admi
               return (
                 <TableRow key={s.id} href={detail(s.id)}>
                   <TableCell place="name" className="whitespace-normal sm:min-w-48">
-                    <Link href={detail(s.id)} title={s.name} className="font-medium [overflow-wrap:anywhere] underline-offset-4 hover:underline">{s.name}</Link>
-                    <span className="mt-0.5 block text-xs text-muted-foreground tabular-nums [overflow-wrap:anywhere] max-sm:hidden">/{s.slug} · ID {s.id}</span>
-                    {blocker && <span className={`mt-0.5 block text-xs ${blocker.stuck ? "text-destructive" : "text-warning"}`} data-testid="store-blocker">{blocker.text}</span>}
+                    <span className="flex items-start gap-3">
+                      <Initial name={s.name} className="mt-0.5 size-8 bg-accent text-accent-foreground max-sm:hidden" />
+                      <span className="min-w-0">
+                        <Link href={detail(s.id)} title={s.name} className="font-medium [overflow-wrap:anywhere] underline-offset-4 hover:underline">{s.name}</Link>
+                        <span className="mt-0.5 block text-xs text-muted-foreground tabular-nums [overflow-wrap:anywhere] max-sm:hidden">/{s.slug} · ID {s.id}</span>
+                        {blocker && <span className={`mt-0.5 block text-xs ${blocker.stuck ? "text-destructive" : "text-warning"}`} data-testid="store-blocker">{blocker.text}</span>}
+                      </span>
+                    </span>
                   </TableCell>
                   {canBilling && (
                     <TableCell place="state" className="whitespace-normal" data-testid="store-subscription">

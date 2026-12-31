@@ -66,7 +66,7 @@ export default async function MoneyPage({ searchParams }: PageProps<"/admin/mone
   const owed = position.filter((p) => (CLASS_LABEL[p.class]?.[1] ?? "owed") === "owed");
   const platform = position.filter((p) => CLASS_LABEL[p.class]?.[1] === "platform");
   const nothing = !unknown.length && !late.length && !anomalies.rows.length && !adjustments.length;
-  const balances = (rows: typeof position) => rows.map((p) => <Balance key={p.class} name={p.class} label={CLASS_LABEL[p.class]?.[0] ?? p.class} amountIdr={p.amountIdr} parts={parts[p.class]} />);
+  const balances = (rows: typeof position) => rows.map((p) => <Balance flat={!rows.some((r) => parts[r.class])} key={p.class} name={p.class} label={CLASS_LABEL[p.class]?.[0] ?? p.class} amountIdr={p.amountIdr} parts={parts[p.class]} />);
 
   return (
     <section className="grid gap-6">
@@ -184,10 +184,10 @@ const Part = ({ id, title, note, testId, children }: { id?: string; title: strin
 );
 
 /** One class of the position. It opens into the stores it is made of, which add up to it. */
-function Balance({ name, label, amountIdr, parts }: { name: string; label: string; amountIdr: number; parts: { stores: StoreShare[]; others: { count: number; amountIdr: number } } | undefined }) {
+function Balance({ flat, name, label, amountIdr, parts }: { /** No line of this panel opens, so nothing has to line up with a chevron. */ flat: boolean; name: string; label: string; amountIdr: number; parts: { stores: StoreShare[]; others: { count: number; amountIdr: number } } | undefined }) {
   const line = "flex min-h-10 items-center justify-between gap-4";
   const amount = <span className="shrink-0 font-semibold tabular-nums" data-testid={`class-${name}`}>{rupiah(amountIdr)}</span>;
-  if (!parts) return <div className={cn(line, "text-muted-foreground")}><span className="pl-6">{label}</span>{amount}</div>;
+  if (!parts) return <div className={cn(line, "text-muted-foreground")}><span className={flat ? undefined : "pl-6"}>{label}</span>{amount}</div>;
   return (
     <details className="group">
       <summary className={cn(line, "-mx-2 cursor-pointer list-none rounded-lg px-2 hover:bg-muted [&::-webkit-details-marker]:hidden")}>

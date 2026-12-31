@@ -58,7 +58,7 @@ Geist Variable, tabular figures for every number in a column.
 - Panel padding 16, 24 from 40rem. Radius: panel 11, control 8, chip 6.
 - Controls 36, small 32, large 40; 44 on phones and coarse pointers. Smallest target 24.
 - Table head 40, row at least 52. A row has two lines at most.
-- Page width: 90rem at most. A list uses all of it. Work plus side column is `minmax(0,1fr) 20rem` from 64rem. A settings form is 48rem. Running text is 65 characters.
+- Page width: 90rem at most. A list uses all of it. Work plus side column is `minmax(0,1fr) 20rem` from 64rem. A settings form is 56rem. Running text is 65 characters.
 
 ### Motion (change, F-01)
 
@@ -124,7 +124,7 @@ The row's name is the link and the whole row opens it. There is no "Buka", "Deta
 
 ### Settings
 
-- One white panel per subject, 48rem wide, rows with name and one line left, control right (`SettingRow`).
+- One white panel per subject, 56rem wide, rows with name and one line left, control right (`SettingRow`).
 - The current value is readable without opening anything.
 - A subject that is finished folds to one line with its value and "Ubah".
 - One save bar per page. A dangerous step stands last, alone, behind a dialog.

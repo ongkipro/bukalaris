@@ -67,10 +67,10 @@ export function FlashStrip({ base, items, covers, all = false, imageBase }: {
   const list = rows ? `grid-cols-[minmax(0,1fr)] ${all ? (n === 3 ? "@2xl:grid-cols-3" : "@2xl:grid-cols-2") : ""}` : all ? `grid-cols-2 @2xl:grid-cols-3 ${n > 6 ? "@5xl:grid-cols-4" : ""}` : strip(n);
   const oneEnd = ends.every((e) => e === firstEnd.getTime());
   return (
-    <section aria-labelledby="flash" data-testid="flash-strip" className="sf-band grid grid-cols-[minmax(0,1fr)] gap-5 py-6 @3xl:py-8">
+    <section aria-labelledby="flash" data-testid="flash-strip" className="sf-band grid grid-cols-[minmax(0,1fr)] gap-4 py-4 @3xl:gap-5 @3xl:py-7">
       <div className="flex items-start justify-between gap-4 @2xl:items-baseline">
         <div className="grid gap-0.5 @2xl:flex @2xl:items-baseline @2xl:gap-4">
-          <h2 id="flash" className="sf-part-title text-lg font-semibold tracking-tight @3xl:text-xl">Flash sale</h2>
+          <h2 id="flash" className="sf-part-title scroll-mt-[calc(var(--sf-head)+1rem)] text-lg font-semibold tracking-tight @3xl:text-xl">Flash sale</h2>
           {/* One countdown stands for all only when all end together; otherwise the first end is named. The date gives way to it once it runs. */}
           <p className="group text-sm tabular-nums text-muted-foreground">
             {oneEnd ? "Berakhir " : "Mulai berakhir "}
@@ -94,7 +94,7 @@ export function FlashStrip({ base, items, covers, all = false, imageBase }: {
                 />
               </div>
               <div className="min-w-0">
-                <p className={`${rows ? "" : "mt-(--sf-card-gap)"} ${rows ? "line-clamp-2" : "truncate @3xl:line-clamp-2 @3xl:whitespace-normal"} text-sm font-medium leading-snug decoration-primary group-hover:underline`}>{f.productTitle}</p>
+                <p className={`${rows ? "" : "mt-(--sf-card-gap)"} line-clamp-2 text-sm font-medium leading-snug break-words decoration-primary group-hover:underline`}>{f.productTitle}</p>
                 {all && <p className="mt-0.5 truncate text-xs text-muted-foreground">{f.variantTitle}</p>}
                 <SalePrice {...f} />
                 {/* The units say something only when some are sold or few are left. */}

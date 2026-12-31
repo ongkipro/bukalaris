@@ -3479,3 +3479,13 @@ the one failure was the sign-in limit above. Screens were read at 320 px and des
 - `cname.bukalaris.id` is the active fallback origin of Cloudflare for SaaS. Sellers' own domains still need the worker's token, the second proxy rule and the setting `CUSTOM_DOMAIN_PROVIDER`.
 - First operator created with `bootstrap-console.ts --create`; the password mail left through Cloudflare Email Sending at the first attempt (status `accepted`). Arrival in the inbox is not confirmed yet.
 - Offsite backup prepared: bucket `bukalaris-backup` (private, lock 14 days, deletion after 30 days), script and timer on the server, timer off until the token is there. No copy has been made yet.
+
+## 2026-12-31 — T-223 to T-226: logo, custom theme slots, one set of measures, storefront review (branch `task/logo`, not deployed)
+
+- After the first deploy: the offsite backup runs every hour and one copy was restored; the first operator signed in with the mailed link.
+- Logo (D-119): drawn paths, BL icon, slogan in the footer and on the share picture.
+- Custom themes (D-120): migration `0072` adds `store.custom_template`. `packages/db/test/t224-custom-theme.test.ts` 4 passed; with the service rule off one test failed, with `=` in place of `is not distinct from` in the check another failed. The migration ran on a copy of the staging database with six stores: no theme changed, and the app role may not write the column. In a browser the console gave Custom A to one store, the seller used it, another store neither saw nor opened it, and taking it back returned the shop to Etalase.
+- Consoles (T-225): titles and panel edges measured equal at 1366 px, no sideways scroll at 390 px. The theme page draws each theme with the store's own product photos; a voucher with a limit shows how much is used; the explanation of ad events is folded.
+- Storefront (T-226, U1), by AGY and reviewed here: at 768 px the content was measured without its gutter, so every tablet layout stayed off; the cart says what was added and what was saved; a search without a result offers collections and new products; phones get buttons for the product photos; a landing page shows the store's logo and keeps "Pesan" in view. Refused: an icon disc and a filler sentence in the empty cart.
+- Found by a browser test: an inline style is refused by the security policy, so the voucher bar and the photo corners are SVG attributes and classes now.
+- Next `16.5.2`: `next dev` rewrites `apps/web/AGENTS.md`; the change is not part of this work.

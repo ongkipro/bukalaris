@@ -1,10 +1,12 @@
 import { surfaceOriginsFromEnv } from "@bukalaris/db/host";
 import type { Metadata } from "next";
+import shareCard from "@/components/brand/share-card.png";
 
 export const SITE = {
   name: "Bukalaris",
   domain: "bukalaris.com",
   tagline: "Buka toko langsung laris",
+  slogan: "Buka Toko Langsung Laris",
   brandLine: "bukalaris.com | Buka toko langsung laris",
   storeDomainPattern: "namatoko.bukalaris.id",
   company: {
@@ -72,6 +74,7 @@ export function siteMetadata({
       siteName: SITE.name,
       locale: "id_ID",
       type: "website",
+      images: [{ url: `${origin}${shareCard.src}`, width: shareCard.width, height: shareCard.height, alt: `${SITE.name}. ${SITE.slogan}` }],
     },
   };
 }

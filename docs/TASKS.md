@@ -3795,3 +3795,35 @@ Source: [ADR-0013](adr/ADR-0013-seller-owned-shipping-and-payment-accounts.md), 
 - Constraints: D-27, D-84, D-101, D-108.
 - Done when: `t222-replace-order.test.ts`, `t202-faktur.test.ts`, `t71-invoice-export.test.ts`, `lifecycle.test.ts`, `e2e/t222-replace-order.spec.ts`, `e2e/theme-plugins.spec.ts` and `e2e/w2-shell.spec.ts` pass on the final build.
 - Not done: a replacement parcel after delivery (FEAT-8, waits for the return terms); the CSV separator, until one download was opened in Excel on Windows with Indonesian settings.
+
+### T-223 — The Bukalaris logo and favicon
+- Status: In progress
+- Primary requirement: PR-9
+- Risk Level: R1
+- Scope: the text logo "Bukalaris" as drawn paths, a BL mark for the favicon, SVG and PNG files, and their use on the public site (header and footer with the slogan), the sign-in pages, Seller Admin, the Owner console and the affiliate portal.
+- Constraints: D-57, D-69: pages of a store and checkout keep the store's own logo.
+- Done when: every named surface shows the logo at 320, 390 and 1366 px, the favicon is readable at 16 px, and `e2e/ui-public.spec.ts` and `e2e/public-site.spec.ts` pass on the final build.
+
+### T-224 — Custom themes: Custom A, Custom B and later ones
+- Status: In progress (owner, 2026-12-31): slots, assignment, migration 0072 and tests are in place (D-120); browser specs on the final build are open
+- Primary requirement: PR-9
+- Risk Level: R3 (migration, Owner console action, store isolation)
+- Scope: themes made by Bukalaris for one store, beside Etalase, Minimalis and Galeri (D-116). Now only the place for them (owner, 2026-12-31): the slots Custom A and Custom B, drawn like Etalase, and the assignment. A design is made when a store asks for one. The Owner console assigns one to a store or takes it back, and the audit trail records who did it. The store's own Seller Admin shows it and edits its logo, colour, pictures and text.
+- Constraints: a custom theme is never shown or offered to another store, and the server refuses it when a store that was not given it asks for it. Products, prices, promotions, checkout, payment and shipping stay the shared ones; checkout has no custom version. No free HTML or script field.
+- Done when: a test proves that a store without the assignment neither sees nor can save a custom theme, a test proves that taking it back returns the store to a normal theme with its content intact, and both tests failed once when the rule was removed.
+
+### T-225 — Seller Admin as exact as the Owner console
+- Status: In progress (owner, 2026-12-31)
+- Primary requirement: PR-9
+- Risk Level: R1
+- Scope: 38 seller screens and 26 console screens measured at 1366 and 390 px, then one set of measures for both: the bar for late orders is one slim line, so a title starts where it does in the Owner console; settings and forms are 56rem wide and lists use the whole page; an empty main list shows the same picture everywhere; a line in a panel starts under its title; the affiliate page's sentence stands under its title; the person in the audit list is one line.
+- Constraints: D-88, D-91, D-92, T-201: the bar for late orders stays on every page.
+- Done when: the measured edges of the changed screens are equal at 1366 px, nothing scrolls sideways at 390 px, and the browser specs of the changed screens pass on the final build.
+
+### T-226 — Every surface reviewed and refined on staging
+- Status: In progress (owner, 2026-12-31)
+- Primary requirement: PR-9
+- Risk Level: R1 for screens; a system fix takes the level of what it touches
+- Scope: storefront and themes, Seller Admin, Owner console, buyer pages and Affiliate Portal, in six stages with a benchmark each; broken or missing flows behind them; demo stores with different products and themes. Lanes, stages and state: `docs/design/UX-PROGRAM.md`.
+- Constraints: staging only; the owner's rules in that page; no live provider call.
+- Done when: every stage in `UX-PROGRAM.md` is Done with its findings fixed or refused with a reason, `pnpm verify` passes on the final build, and staging shows it with the demo stores.

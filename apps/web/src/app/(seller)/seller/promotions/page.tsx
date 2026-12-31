@@ -97,7 +97,10 @@ export default async function VouchersPage({ searchParams }: PageProps<"/seller/
                     </span>
                   </TableCell>
                   <TableCell place="state"><RunBadge rule={v} /></TableCell>
-                  <TableCell numeric>{uses}</TableCell>
+                  <TableCell numeric>
+                    {uses}
+                    {v.usageLimit ? <svg aria-hidden viewBox="0 0 64 4" className="mt-1.5 ml-auto block h-1 w-16 rounded-full bg-muted"><rect width={Math.min(64, (v.orders / v.usageLimit) * 64)} height="4" rx="2" className={v.orders >= v.usageLimit ? "fill-warning" : "fill-primary"} /></svg> : null}
+                  </TableCell>
                   <TableCell place="amount" numeric className="sm:max-xl:hidden" data-testid="voucher-sales"><span className="text-xs text-muted-foreground sm:hidden">Penjualan </span>{rupiah(v.salesIdr)}</TableCell>
                   <TableCell numeric className="text-muted-foreground sm:max-xl:hidden" data-testid="voucher-given">{rupiah(v.discountGivenIdr)}</TableCell>
                   <TableCell className="text-xs"><Window from={v.startsAt} to={v.endsAt} /></TableCell>

@@ -127,9 +127,13 @@ export const verification = pgTable("verification", {
 export const ACCENTS = ["ink", "teal", "emerald", "amber", "rose", "indigo"] as const;
 export type Accent = (typeof ACCENTS)[number];
 
-/** Storefront visual themes (`store.template`); `store.theme` stays the layout (`responsive` | `mobile`). */
+/** Storefront visual themes every store may choose (`store.template`); `store.theme` stays the layout (`responsive` | `mobile`). */
 export const TEMPLATES = ["etalase", "minimalis", "galeri"] as const;
-export type Template = (typeof TEMPLATES)[number];
+/** D-120: places for a theme Bukalaris makes for one store. A store may use one only while the Owner console has given it (`store.custom_template`). */
+export const CUSTOM_TEMPLATES = ["custom-a", "custom-b"] as const;
+export type CustomTemplate = (typeof CUSTOM_TEMPLATES)[number];
+export type Template = (typeof TEMPLATES)[number] | CustomTemplate;
+const quoted = (names: readonly string[]) => sql.raw(names.map((n) => `'${n}'`).join(", "));
 
 export const store = pgTable(
   "store",
@@ -146,7 +150,9 @@ export const store = pgTable(
     whatsapp: text("whatsapp"),
     theme: text("theme", { enum: ["responsive", "mobile"] }).notNull().default("responsive"),
     /** Storefront theme (D-116): `etalase` many products, `minimalis` a calm shop window, `galeri` a wall of photos. */
-    template: text("template", { enum: TEMPLATES }).notNull().default("etalase"),
+    template: text("template", { enum: [...TEMPLATES, ...CUSTOM_TEMPLATES] }).notNull().default("etalase"),
+    /** D-120: the custom theme given to this store, set by the Owner console only (the app role has no UPDATE on it). */
+    customTemplate: text("custom_template", { enum: CUSTOM_TEMPLATES }),
     /** D-116: the look of each theme and the store's own content in it. Read only through `themeOf` (storefront/theme.ts), which fills in what is missing. */
     themeConfig: jsonb("theme_config").$type<ThemeConfig>().notNull().default({}),
     /** T-136 (D-69): the storefront's accent; checkout stays neutral (UI-10). */
@@ -183,7 +189,9 @@ export const store = pgTable(
     // fails, naming the constraint, while any existing store still uses one.
     check("store_slug_not_reserved_chk", sql`${t.slug} not in (${sql.raw(RESERVED_HOST_LABEL_LIST.map((l) => `'${l}'`).join(", "))})`),
     check("store_theme_chk", sql`${t.theme} in ('responsive', 'mobile')`),
-    check("store_template_chk", sql`${t.template} in (${sql.raw(TEMPLATES.map((tpl) => `'${tpl}'`).join(", "))})`),
+    // IS NOT DISTINCT FROM, not `=`: with no custom theme given that would be null, and a check that is null passes.
+    check("store_template_chk", sql`${t.template} in (${quoted(TEMPLATES)}) or ${t.template} is not distinct from ${t.customTemplate}`),
+    check("store_custom_template_chk", sql`${t.customTemplate} in (${quoted(CUSTOM_TEMPLATES)})`),
     check("store_theme_config_chk", sql`jsonb_typeof(${t.themeConfig}) = 'object'`),
     check("store_accent_chk", sql`${t.accent} in (${sql.raw(ACCENTS.map((a) => `'${a}'`).join(", "))})`),
     check(

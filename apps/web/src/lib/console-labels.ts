@@ -271,6 +271,7 @@ const AUDIT_LABEL: Record<string, string> = {
   "staff.reactivate": "Staf diaktifkan kembali",
   "staff.revoke_sessions": "Sesi staf diakhiri",
   "store.identity": "Nama atau alamat toko diubah",
+  "store.custom_theme": "Tema custom toko diubah",
   "store.note.add": "Catatan tim tentang toko ditambahkan",
   "support.reinstate": "Akun penjual dipulihkan",
   "support.reset_mfa": "Reset dua langkah akun diminta",

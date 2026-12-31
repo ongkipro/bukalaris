@@ -66,7 +66,7 @@ export { PAUSE_MAX_DAYS, PAUSE_MESSAGE_MAX, pausedUntil, pauseStore, reopenStore
 export { freeSlug, isPageStarter, PAGE_STARTERS, type PageStarter } from "./storefront/page-starters.ts";
 export * from "./storefront/menus.ts"; // T-170 (SC-09)
 export * from "./storefront/reviews.ts"; // T-170
-export { ACCENTS, TEMPLATES, type Accent, type Template } from "./schema.ts"; // T-136: the store and landing palette (D-69), storefront templates
+export { ACCENTS, CUSTOM_TEMPLATES, TEMPLATES, type Accent, type CustomTemplate, type Template } from "./schema.ts"; // T-136: the store and landing palette (D-69), storefront templates
 export * from "./storefront/media-variants.ts";
 export * from "./storefront/channels.ts";
 export * from "./storefront/idempotency.ts";

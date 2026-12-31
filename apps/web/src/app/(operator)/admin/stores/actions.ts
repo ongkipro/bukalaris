@@ -6,7 +6,7 @@ import type { KeepFormState } from "@/components/keep-form";
 import { consoleActionOp } from "@/lib/console-gate";
 import { savedAt, userError, withError } from "@/lib/errors";
 import { listReturn } from "@/lib/paging";
-import { addStoreNote, createStoreForOwnerEmail, endVip, extendTrial, grantApprovedComp, grantApprovedVip, reinviteStoreOwner, requestNextComp, requestVip, requirePlatformCap, revealStoreOwner, setStoreStatus, updateStoreIdentity, vipInput } from "@bukalaris/db";
+import { addStoreNote, createStoreForOwnerEmail, endVip, extendTrial, grantApprovedComp, grantApprovedVip, reinviteStoreOwner, requestNextComp, requestVip, requirePlatformCap, revealStoreOwner, setStoreCustomTheme, setStoreStatus, updateStoreIdentity, vipInput } from "@bukalaris/db";
 import { surfaceOriginsFromEnv } from "@bukalaris/db/host";
 import { redirect } from "next/navigation";
 
@@ -135,6 +135,18 @@ export async function updateStoreIdentityAction(storeId: number, was: { name: st
     return { error: userError(err) };
   }
   redirect(savedAt(`/admin/stores/${storeId}`, "identitas"));
+}
+
+/** D-120: "" takes the custom theme back. */
+export async function setCustomThemeAction(storeId: number, was: string | null, _: KeepFormState, f: FormData): Promise<KeepFormState> {
+  try {
+    const { op } = await consoleActionOp("/admin/stores/[id]", "tenants.manage");
+    await requirePortalCsrf(f);
+    await setStoreCustomTheme(op, storeId, { template: text(f, "template") || null, was, reason: text(f, "reason") });
+  } catch (err) {
+    return { error: userError(err) };
+  }
+  redirect(savedAt(`/admin/stores/${storeId}`, "tema-custom"));
 }
 
 export async function addStoreNoteAction(storeId: number, _: KeepFormState, f: FormData): Promise<KeepFormState> {
