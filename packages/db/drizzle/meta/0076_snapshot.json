@@ -1,6 +1,6 @@
 {
-  "id": "890c79ac-b072-4dce-80f6-d87657789455",
-  "prevId": "fef9c31e-3eab-4224-8413-2e1f33b4c5fd",
+  "id": "920ca5f0-3620-4982-a005-edd2f0d344cb",
+  "prevId": "a99c960f-c926-42ba-be33-d419e553244e",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -6928,19 +6928,6 @@
           "primaryKey": false,
           "notNull": true,
           "default": false
-        },
-        "account_requests_open": {
-          "name": "account_requests_open",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true,
-          "default": false
-        },
-        "account_requests_blocked_at": {
-          "name": "account_requests_blocked_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
         },
         "revision": {
           "name": "revision",
@@ -22731,6 +22718,12 @@
           "type": "bigint",
           "primaryKey": false,
           "notNull": true
+        },
+        "released_at": {
+          "name": "released_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
         }
       },
       "indexes": {},
@@ -23244,344 +23237,6 @@
       },
       "isRLSEnabled": false
     },
-    "public.store_mengantar_consent": {
-      "name": "store_mengantar_consent",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "bigint",
-          "primaryKey": true,
-          "notNull": true,
-          "identity": {
-            "type": "always",
-            "name": "store_mengantar_consent_id_seq",
-            "schema": "public",
-            "increment": "1",
-            "startWith": "1",
-            "minValue": "1",
-            "maxValue": "9223372036854775807",
-            "cache": "1",
-            "cycle": false
-          }
-        },
-        "store_id": {
-          "name": "store_id",
-          "type": "bigint",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "user_id": {
-          "name": "user_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "text_version": {
-          "name": "text_version",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "account_name": {
-          "name": "account_name",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "account_email": {
-          "name": "account_email",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "account_phone": {
-          "name": "account_phone",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {},
-      "foreignKeys": {
-        "store_mengantar_consent_store_id_store_id_fk": {
-          "name": "store_mengantar_consent_store_id_store_id_fk",
-          "tableFrom": "store_mengantar_consent",
-          "tableTo": "store",
-          "columnsFrom": [
-            "store_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {
-        "store_mengantar_consent_store_id_uq": {
-          "name": "store_mengantar_consent_store_id_uq",
-          "nullsNotDistinct": false,
-          "columns": [
-            "store_id",
-            "id"
-          ]
-        }
-      },
-      "policies": {},
-      "checkConstraints": {
-        "store_mengantar_consent_values_chk": {
-          "name": "store_mengantar_consent_values_chk",
-          "value": "\"store_mengantar_consent\".\"text_version\" > 0 and length(btrim(\"store_mengantar_consent\".\"account_name\")) between 3 and 100 and length(\"store_mengantar_consent\".\"account_email\") between 3 and 254 and \"store_mengantar_consent\".\"account_phone\" ~ '^628[0-9]{7,12}$'"
-        }
-      },
-      "isRLSEnabled": false
-    },
-    "public.store_mengantar_request": {
-      "name": "store_mengantar_request",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "bigint",
-          "primaryKey": true,
-          "notNull": true,
-          "identity": {
-            "type": "always",
-            "name": "store_mengantar_request_id_seq",
-            "schema": "public",
-            "increment": "1",
-            "startWith": "1",
-            "minValue": "1",
-            "maxValue": "9223372036854775807",
-            "cache": "1",
-            "cycle": false
-          }
-        },
-        "store_id": {
-          "name": "store_id",
-          "type": "bigint",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "environment": {
-          "name": "environment",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "external_id": {
-          "name": "external_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "consent_id": {
-          "name": "consent_id",
-          "type": "bigint",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "step_up_ref": {
-          "name": "step_up_ref",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "state": {
-          "name": "state",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'queued'"
-        },
-        "attempts": {
-          "name": "attempts",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "default": 0
-        },
-        "generation": {
-          "name": "generation",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "default": 0
-        },
-        "lease_until": {
-          "name": "lease_until",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "next_try_at": {
-          "name": "next_try_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "result_code": {
-          "name": "result_code",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "result_field": {
-          "name": "result_field",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "provider_account_id": {
-          "name": "provider_account_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "connected_at": {
-          "name": "connected_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        },
-        "updated_at": {
-          "name": "updated_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {
-        "store_mengantar_request_open_uq": {
-          "name": "store_mengantar_request_open_uq",
-          "columns": [
-            {
-              "expression": "store_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "environment",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "where": "\"store_mengantar_request\".\"state\" in ('queued', 'unknown', 'key_pending', 'restricted')",
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "store_mengantar_request_account_uq": {
-          "name": "store_mengantar_request_account_uq",
-          "columns": [
-            {
-              "expression": "environment",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "provider_account_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "where": "\"store_mengantar_request\".\"provider_account_id\" is not null",
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "store_mengantar_request_store_id_store_id_fk": {
-          "name": "store_mengantar_request_store_id_store_id_fk",
-          "tableFrom": "store_mengantar_request",
-          "tableTo": "store",
-          "columnsFrom": [
-            "store_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        },
-        "store_mengantar_request_consent_fk": {
-          "name": "store_mengantar_request_consent_fk",
-          "tableFrom": "store_mengantar_request",
-          "tableTo": "store_mengantar_consent",
-          "columnsFrom": [
-            "store_id",
-            "consent_id"
-          ],
-          "columnsTo": [
-            "store_id",
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {
-        "store_mengantar_request_external_uq": {
-          "name": "store_mengantar_request_external_uq",
-          "nullsNotDistinct": false,
-          "columns": [
-            "external_id"
-          ]
-        },
-        "store_mengantar_request_consent_uq": {
-          "name": "store_mengantar_request_consent_uq",
-          "nullsNotDistinct": false,
-          "columns": [
-            "consent_id"
-          ]
-        }
-      },
-      "policies": {},
-      "checkConstraints": {
-        "store_mengantar_request_external_chk": {
-          "name": "store_mengantar_request_external_chk",
-          "value": "\"store_mengantar_request\".\"environment\" in ('sandbox', 'production') and \"store_mengantar_request\".\"external_id\" ~ ('^bukalaris:' || \"store_mengantar_request\".\"environment\" || ':[0-9a-f-]{36}$')"
-        },
-        "store_mengantar_request_state_chk": {
-          "name": "store_mengantar_request_state_chk",
-          "value": "\"store_mengantar_request\".\"state\" in ('queued', 'unknown', 'key_pending', 'restricted', 'connected', 'email_taken', 'needs_input', 'cancelled', 'closed')"
-        },
-        "store_mengantar_request_values_chk": {
-          "name": "store_mengantar_request_values_chk",
-          "value": "\"store_mengantar_request\".\"attempts\" >= 0 and \"store_mengantar_request\".\"generation\" >= 0 and coalesce(\"store_mengantar_request\".\"result_code\", 'x') ~ '^[a-z_]{1,40}$' and coalesce(\"store_mengantar_request\".\"result_field\", 'name') in ('name', 'email', 'phone') and length(coalesce(\"store_mengantar_request\".\"provider_account_id\", 'x')) between 1 and 100"
-        },
-        "store_mengantar_request_account_chk": {
-          "name": "store_mengantar_request_account_chk",
-          "value": "(\"store_mengantar_request\".\"state\" not in ('key_pending', 'connected') or \"store_mengantar_request\".\"provider_account_id\" is not null) and (\"store_mengantar_request\".\"state\" = 'connected') = (\"store_mengantar_request\".\"connected_at\" is not null)"
-        }
-      },
-      "isRLSEnabled": false
-    },
     "public.store_shipping_account": {
       "name": "store_shipping_account",
       "schema": "",
@@ -23725,13 +23380,6 @@
           "primaryKey": false,
           "notNull": false
         },
-        "connected_via": {
-          "name": "connected_via",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'own_key'"
-        },
         "revision": {
           "name": "revision",
           "type": "integer",
@@ -23823,10 +23471,6 @@
         "shipping_account_seller_chk": {
           "name": "shipping_account_seller_chk",
           "value": "(\"store_shipping_account\".\"kind\" = 'seller_owned') = (\"store_shipping_account\".\"environment\" is not null) and (\"store_shipping_account\".\"environment\" is null or \"store_shipping_account\".\"environment\" in ('sandbox', 'production'))\n    and (\"store_shipping_account\".\"kind\" <> 'seller_owned' or (\"store_shipping_account\".\"status\" in ('active', 'needs_key') and (\"store_shipping_account\".\"status\" = 'active') = (\"store_shipping_account\".\"sealed_key\" is not null)))\n    and (\"store_shipping_account\".\"sealed_key\" is null or \"store_shipping_account\".\"kind\" <> 'seller_owned' or (\"store_shipping_account\".\"key_fingerprint\" is not null and \"store_shipping_account\".\"key_hint\" is not null))\n    and (\"store_shipping_account\".\"sealed_key\" is not null or (\"store_shipping_account\".\"key_fingerprint\" is null and \"store_shipping_account\".\"key_hint\" is null and \"store_shipping_account\".\"pickup_registered_at\" is null))"
-        },
-        "shipping_account_via_chk": {
-          "name": "shipping_account_via_chk",
-          "value": "\"store_shipping_account\".\"connected_via\" = 'own_key' or (\"store_shipping_account\".\"connected_via\" = 'request' and \"store_shipping_account\".\"kind\" = 'seller_owned')"
         },
         "shipping_account_attempts_chk": {
           "name": "shipping_account_attempts_chk",

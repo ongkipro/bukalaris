@@ -23,7 +23,7 @@ import { assertProductionConfig } from "./platform/production-config.ts";
 import { paymentGateway } from "./payments/gateway.ts";
 import "./storefront/signals.ts"; // registers the signal.* handlers (T-38)
 import "./shipping/fulfillment.ts"; // registers the shipment.* handlers (T-39)
-import "./shipping/jobs.ts"; // account recovery on request, shipping key re-seal (JOB-08, JOB-23), parcel and account reads (JOB-37)
+import "./shipping/jobs.ts"; // recovery of an existing account when an operator asks (JOB-08), shipping key re-seal (JOB-23), parcel and account reads (JOB-37)
 import "./storefront/jobs.ts"; // T-133 hourly integration token re-seal (JOB-40)
 import "./platform/domain-jobs.ts"; // T-15 seller domains: domain.sync and the minute sweep (JOB-41, JOB-42)
 import "./buyer/jobs.ts"; // registers the buyer.resolve handler (JOB-10, T-57)

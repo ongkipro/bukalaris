@@ -7,6 +7,9 @@ import { SHIPPING_CREDENTIAL_RESEAL } from "./accounts.ts";
 import { MENGANTAR_REQUEST_JOB, MengantarRequestWaiting, runMengantarRequest } from "./account-request.ts";
 
 // The key re-seal under the leading ring key (JOB-23), replay-safe. Nothing here registers a store at the courier aggregator (T-239, ADR-0018).
+// A process of the version before may write one more of these jobs while it is being replaced: such a job ends here and does nothing.
+for (const kind of ["shipping.account.sweep", "shipping.account.sync"]) registerPlatformHandler(kind, async () => {}, { replaySafe: true });
+registerHandler("shipping.account.provision", async () => {}, { replaySafe: true });
 registerSchedule({ kind: SHIPPING_CREDENTIAL_RESEAL, period: "hour", catchUp: 0 });
 // JOB-23: the account keys first, then the Webhook Secret envelopes, the second even when the first fails (T-133, `resealShippingKeys`).
 registerPlatformHandler(SHIPPING_CREDENTIAL_RESEAL, async ({ db }) => { await resealShippingKeys(db); }, { replaySafe: true });

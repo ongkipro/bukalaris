@@ -407,7 +407,7 @@ async function lockReplaced(tx: Executor, storeId: number, { id: orderId, seenAt
   throw new DomainError("order_closed", r?.by ? `Pesanan #${orderId} sudah diganti pesanan #${r.by}.` : `Pesanan #${orderId} tidak bisa diubah lagi karena statusnya "${ORDER_STATUS_LABEL[o.status]}".`);
 }
 /**
- * T-222: ends the replaced order through the usual transition: its stock returns, its commission is void, its voucher or flash use stays used (D-84). The variants of
+ * T-222: ends the replaced order through the usual transition: its stock returns, its commission is void, its voucher or flash use stays used (D-117, D-133). The variants of
  * both orders are locked first in the one order every writer of stock uses, because the new order takes its stock right after.
  */
 async function endReplaced(tx: Executor, storeId: number, old: Awaited<ReturnType<typeof lockReplaced>>, variantIds: number[], userId: string, email: string | undefined) {

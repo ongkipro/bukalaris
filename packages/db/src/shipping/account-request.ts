@@ -96,7 +96,7 @@ export async function requestMengantarAccount(scope: SellerScope, raw: unknown, 
     const [me] = await tx.select({ email: user.email, verified: user.emailVerified }).from(user).where(eq(user.id, scope.userId));
     if (!me?.verified) throw new DomainError("email_unverified", "Verifikasi dulu email akunmu. Akun kurir hanya dibuat dengan email yang terbukti milikmu.");
     await consumeSellerStepUp(tx, scope, proofId, MENGANTAR_REQUEST_PROOF);
-    // Explicit columns: the application role holds INSERT on exactly these (migration 0076); the database makes the external id.
+    // Explicit columns: the application role holds INSERT on exactly these (migration 0077); the database makes the external id.
     const [consent] = await tx.execute<{ id: string }>(sql`insert into public.store_mengantar_consent (store_id, user_id, text_version, account_name, account_email, account_phone) values (${scope.storeId}, ${scope.userId}, ${input.textVersion}, ${input.name}, ${me.email}, ${phone}) returning id`);
     const [made] = await tx.execute<{ id: string }>(sql`insert into public.store_mengantar_request (store_id, environment, consent_id, step_up_ref) values (${scope.storeId}, ${input.environment}, ${consent!.id}::bigint, ${proofId}::uuid) returning id`);
     const id = Number(made!.id);

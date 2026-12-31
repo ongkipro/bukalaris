@@ -18,7 +18,9 @@ type State = {
   choice: Choice;
   shown: CheckoutTotal | null;
   problem: string | null;
-  /** The other choice was changed along with the buyer's own, and why. */
+  /** COD is chosen and the page runs JavaScript: a courier without COD cannot be picked. */
+  lockNoCod: boolean;
+  /** The courier was changed because the buyer chose COD, and why. */
   follow: string | null;
   code: string;
   hasVoucher: boolean;
@@ -38,6 +40,7 @@ const useTotals = () => use(Totals)!;
 export function OrderTotals({ needsShipping, goods, totals, totalsError, initial, children }: { needsShipping: boolean; goods: State["goods"]; totals: CheckoutTotals | null; totalsError?: string; initial: Choice; children: ReactNode }) {
   const request = useRef(0);
   const [choice, setChoice] = useState<Choice>(initial);
+  const [ready, setReady] = useState(false);
   const [follow, setFollow] = useState<string | null>(null);
   const [code, setCode] = useState("");
   const [applied, setApplied] = useState<CheckoutTotal | null>(null);
@@ -65,24 +68,22 @@ export function OrderTotals({ needsShipping, goods, totals, totalsError, initial
       const c = form.querySelector<HTMLInputElement>('input[name="courier"]:checked');
       setChoice({ courier: c?.value ?? null, courierLabel: c?.dataset.courierLabel ?? "", cod: pay ? pay.value === "cod" : initial.cod });
     };
-    // COD and a courier without it cannot go together (the server refuses the order): the choice the buyer made last stays and the other one
-    // follows, with the reason. Read from the rows, not the totals: those are missing while the cart itself is refused. Without JavaScript the row
-    // of the courier says it and the server refuses the pair.
-    const settle = (last: "courier" | "paymentMethod") => {
+    // COD and a courier without it cannot go together (the server refuses the order). COD stays chosen and the courier moves, with the reason
+    // (D-132). Read from the rows, not the totals: those are missing while the cart itself is refused. Moved before the row is disabled: a
+    // disabled radio would not be sent. Without JavaScript nothing is locked, the row says it and the server refuses the pair.
+    const settle = () => {
       const c = form.querySelector<HTMLInputElement>('input[name="courier"]:checked');
       const cod = form.querySelector<HTMLInputElement>('input[name="paymentMethod"][value="cod"]:checked');
       if (!c || !cod || !c.dataset.noCod) return null;
-      const other = last === "courier"
-        ? form.querySelector<HTMLInputElement>('input[name="paymentMethod"]:not([value="cod"]):enabled')
-        : [...form.querySelectorAll<HTMLInputElement>('input[name="courier"]:enabled')].find((o) => o.value === initial.courier && !o.dataset.noCod);
+      const other = [...form.querySelectorAll<HTMLInputElement>('input[name="courier"]:enabled')].find((o) => o.value === initial.courier && !o.dataset.noCod);
       if (!other) return null;
       other.checked = true;
-      return `${c.dataset.courierLabel} tidak melayani COD, jadi ${last === "courier" ? `pembayaran diganti ke ${other.value === "bank_transfer" ? "transfer bank" : "bayar online"}` : `kurir diganti ke ${other.dataset.courierLabel}`}.`;
+      return `${c.dataset.courierLabel} tidak melayani COD, jadi kurir diganti ke ${other.dataset.courierLabel}.`;
     };
     // A voucher total belongs to one courier, payment method and phone number: any change of those makes it stale.
     const change = (e: Event) => {
       const { name } = e.target as HTMLInputElement;
-      if (name === "courier" || name === "paymentMethod") setFollow(settle(name));
+      if (name === "courier" || name === "paymentMethod") setFollow(settle());
       sync();
       if (!["courier", "paymentMethod", "buyerPhone"].includes(name)) return;
       request.current++;
@@ -90,9 +91,10 @@ export function OrderTotals({ needsShipping, goods, totals, totalsError, initial
       setApplied(null);
     };
     // A browser can bring back an older choice of the buyer on reload.
-    const restored = settle("courier");
+    const restored = settle();
     if (restored) setFollow(restored);
     sync();
+    setReady(true);
     form.addEventListener("change", change);
     return () => form.removeEventListener("change", change);
   }, [initial.cod, initial.courier, hasVoucher, now]);
@@ -124,7 +126,13 @@ export function OrderTotals({ needsShipping, goods, totals, totalsError, initial
   const option = choice.courier === null ? undefined : totals?.couriers[choice.courier];
   const base = !totals ? null : !needsShipping ? totals.digital : option ? (choice.cod ? option.cod : option.prepaid) : null;
   const problem = totalsError ?? (needsShipping && choice.cod && option && option.cod === null ? `${choice.courierLabel} tidak melayani COD. Pilih kurir lain atau ganti metode pembayaran.` : null);
-  return <Totals value={{ needsShipping, goods, choice, shown: problem ? null : (applied ?? base), problem, follow, code, hasVoucher, note, pending, apply, edit }}>{children}</Totals>;
+  return <Totals value={{ needsShipping, goods, choice, shown: problem ? null : (applied ?? base), problem, lockNoCod: ready && choice.cod, follow, code, hasVoucher, note, pending, apply, edit }}>{children}</Totals>;
+}
+
+/** The radio of one courier. `off`: never selectable here (COD is the only way to pay and this courier has none). */
+export function CourierRadio({ noCod, off, label, ...input }: { value: string; defaultChecked: boolean; noCod: boolean; off: boolean; label: string }) {
+  const { lockNoCod } = useTotals();
+  return <input type="radio" name="courier" {...input} disabled={off || (noCod && lockNoCod)} data-courier-label={label} data-no-cod={noCod || undefined} required className="size-4 shrink-0" />;
 }
 
 const payable = ({ shown, goods }: State) => shown?.total ?? goods.subtotal - goods.flashOff;

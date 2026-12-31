@@ -188,7 +188,7 @@ export const ISOLATION_REGISTRY: Record<string, TableEntry> = {
   discount_redemption: { ...tenant("SELECT,INSERT", "SELECT,INSERT"), appColumns: columnGrants({ UPDATE: ["released_at"] }) }, // T-231: once, and only for an order its buyer ended (promotion_evidence_guard)
   flash_sale: tenant("SELECT,INSERT,UPDATE", "SELECT"),
   flash_sale_item: tenant("SELECT,INSERT,UPDATE", "SELECT,UPDATE"),
-  flash_sale_redemption: tenant("SELECT,INSERT", "SELECT,INSERT"),
+  flash_sale_redemption: { ...tenant("SELECT,INSERT", "SELECT,INSERT"), appColumns: columnGrants({ UPDATE: ["released_at"] }), platformColumns: columnGrants({ UPDATE: ["released_at"] }) }, // T-238: once, and only for a cancelled order without a replacement (promotion_evidence_guard); platform: the expiry of unpaid orders
   promo_hub: tenant("SELECT,INSERT,UPDATE", "SELECT"),
   promo_hub_collection: tenant("SELECT,INSERT,DELETE", "SELECT"),
   // T-52 seller opt-in (migration 0016): closed by default, one row per store (policy), per product (offer) and per blocked affiliate. Guard triggers hold the state
@@ -389,6 +389,7 @@ export interface DefinerFunction {
 export const DEFINER_FUNCTIONS: Record<string, DefinerFunction> = {
   "promotion_counter_guard()": { owner: "bukalaris_owner", kind: "guard", execute: [] },
   "promotion_voucher_release()": { owner: "bukalaris_owner", kind: "guard", execute: [] }, // T-231: gives a voucher use back when `released_at` is set
+  "promotion_flash_release()": { owner: "bukalaris_owner", kind: "guard", execute: [] }, // T-238: lowers `sold_count` by the row's quantity when `released_at` is set
   "promotion_financial_guard()": { owner: "bukalaris_owner", kind: "guard", execute: [] },
   "promotion_evidence_guard()": { owner: "bukalaris_owner", kind: "guard", execute: [] },
   "checkout_session_guard()": { owner: "bukalaris_owner", kind: "guard", execute: [] }, // T-45: transitions, monotonic stamps and the 60-minute idle rule of checkout_session

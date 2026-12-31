@@ -12,6 +12,7 @@ import { paymentAttempt, paymentProof } from "../../payments/schema-payments.ts"
 import { BUYER_ACTOR } from "../../payments/settings.ts";
 import { can, DomainError, requireCap, type SellerScope } from "../../platform/scoped.ts";
 import { COURIER_LABELS } from "../../shipping/mengantar/adapter.ts";
+import { releaseFlash } from "../../promotions/checkout.ts";
 import { enqueuePurchase } from "../../storefront/signals.ts";
 import { pageAt } from "../../platform/page.ts";
 import { inStore } from "../../platform/tenant.ts";
@@ -564,6 +565,7 @@ export async function applyTransition(tx: Executor, storeId: number, orderId: nu
     .where(and(eq(order.storeId, storeId), eq(order.id, orderId)));
 
   if (RESTOCKING.includes(action)) {
+    if (!opts.replaced) await releaseFlash(tx, storeId, orderId); // before the stock, as checkout takes them (D-133)
     await restockOrder(tx, storeId, orderId, opts.replaced ? "Pesanan diubah" : action === "reject" && actorUserId !== BUYER_ACTOR ? "Penolakan pesanan COD" : "Pembatalan pesanan", note, actorUserId);
     // T-112 (ADR-0016 decision 18): cancelling revokes any active digital grants on the order.
     await revokeOrderDigitalGrantsInTx(tx, storeId, orderId, actorUserId, note?.trim() || "Pesanan dibatalkan");
@@ -624,7 +626,7 @@ export const PROVIDER_ACTOR = "system:provider-status";
  * Effects, all in the caller's transaction (the order row is locked first):
  *  - `completed`: a COD order books its `sale` as pending (the courier's DELIVERED is the only COD credit, or `source = manual_approved` after the
  *    four-eyes `cod.manual_complete`); a prepaid order's sale already exists and is released by `ledger.release`.
- *  - `cancelled` (before delivery): stock returns once. `returned`: the goods wait for a check (T-194; the database trigger `order_return_lines`
+ *  - `cancelled` (before delivery): stock and flash sale quota return once. `returned`: the goods wait for a check (T-194; the database trigger `order_return_lines`
  *    writes the lines). Both: a still-pending prepaid sale is reversed pending-against-pending, the buyer refund of a verified gateway payment is opened.
  * `source = own_waybill` (T-193) is `endOwnWaybill`, which wrote the owner's record first; without it the database refuses the seller login.
  */
@@ -673,6 +675,7 @@ export async function applyProviderTransition(
   // `money_mode`; `bookSale` and `settleTerminalOrder` skip a `seller_owned` order (`ledger/boundary.ts`).
   if (target === "completed" && o.paymentMethod === "cod") await bookCodSale(tx, storeId, orderId);
   if (target === "returned" || target === "cancelled") {
+    if (target === "cancelled") await releaseFlash(tx, storeId, orderId); // D-133; not for a return
     if (target === "cancelled") await restockOrder(tx, storeId, orderId, "Pembatalan oleh kurir", ctx.note ?? null, actor);
     await settleTerminalOrder(tx, storeId, orderId, target === "returned" ? "order_returned" : "order_cancelled");
   }

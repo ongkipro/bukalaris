@@ -173,7 +173,7 @@ test("bank transfer: the buyer pays the seller's own account and sends a private
   await buyerCtx.close();
 });
 
-test("courier and payment stay a pair that can be ordered: the last choice holds, the other one follows and says why (T-237)", async ({ page }, info) => {
+test("COD stays chosen: a courier without COD is locked until the buyer pays another way, and COD moves such a courier (T-237, D-132)", async ({ page, browser }, info) => {
   const store = seedFixtureStore("t237");
   const { productSlug, storeId } = bankTransferStore(store.slug, store.email, `71${randomBytes(4).readUInt32BE() % 100_000_000}`.padEnd(10, "0"), [
     { courierCode: "JNE", enabled: true, codEnabled: true },
@@ -193,14 +193,26 @@ test("courier and payment stay a pair that can be ordered: the last choice holds
   await expect(cod).toBeChecked();
   await expect(sicepat).toHaveAccessibleName(/Tidak melayani COD/);
   await expect(why).toHaveCount(0);
+  // Locked while COD is chosen, with the reason and the way out.
+  await expect(sicepat).toBeDisabled();
+  await expect(page.getByTestId("courier-step")).toHaveAccessibleDescription("Kurir tanpa COD bisa dipilih kalau kamu bayar dengan transfer bank.");
+  await evidence(page, info, "t237-courier-without-cod");
 
+  // Without JavaScript nothing can unlock it, so nothing is locked: a transfer order with this courier stays possible.
+  const plain = await browser.newContext({ baseURL: info.project.use.baseURL!, javaScriptEnabled: false, storageState: await page.context().storageState() });
+  const pp = await plain.newPage();
+  await pp.goto(page.url());
+  await expect(pp.getByRole("radio", { name: /SiCepat/ })).toBeEnabled();
+  await plain.close();
+
+  await transfer.check();
   await sicepat.check();
   await expect(transfer).toBeChecked();
-  await expect(why).toHaveText("SiCepat Ekspres tidak melayani COD, jadi pembayaran diganti ke transfer bank.");
-  await evidence(page, info, "t237-courier-without-cod");
+  await expect(why).toHaveCount(0);
   await cod.check();
   await expect(jne).toBeChecked();
   await expect(why).toHaveText("SiCepat Ekspres tidak melayani COD, jadi kurir diganti ke JNE Express.");
+  await expect(sicepat).toBeDisabled();
   // A pair that works changes nothing else, and the reason goes.
   await transfer.check();
   await expect(jne).toBeChecked();
@@ -211,7 +223,7 @@ test("courier and payment stay a pair that can be ordered: the last choice holds
   await page.getByLabel("Nomor HP").fill(testPhone());
   await page.getByLabel("Alamat lengkap").fill("Jl. Merdeka No. 1, Bandung 40111");
   await page.evaluate(() => {
-    for (const el of document.querySelectorAll<HTMLInputElement>("input[name=courier], input[name=paymentMethod]")) if (el.value === "cod" || el.dataset.courierLabel?.startsWith("SiCepat")) el.checked = true;
+    for (const el of document.querySelectorAll<HTMLInputElement>("input[name=courier], input[name=paymentMethod]")) if (el.value === "cod" || el.dataset.courierLabel?.startsWith("SiCepat")) { el.disabled = false; el.checked = true; }
   });
   await page.getByRole("button", { name: "Buat pesanan" }).click();
   await expect(page.getByRole("main").getByRole("alert").first()).toContainText("tidak melayani COD");
@@ -227,8 +239,10 @@ test("courier and payment stay a pair that can be ordered: the last choice holds
   await page.getByRole("link", { name: "Checkout" }).click();
   await chooseDestination(page);
   await expect(page.getByRole("alert").filter({ hasText: "Kuota flash sale tidak cukup" }).first()).toBeVisible();
+  await expect(sicepat).toBeDisabled();
+  await transfer.check();
   await sicepat.check();
-  await expect(transfer).toBeChecked();
   await cod.check();
   await expect(jne).toBeChecked();
+  await expect(sicepat).toBeDisabled();
 });

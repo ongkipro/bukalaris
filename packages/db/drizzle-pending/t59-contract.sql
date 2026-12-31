@@ -67,6 +67,7 @@ GRANT SELECT, INSERT ON "discount_redemption" TO bukalaris_platform;--> statemen
 GRANT SELECT ON "flash_sale" TO bukalaris_platform;--> statement-breakpoint
 GRANT SELECT, UPDATE ON "flash_sale_item" TO bukalaris_platform;--> statement-breakpoint
 GRANT SELECT, INSERT ON "flash_sale_redemption" TO bukalaris_platform;--> statement-breakpoint
+GRANT UPDATE ("released_at") ON "flash_sale_redemption" TO bukalaris_platform;--> statement-breakpoint
 GRANT SELECT ON "four_eyes_rule" TO bukalaris_platform;--> statement-breakpoint
 GRANT SELECT, INSERT ON "issue_notification" TO bukalaris_platform;--> statement-breakpoint
 GRANT SELECT, INSERT, UPDATE ON "issue_report" TO bukalaris_platform;--> statement-breakpoint

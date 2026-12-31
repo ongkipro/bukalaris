@@ -21,7 +21,7 @@ import { submitCheckout } from "./actions";
 import { CaptureProgress } from "./capture-progress";
 import { CheckoutFrame } from "./checkout-frame";
 import { Field } from "./field";
-import { CodDue, OrderEnd, OrderTotals, Summary } from "./order-totals";
+import { CodDue, CourierRadio, OrderEnd, OrderTotals, Summary } from "./order-totals";
 import { AreaPicker } from "./area-picker";
 import { AREA_FORM, ORDER_FORM } from "./forms";
 import { RetryQuote } from "./retry-quote";
@@ -29,7 +29,7 @@ import { RetryQuote } from "./retry-quote";
 /** One frame around the choices of a step, a line between them; the chosen row carries the outline (D-89). */
 const optionList = "divide-y rounded-lg border";
 const optionRow =
-  "group/row relative flex cursor-pointer items-center gap-3 px-4 py-3.5 text-sm transition-colors hover:bg-muted/60 has-checked:z-10 has-checked:border-transparent has-checked:bg-accent has-checked:outline-1 has-checked:outline-primary has-disabled:cursor-not-allowed has-disabled:opacity-60";
+  "group/row relative flex cursor-pointer items-center gap-3 px-4 py-3.5 text-sm transition-colors hover:bg-muted/60 has-checked:z-10 has-checked:border-transparent has-checked:bg-accent has-checked:outline-1 has-checked:outline-primary has-disabled:cursor-not-allowed has-disabled:text-muted-foreground has-disabled:hover:bg-transparent";
 /** The outer corners follow the frame, so the blue outline of the chosen row lies on it instead of being cut by it. */
 const cornersOfRow = "first:rounded-t-[calc(var(--radius-lg)-1px)] last:rounded-b-[calc(var(--radius-lg)-1px)]";
 const cornersOfMethod = "group-first/method:rounded-t-[calc(var(--radius-lg)-1px)] group-last/method:not-has-checked:rounded-b-[calc(var(--radius-lg)-1px)]";
@@ -198,14 +198,16 @@ export default async function CheckoutPage({ searchParams }: PageProps<"/checkou
   const fee = (o: ShippingOption) => (codOnly ? (o.cod?.buyerFee ?? Infinity) : o.prepaid.buyerFee);
   const cheapest = options.length > 1 ? options.reduce((a, b) => (fee(b) < fee(a) ? b : a)) : undefined;
   const lead = options.length <= 3 ? [...options] : options.filter((o) => o === defaultCourier || o === cheapest);
-  // A courier that cannot be chosen stands last.
-  if (codOnly) lead.sort((a, b) => Number(!a.cod) - Number(!b.cod));
+  // A courier that cannot be chosen when the page opens stands last.
+  if (codOffered) lead.sort((a, b) => Number(!a.cod) - Number(!b.cod));
   const others = options.filter((o) => !lead.includes(o));
+  // The way out of the lock (D-132). True without JavaScript too, so it does not come and go.
+  const noCodHint = prepaidOffered && codOffered && options.some((o) => !o.cod) ? `Kurir tanpa COD bisa dipilih kalau kamu bayar ${bankTransfer ? "dengan transfer bank" : "online"}.` : null;
   const courierRow = (o: ShippingOption, corners: string) => {
     const noCod = codOffered && !o.cod;
     return (
       <label key={o.courier} className={`${optionRow} ${corners}`}>
-        <input type="radio" name="courier" value={o.courier} defaultChecked={o.courier === defaultCourier?.courier} disabled={codOnly && !o.cod} data-courier-label={o.label} data-no-cod={noCod || undefined} required className="size-4 shrink-0" />
+        <CourierRadio value={o.courier} defaultChecked={o.courier === defaultCourier?.courier} noCod={noCod} off={codOnly && !o.cod} label={o.label} />
         <span className="min-w-0 flex-1">
           <span className="block font-medium">{o.label}</span>
           {(o.etd || noCod) && <span className="block text-xs text-muted-foreground">{[o.etd, noCod && "Tidak melayani COD"].filter(Boolean).join(" · ")}</span>}
@@ -326,8 +328,9 @@ export default async function CheckoutPage({ searchParams }: PageProps<"/checkou
                 </fieldset>
               )}
               {needsShipping && (
-                <fieldset key={area?.id ?? "none"} className="min-w-0" data-testid="courier-step">
+                <fieldset key={area?.id ?? "none"} className="min-w-0" data-testid="courier-step" aria-describedby={noCodHint ? "courier-hint" : undefined}>
                   <legend className={legend}>Pengiriman</legend>
+                  {noCodHint && <p id="courier-hint" className="mb-3 text-sm text-muted-foreground">{noCodHint}</p>}
                   {!area ? (
                     <p className="text-sm text-muted-foreground">{anchor ? "Pilih kelurahan untuk melihat ongkir." : "Pilih kecamatan untuk melihat ongkir."}</p>
                   ) : quoteError ? (

@@ -153,7 +153,7 @@ export function PromotionEditor(p: Props) {
             </div>
             {/* CSS only, so it also works without JavaScript: shown while a code is typed and no quota is. */}
             {!p.id && <p data-testid="short-code-hint" className="hidden text-warning group-has-[[name=code]:not(:placeholder-shown)]/promo:group-has-[[name=usageLimit]:placeholder-shown]/promo:block">Kode pilihan sendiri lebih mudah ditebak orang lain. Isi kuota supaya potongannya terbatas.</p>}
-            <p className="text-xs text-muted-foreground">Kuota tidak kembali kalau pesanan batal.</p>
+            <p className="text-xs text-muted-foreground">Kuota kembali hanya kalau pembeli sendiri yang membatalkan pesanan.</p>
           </Group>
           {schedule}
           {check("public", "Tampilkan kode di halaman promo saat aktif")}
@@ -166,7 +166,7 @@ export function PromotionEditor(p: Props) {
           {schedule}
           <Group title="Varian dan kuota flash sale">
             <FlashItems prefix={prefix} variants={p.variants} items={p.items} state={state} />
-            <p className="text-xs text-muted-foreground">Jumlah terjual tidak bisa direset.</p>
+            <p className="text-xs text-muted-foreground">Jumlah terjual tidak bisa direset. Kuota kembali kalau pesanan dibatalkan, tapi tidak kalau paketnya diretur.</p>
           </Group>
         </>
       )}

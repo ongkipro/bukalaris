@@ -4,7 +4,7 @@ import type { Executor } from "../../client.ts";
 import { paymentAttempt, paymentProof } from "../../payments/schema-payments.ts";
 import type { BuyerOrderRef } from "../../payments/seller.ts";
 import { BUYER_ACTOR } from "../../payments/settings.ts";
-import { lockOrderVoucher, releaseVoucher } from "../../promotions/checkout.ts";
+import { lockOrderFlash, lockOrderVoucher, releaseVoucher } from "../../promotions/checkout.ts";
 import { hit, type LimitRule } from "../../platform/rate-limit.ts";
 import { DomainError } from "../../platform/scoped.ts";
 import { withStore } from "../../platform/tenant.ts";
@@ -52,7 +52,7 @@ export async function buyerCanCancel(exec: Executor, ref: BuyerOrderRef): Promis
   });
 }
 
-/** Ends the order through the one status writer: stock and the voucher use return once and both sides get their mail. The same buyer asking twice gets the same answer. */
+/** Ends the order through the one status writer: stock, flash sale quota and the voucher use return once and both sides get their mail. The same buyer asking twice gets the same answer. */
 export async function cancelByBuyer(exec: Executor, ref: BuyerOrderRef, raw: unknown): Promise<void> {
   const r = await hit(exec, `order-cancel:${ref.storeId}:${ref.orderId}`, BUYER_CANCEL_LIMIT);
   if (r.count > BUYER_CANCEL_LIMIT.limit) throw new DomainError("rate_limited", `Terlalu sering mencoba. Coba lagi dalam ${r.retryAfterSec} detik.`);
@@ -66,6 +66,7 @@ export async function cancelByBuyer(exec: Executor, ref: BuyerOrderRef, raw: unk
     }
     const refused = await refusal(tx, ref, o);
     if (refused) throw new DomainError("not_cancellable", refused);
+    await lockOrderFlash(tx, ref.storeId, ref.orderId); // before the voucher, as checkout does
     await lockOrderVoucher(tx, ref.storeId, ref.orderId);
     await applyTransition(tx, ref.storeId, ref.orderId, o.status === "awaiting_payment" ? "cancel" : "reject", `Dibatalkan pembeli: ${BUYER_CANCEL_REASONS[reason]}`, BUYER_ACTOR);
     await releaseVoucher(tx, ref.storeId, ref.orderId, (await phoneCorrected(tx, ref.storeId, ref.orderId)) ? null : o.buyerPhone);

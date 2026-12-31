@@ -58,6 +58,8 @@ export const flashSaleItem = pgTable("flash_sale_item", {
 ]);
 export const flashSaleRedemption = pgTable("flash_sale_redemption", {
   storeId: sid(), orderId: bigint("order_id", { mode: "number" }).notNull(), itemId: bigint("item_id", { mode: "number" }).notNull(), quantity: integer("quantity").notNull(), goodsDiscountIdr: money("goods_discount_idr"),
+  /** T-238 (D-133): the order was cancelled before delivery, so its pieces count in the quota no more. */
+  releasedAt: timestamp("released_at", { withTimezone: true }),
 }, (t) => [primaryKey({ columns: [t.orderId, t.itemId] }), foreignKey({ name: "flash_redemption_order_fk", columns: [t.storeId, t.orderId], foreignColumns: [order.storeId, order.id] }), foreignKey({ name: "flash_redemption_item_fk", columns: [t.storeId, t.itemId], foreignColumns: [flashSaleItem.storeId, flashSaleItem.id] }), check("flash_redemption_amount_chk", sql`${t.quantity} >= 1 and ${t.goodsDiscountIdr} >= 0`)]);
 
 export const promoHub = pgTable("promo_hub", {
