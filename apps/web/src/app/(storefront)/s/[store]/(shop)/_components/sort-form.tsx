@@ -28,14 +28,14 @@ export function LinkTabs({ label, items, className = "" }: { label: string; item
 
 /**
  * SF-02/SF-03 sort: one link per order, so it works without JavaScript; `href` builds the address and carries no cursor. On a narrow
- * container the row stays under the sticky store header (`--sf-head` is its height, globals.css).
+ * container the row stays under the sticky store header (`--sf-under` is where it ends, globals.css).
  */
 export function SortTabs({ sort, defaultLabel, href }: { sort: ProductSort; defaultLabel: string; href: (sort: ProductSort) => string }) {
   return (
     <LinkTabs
       label="Urutkan"
       items={sortLabels(defaultLabel).map(([s, label]) => ({ href: href(s), label, current: s === sort }))}
-      className="sf-sort-tabs sticky top-[calc(var(--sf-head)-1px)] z-10 @2xl:static"
+      className="sf-sort-tabs sticky top-[calc(var(--sf-under)-1px)] z-10 @2xl:static"
     />
   );
 }
