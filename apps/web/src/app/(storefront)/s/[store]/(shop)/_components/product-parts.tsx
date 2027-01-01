@@ -53,12 +53,12 @@ export function PhotoSwipe({ base, id, title, images }: Pick<ProductParts, "base
       <ul id="foto" aria-label={`Foto ${title}`} className={`relative flex snap-x snap-mandatory overflow-x-auto [scrollbar-width:none] motion-safe:scroll-smooth @2xl:rounded-lg ${several ? "@5xl:col-start-2 @5xl:row-start-1" : ""}`}>
         {(several ? images : [images[0]]).map((img, i, all) => (
           <li key={img?.id ?? 0} id={`foto-${i + 1}`} className="relative w-full shrink-0 snap-center scroll-mt-[calc(var(--sf-under)+1rem)]">
-            <StoreImage base={base} image={img} sizes={PHOTO_SIZES} priority={i === 0} className="aspect-square w-full" fallbackLabel={`Belum ada foto untuk ${title}`} />
+            <StoreImage base={base} image={img} sizes={PHOTO_SIZES} priority={i === 0} eager={i === 1} className="aspect-square w-full" fallbackLabel={`Belum ada foto untuk ${title}`} />
             {all.length > 1 && <span className="absolute right-3 bottom-3 rounded-full bg-foreground/75 px-2.5 py-1 text-xs font-medium tabular-nums text-background @3xl:hidden">{i + 1}/{all.length}</span>}
           </li>
         ))}
       </ul>
-      {several && <GalleryRail key={id} galleryId="foto" thumbs={images.map((img) => <StoreImage key={img.id} base={base} image={{ ...img, alt: "" }} sizes="64px" className="aspect-square w-full" />)} />}
+      {several && <GalleryRail key={id} galleryId="foto" thumbs={images.map((img) => <StoreImage key={img.id} base={base} image={{ ...img, alt: "" }} sizes="64px" eager className="aspect-square w-full" />)} />}
     </div>
   );
 }
