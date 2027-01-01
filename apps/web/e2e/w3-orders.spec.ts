@@ -72,7 +72,11 @@ test("the console search finds a store and leads to the full search", async ({ p
   await login(page, "admin@bukalaris.local", "/admin");
   await page.goto("/admin");
   const search = async (text: string) => {
-    await page.keyboard.press("Control+k");
+    // A key pressed before the page listens is lost, so it is pressed again until the search is open.
+    await expect(async () => {
+      if (!(await page.getByRole("combobox").isVisible())) await page.keyboard.press("Control+k");
+      await expect(page.getByRole("combobox")).toBeVisible({ timeout: 2000 });
+    }).toPass({ timeout: 30_000 });
     await page.getByRole("combobox").fill(text);
   };
   await search("toko-a");

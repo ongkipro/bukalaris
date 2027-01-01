@@ -25,15 +25,22 @@ async function gateway(linkKey) {
 }
 const ask = (path, headers = {}, p = port, method = "GET") => new Promise((resolve, reject) => {
   http.request({ host: "127.0.0.1", port: p, path, method, headers: { host: HOST, ...headers } }, (res) => {
-    let body = "";
+    let body = ""; res.setEncoding("utf8");
     res.on("data", (d) => (body += d)).on("end", () => resolve({ status: res.statusCode, headers: res.headers, body }));
   }).on("error", reject).end();
 });
 const signed = (end, key = KEY) => `__Host-staging=${end}.${createHmac("sha256", key).update(`staging-cookie:${end}`).digest("hex")}`;
 const now = () => Math.floor(Date.now() / 1000);
 
+// What React sends: a row per line, and a long text as `id:T<bytes in hex>,<text>` with the next row right behind it.
+const long = (address) => `{"url":"${address}/s/a","review":"Enak — <b>pasti</b> & murah ${"x".repeat(1100)}"}`;
+const rows = (address) => `1:["$","a",null,{"href":"${address}/login"}]\n37:T${Buffer.byteLength(long(address)).toString(16)},${long(address)}14:["$","p",null,{"src":"${address}/é.png"}]\n`;
+const INNER = "http://localhost:3630", script1 = (text) => `<script nonce="n">self.__next_f.push([1,${JSON.stringify(text).replace(/[<>&]/g, (c) => `\\u00${c.charCodeAt(0).toString(16)}`)}])</script>`;
+const cut = [rows(INNER).slice(0, 52), rows(INNER).slice(52, 700), rows(INNER).slice(700)];
+const pages = { "/rows": ["text/x-component", rows(INNER)], "/page": ["text/html; charset=utf-8", `<a href="${INNER}/seller">é</a>${cut.map(script1).join("<i></i>")}</html>`], "/plain": ["text/html", `<a href="${INNER}/">x</a>`] };
+
 before(async () => {
-  app = http.createServer((req, res) => res.writeHead(200, { "content-type": "application/json", "set-cookie": "app=1; Path=/" }).end(JSON.stringify({ url: req.url, headers: req.headers }))).listen(0, "127.0.0.1");
+  app = http.createServer((req, res) => pages[req.url] ? res.writeHead(200, { "content-type": pages[req.url][0] }).end(pages[req.url][1]) : res.writeHead(200, { "content-type": "application/json", "set-cookie": "app=1; Path=/" }).end(JSON.stringify({ url: req.url, headers: req.headers }))).listen(0, "127.0.0.1");
   await once(app, "listening");
   port = await gateway(KEY);
 });
@@ -126,4 +133,16 @@ test("staging.sh link makes the key once, in a private file, and prints the link
   } finally {
     rmSync(dir, { recursive: true });
   }
+});
+
+test("the public address replaces localhost and the stated length of a long text follows, so that the browser gets every row", async () => {
+  const outer = `https://${HOST}`;
+  assert.equal((await ask("/rows")).body, rows(outer));
+  assert.equal((await ask("/plain")).body, `<a href="${outer}/">x</a>`);
+  const { body } = await ask("/page");
+  assert.ok(body.startsWith(`<a href="${outer}/seller">é</a>`) && body.endsWith("</html>"));
+  const pushed = [...body.matchAll(/<script nonce="n">self\.__next_f\.push\(\[1,(".*?")\]\)<\/script>/g)].map((m) => JSON.parse(m[1]));
+  assert.equal(pushed.length, 3);
+  assert.equal(pushed.join(""), rows(outer));
+  assert.ok(!body.includes("<b>"), "text of a shop cannot close the script");
 });

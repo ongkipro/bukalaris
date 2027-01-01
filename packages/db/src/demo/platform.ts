@@ -2,6 +2,7 @@
 // and notices go through the services the console and the seller use. A paid term of last autumn cannot be made today, so it is paid now and its dates are moved to where they
 // belong afterwards; the row guards refuse that to every login role of the app, so the owner of the tables lifts them inside one transaction, for `demo-*` stores only.
 import { eq, sql } from "drizzle-orm";
+import { randomUUID } from "node:crypto";
 import { createInvoiceAsOperator, markApprovedInvoicePaid, requestMarkPaidApproval } from "../billing/console.ts";
 import { ensureSubscriptionInvoice, newReference } from "../billing/invoices.ts";
 import { addMonthsClamped, DAY_MS, jakartaDate, jakartaMidnight, periodBounds } from "../billing/period.ts";
@@ -12,6 +13,7 @@ import type { Db, Tx } from "../client.ts";
 import { addCaseNote, assignCase, moveCase, openCase } from "../ops/accounts-governance-cases.ts";
 import { addStoreNote } from "../ops/accounts-governance-stores.ts";
 import { decideApproval, payloadHash, canonicalPayload } from "../ops/capabilities-approvals.ts";
+import { reportConsoleIssue, transitionIssue } from "../ops/console-issues.ts";
 import { createNotice, endNotice } from "../ops/notices.ts";
 import type { OperatorScope, SellerScope } from "../platform/scoped.ts";
 import { withStore } from "../platform/tenant.ts";
@@ -159,6 +161,18 @@ export async function seedDemoConsole(finance: OperatorScope, admin: OperatorSco
 
   const notice = await createNotice(admin, { title: "Pengecekan ongkir sempat lambat", body: "Tadi pagi ongkir baru muncul setelah beberapa detik. Sekarang sudah normal, pesanan yang masuk tetap tercatat.", tone: "info", startsAt: "", endsAt: new Date(Date.now() + DAY_MS + 7 * HOUR).toISOString().slice(0, 16) });
   await endNotice(admin, notice);
+
+  // Problems the staff reported about the console itself: a new one, one somebody works on, one that is done.
+  const report = (op: OperatorScope, pathname: string, category: string, severity: string, description: string) =>
+    reportConsoleIssue(op, { schemaVersion: 1, clientRequestId: randomUUID(), pathname, category, severity, description });
+  await report(finance, "/admin/billing", "other", "low", "Di layar kecil, tombol unduh faktur ada di bawah sekali. Lebih enak kalau di atas daftar.");
+  const slow = await report(admin, "/admin/orders", "no_response", "medium", "Cari pesanan dengan nama toko yang pendek butuh beberapa detik sebelum hasilnya muncul.");
+  await transitionIssue(admin, { id: slow.id, from: "new", to: "triaged" });
+  await transitionIssue(admin, { id: slow.id, from: "triaged", to: "in_progress", note: "Dicek di data yang lebih banyak" });
+  const typo = await report(admin, "/admin/cases", "wrong_result", "low", "Jumlah kasus di menu masih menghitung yang sudah selesai.");
+  await transitionIssue(admin, { id: typo.id, from: "new", to: "triaged" });
+  await transitionIssue(admin, { id: typo.id, from: "triaged", to: "in_progress" });
+  await transitionIssue(admin, { id: typo.id, from: "in_progress", to: "resolved", note: "Yang selesai tidak dihitung lagi" });
 }
 
 /** Before the demo users go: what they did in the console holds on to them. */
@@ -172,6 +186,13 @@ export async function resetDemoConsole(ownerDb: Db, demoUsers: ReturnType<typeof
     await tx.execute(sql`alter table public.support_case_note enable trigger support_case_note_append_only`);
     await tx.execute(sql`alter table public.support_case enable trigger support_case_guard`);
     await tx.execute(sql`delete from public.approval_request where requested_by in (${demoUsers}) or decided_by in (${demoUsers})`);
+    const reports = sql`select id from public.issue_report where reporter_id in (${demoUsers})`;
+    for (const t of ["issue_report_event", "issue_notification"]) {
+      await tx.execute(sql`alter table public.${sql.identifier(t)} disable trigger user`);
+      await tx.execute(sql`delete from public.${sql.identifier(t)} where report_id in (${reports})`);
+      await tx.execute(sql`alter table public.${sql.identifier(t)} enable trigger user`);
+    }
+    await tx.execute(sql`delete from public.issue_report where reporter_id in (${demoUsers})`);
     await tx.execute(sql`delete from public.platform_notice where created_by in (${demoUsers})`);
   });
 }

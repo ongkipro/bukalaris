@@ -3667,3 +3667,14 @@ the one failure was the sign-in limit above. Screens were read at 320 px and des
 - `scripts/staging-gateway.test.mjs`: 8 passed. Broken on purpose, each time it failed: no private part at all, an unreadable path let through, dots and doubled slashes not undone, escapes undone only once.
 - Known limit: the two parts are closed by their address. The rest is demo data that any visitor can read and change.
 - No independent review was run.
+
+## 2027-01-01 — T-242: a complete demo for staging
+
+- Owner request: staging with demo data only, complete (sales, users, transactions, ratings), so that the live site stays clean.
+- The live database was counted in a read-only transaction: 0 stores, 0 orders, 0 products, 0 reviews, 1 user who is the operator. Nothing had to be removed.
+- The demo seed writes 217 reviews instead of 37 (words per trade in `demo/reviews.ts`, each once per store), 134 proofs of transfer (8 waiting, 3 refused, 123 accepted), two downloads with 9 opened links, 6 staff invitations and 3 reported console problems. Proofs, confirmations and links carry the date of their order; `--reset` removes the private files too.
+- Full run on an empty database with the three real roles: 6 stores, 547 orders, 100 seconds, no store outside `demo-*`, no row guard left off. The order mails failed in that run because the link secret was not set there.
+- `demo.test.ts` 5 passed, `w2-owner-console.test.ts` 16 passed (the figures with and without `DEMO_IN_FIGURES`).
+- The database test files that touch the changed figures, the demo, proofs, downloads and reported problems: 45 files, 746 tests passed.
+- No independent review was run (R2).
+- Found on staging after the reset: half of the opened product pages showed "Terjadi gangguan" in the browser while the server answered 200 (54 of 108 loads; always the same products). Cause: `scripts/staging-gateway.mjs` replaced `http://localhost:3630` inside a long text row of React (the product JSON-LD, over 1,024 bytes once a product has reviews with words) and left the stated byte length as it was, so the browser lost the next row. Only staging has this gateway; the live site does not. The gateway now reads the rows and counts the length again; the new test in `staging-gateway.test.mjs` fails with the old behaviour (9 passed). `staging.sh up` now also recreates the gateway: its script is a mounted file, and compose left the old one running after an update.

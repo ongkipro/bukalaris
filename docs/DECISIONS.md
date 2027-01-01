@@ -2108,3 +2108,12 @@ Product choices inside ADR-0018, taken on the standing instruction to choose and
 
 Why: a second account for one address splits the seller's balance and history, and a switch that stops something must be quick while one that starts it must not.
 To reverse: leave the switch off. The rule of item 3 is one block in `mengantar_request_guard` (migration `0078`); a later migration can take it out, and the store then pastes its key.
+
+## D-136 — Staging holds demo data only, and counts it (T-242, 2027-01-01)
+
+1. Staging runs the demo seed alone. The plain test stores of `seed.ts` belong to the browser tests.
+2. The Owner console leaves `demo-*` stores out of its figures everywhere, except where `DEMO_IN_FIGURES=1` is set. Only `docker-compose.staging.yml` sets it. Mails and alerts to demo stores stay off there too.
+3. The live site gets no demo data. `seed-demo.ts` refuses `NODE_ENV=production` and a database that is not local.
+
+Why: a staging with only demo stores would otherwise show an Owner console full of zeros.
+To reverse: remove the variable from the compose file, and put `node src/seed.ts &&` back in front of the seed command.

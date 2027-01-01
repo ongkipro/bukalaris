@@ -35,6 +35,33 @@ const linkOpened = (req) => {
   const given = new URLSearchParams(req.url.slice(2)).get("masuk");
   return given !== null && same(given, linkKey);
 };
+// The address inside a page, only where a quoted value starts. The data of a page is rows of React; a long text is a row that states its length in bytes
+// (`37:T481,…`), so there the length is counted again: with a wrong one the browser drops the rest and shows "Terjadi gangguan". Strings here hold one byte per character.
+const translate = (text) => text.replaceAll(`"${inner}`, `"${outer}`);
+const translateRows = (bytes) => {
+  let out = "", at = 0;
+  while (at < bytes.length) {
+    const head = /^([0-9a-f]*:)([TAOoUSsLlGgMmVb])([0-9a-f]+),/.exec(bytes.slice(at, at + 40));
+    if (head) {
+      const start = at + head[0].length, body = bytes.slice(start, start + parseInt(head[3], 16)), text = head[2] === "T" ? translate(body) : body;
+      out += text === body ? head[0] + body : `${head[1]}T${text.length.toString(16)},${text}`;
+      at = start + body.length;
+    } else {
+      const end = bytes.indexOf("\n", at) + 1 || bytes.length;
+      out += translate(bytes.slice(at, end));
+      at = end;
+    }
+  }
+  return out;
+};
+const recode = (text, from, to) => Buffer.from(text, from).toString(to);
+// In a first page load the rows are cut over several scripts, anywhere: they are joined, translated, and all put in the first one.
+const translateHtml = (html) => {
+  const parts = html.split(/(?<=self\.__next_f\.push\(\[1,)("[^"\\]*(?:\\.[^"\\]*)*")(?=\]\))/);
+  const rows = parts.filter((_, i) => i % 2).map((p) => JSON.parse(p)).join("");
+  const all = JSON.stringify(recode(translateRows(recode(rows, "utf8", "latin1")), "latin1", "utf8")).replace(/[<>&\u2028\u2029]/g, (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, "0")}`);
+  return parts.map((p, i) => (i % 2 ? (i === 1 ? all : '""') : translate(p))).join("");
+};
 const HIDE = { "x-robots-tag": "noindex, nofollow", "cache-control": "no-store" };
 
 http.createServer((req, res) => {
@@ -55,11 +82,12 @@ http.createServer((req, res) => {
     const out = { ...answer.headers, "x-robots-tag": HIDE["x-robots-tag"] };
     for (const name of ["location", "x-action-redirect", "link", "content-security-policy"]) if (out[name]) out[name] = String(out[name]).replaceAll(inner, outer);
     if (!/text\/html|x-component/.test(out["content-type"] ?? "")) { res.writeHead(answer.statusCode, out); answer.pipe(res); return; }
-    // Only where a quoted value starts: the text blocks React counts by length stay as they are.
     const body = [];
     answer.on("data", (part) => body.push(part)).on("end", () => {
       delete out["content-length"]; delete out["transfer-encoding"];
-      res.writeHead(answer.statusCode, out); res.end(Buffer.concat(body).toString("utf8").replaceAll(`"${inner}`, `"${outer}`));
+      res.writeHead(answer.statusCode, out); 
+      const page = Buffer.concat(body);
+      res.end(/x-component/.test(out["content-type"]) ? Buffer.from(translateRows(page.toString("latin1")), "latin1") : translateHtml(page.toString("utf8")));
     });
   });
   up.on("error", () => { if (!res.headersSent) res.writeHead(502, HIDE); res.end("Staging belum jalan."); });

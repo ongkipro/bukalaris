@@ -7,7 +7,7 @@ import { DomainError, type OperatorScope } from "./scoped.ts";
 import { isReservedHostLabel, validClaimableLabel } from "./host.ts";
 import { sellingBlockers } from "../payments/setup-checklist.ts";
 import { hasPlatformCap, requirePlatformCap } from "../ops/capabilities.ts";
-import { DEMO_STORE_SLUGS, newStoresSince, wibWindow, type OrderDays } from "../ops/console-figures.ts";
+import { leftOutOfFigures, newStoresSince, wibWindow, type OrderDays } from "../ops/console-figures.ts";
 import { billingStateSql, coveredUntilSql, endsFirstSql, lockedAtSql, vipNowSql } from "../billing/access.ts";
 import { auditOfStore } from "../ops/console-redaction.ts";
 import { governed, reasonCode } from "../ops/accounts-governance.ts";
@@ -47,7 +47,7 @@ export async function listStores(op: OperatorScope, { q = "", status, billing, g
   const unready = group === "unready" ? await sellingBlockers(op) : null;
   const groups: Record<StoreGroup, SQL> = {
     new: sql`${store.createdAt} >= ${newStoresSince().toISOString()}::timestamptz`,
-    selling: sql`${store.slug} not like ${DEMO_STORE_SLUGS} and exists (select 1 from ${order} o where ${inWindow})`,
+    selling: sql`${store.slug} not like ${leftOutOfFigures()} and exists (select 1 from ${order} o where ${inWindow})`,
     paying: sql`${coveredBy("subscription")} and not ${vipNowSql}`,
     comp: sql`${coveredBy("comp")} and not ${vipNowSql}`,
     ending: sql`${coveredUntilSql} > now() and ${coveredUntilSql} <= now() + interval '7 days' and not ${vipNowSql}`,

@@ -4006,6 +4006,14 @@ Source: [ADR-0013](adr/ADR-0013-seller-owned-shipping-and-payment-accounts.md), 
 - Done when: `node scripts/check-partner-exposure.mjs` passes, `t48-*` and `t239` pass, and the browser test `t48` passes at both widths.
 - Follow-up outside this repository: the same clean-up for TokoPhi, whose repository is public too. Only recorded here; nothing is changed there without the owner.
 
+### T-242 — Staging shows a complete demo, and only that
+- Status: Built 2027-01-01 (owner request: "staging isi demo aja", with sales, users, transactions and ratings, so that the live site stays clean)
+- Primary requirement: PR-27
+- Risk Level: R2
+- Scope: `packages/db/src/demo` gets reviews on about half of the finished orders, proofs of transfer in every state, a download in two stores, an open staff invitation per store and three reported console problems. Staging no longer runs `seed.ts` (`toko-a`, `toko-b`), and its Owner console counts the demo stores (D-136).
+- Not in it: buyer accounts (the platform has no buyer login), faktur and NPWP (they need real numbers), a VIP or suspended store.
+- Done when: `packages/db/test/demo.test.ts` passes; staging was reset and holds only `demo-*` stores; the live database holds no store.
+
 ### T-241 — A store asks Bukalaris to open its Mengantar account
 - Status: In progress (2027-01-01, ADR-0018), against a fake only. Part 1 (database, services, worker) is built and had three independent passes (the third over the repairs of the guard and the service); each asked for changes, all are repaired; the repairs of the third were not reviewed, and the owner decided to merge without a fourth pass (2027-01-01); part 2 (the consent screen, connecting again, disconnect, the owner's switch; D-135) is built and had its one independent pass: changes required, repaired, and the repairs were not reviewed again
 - Primary requirement: PR-27

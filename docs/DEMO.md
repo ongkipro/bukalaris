@@ -23,7 +23,7 @@ pnpm dev                     # storefront: /s/demo-mode-harian or http://demo-mo
 ```
 
 Code: `packages/db/src/demo/` (`data.ts` content, `history.ts` past orders and visits, `affiliate.ts` affiliates,
-`platform.ts` subscriptions and Owner console work, `images/` committed WebP assets, `png.ts` fast-test fallback, `seed-demo.ts` seed + CLI). Test:
+`platform.ts` subscriptions and Owner console work, `reviews.ts` the words of most reviews, `images/` committed WebP assets, `png.ts` fast-test fallback, `seed-demo.ts` seed + CLI). Test:
 `packages/db/test/demo.test.ts`.
 
 The seed refuses to run when:
@@ -79,12 +79,12 @@ Sign-in is rate limited (3 per 10 s per IP) on a production build.
 
 | Store (slug) | Trade | Theme / accent | Subscription | Orders | Good for showing |
 |---|---|---|---|---|---|
-| Mode Harian (`demo-mode-harian`) | Clothes, Bandung | Etalase / `ink` | Paid for 12 months | 146 | The full seller side: busiest store, all ad sources, size guide, flash sale of six variants, affiliates that are paid |
-| Dapur Bunda Frozen (`demo-dapur-bunda`) | Frozen food, Bandung | Etalase, layout `mobile` / `amber` | Paid monthly, renews in 12 days | 126 | A store for phones: big picture of the kitchen, cheap products, quantity price |
-| Glow Skin Lokal (`demo-glow-skin`) | Skincare, Jakarta | Minimalis, logo in the middle / `rose` | Paid per 3 months, 60 days left | 86 | Sets, order of use, an affiliate that disputes a payment |
-| Gadget Hub Aksesoris (`demo-gadget-hub`) | Cables and chargers, Surabaya | Galeri, five in a row / `indigo` | **Past due since yesterday**, the seller says it transferred | 76 | Billing trouble, warranty page, an affiliate in arrears |
-| Omah Serambi (`demo-omah-serambi`) | Baskets, linen, ceramics, Surabaya | Minimalis, serif, three in a row / `teal` | Paid monthly, ends in 2 days; the transfer waits for the second person | 56 | A calm brand store without a flash sale: story, collections beside each other in the menu |
-| Kebun Sudut (`demo-kebun-sudut`) | Plants and pots, Bandung | Galeri, serif, round corners / `emerald` | **Trial**, ends in 2 days | 40 | A new store: twelve days old, few orders, first invoice |
+| Mode Harian (`demo-mode-harian`) | Clothes, Bandung | Etalase / `ink` | Paid for 12 months | 147 | The full seller side: busiest store, all ad sources, size guide, flash sale of six variants, affiliates that are paid |
+| Dapur Bunda Frozen (`demo-dapur-bunda`) | Frozen food, Bandung | Etalase, layout `mobile` / `amber` | Paid monthly, renews in 12 days | 134 | A store for phones: big picture of the kitchen, cheap products, quantity price |
+| Glow Skin Lokal (`demo-glow-skin`) | Skincare, Jakarta | Minimalis, logo in the middle / `rose` | Paid per 3 months, 60 days left | 87 | Sets, order of use, an affiliate that disputes a payment |
+| Gadget Hub Aksesoris (`demo-gadget-hub`) | Cables and chargers, Surabaya | Galeri, five in a row / `indigo` | **Past due since yesterday**, the seller says it transferred | 77 | Billing trouble, warranty page, an affiliate in arrears |
+| Omah Serambi (`demo-omah-serambi`) | Baskets, linen, ceramics, Surabaya | Minimalis, serif, three in a row / `teal` | Paid monthly, ends in 2 days; the transfer waits for the second person | 57 | A calm brand store without a flash sale: story, collections beside each other in the menu |
+| Kebun Sudut (`demo-kebun-sudut`) | Plants and pots, Bandung | Galeri, serif, round corners / `emerald` | **Trial**, ends in 2 days | 45 | A new store: twelve days old, few orders, first invoice |
 
 The subscription states are true on the day of the seed and move on with the
 clock: after two days the Seller Admin of Gadget Hub is read-only (its storefront
@@ -93,11 +93,11 @@ stays open) and Kebun Sudut is past due. Run `--reset` on the morning of a prese
 | Store | Products (active + draft) | Voucher | Free shipping from | Flash sale |
 |---|---|---|---|---|
 | Mode Harian | 12 (11 + 1) | `HARIAN10`, 10%, min Rp 150.000 | Rp 250.000 | 6 variants |
-| Dapur Bunda Frozen | 12 (11 + 1) | `HEMAT10RB`, Rp 10.000, min Rp 75.000 | Rp 120.000 | 3 variants |
+| Dapur Bunda Frozen | 13 (12 + 1) | `HEMAT10RB`, Rp 10.000, min Rp 75.000 | Rp 120.000 | 3 variants |
 | Glow Skin Lokal | 13 (12 + 1) | `GLOW15`, 15%, min Rp 120.000 | Rp 200.000 | 3 variants |
 | Gadget Hub Aksesoris | 14 (13 + 1) | `GADGET15RB`, Rp 15.000, min Rp 100.000 | Rp 200.000 | 3 variants |
 | Omah Serambi | 12 (11 + 1) | `SERAMBI20`, Rp 20.000, min Rp 250.000 | Rp 400.000 | none |
-| Kebun Sudut | 13 (12 + 1) | `TANAM10`, 10%, min Rp 100.000 | Rp 300.000 | 2 variants |
+| Kebun Sudut | 14 (13 + 1) | `TANAM10`, 10%, min Rp 100.000 | Rp 300.000 | 2 variants |
 
 ## What exists
 
@@ -114,7 +114,7 @@ stays open) and Kebun Sudut is past due. Run `--reset` on the morning of a prese
 - **Seller-owned setup:** accepted seller terms, a fake Mengantar account, pickup
   address, courier rules (`JNE` with COD, `SiCepat` prepaid) and a fictional bank
   account. `sellerSetupChecklist` is complete with `PAYMENT_GATEWAY` unset.
-- **Orders:** 16 per store in the last month for the work lists, in every status,
+- **Orders:** 17 per store in the last month for the work lists, in every status,
   with the COD risk signals (repeat buyer with a rejected order, incomplete
   address) and an area without COD (Wamena). One paid transfer order has a booked
   fake shipment. The rest are past orders (`DemoStore.history`), up to 112 days
@@ -125,8 +125,17 @@ stays open) and Kebun Sudut is past due. Run `--reset` on the morning of a prese
   never sold, two are nearly out of stock.
 - **Money and desk:** cost of every product but one per store, COD payouts of all
   but the last week, notes on orders and customers, two checkouts left half-way.
-- **Reviews:** each hangs on a completed order of the product it is about and is
-  dated after the parcel came; one per store waits for moderation.
+- **Reviews:** about half of the completed orders carry one, dated after the parcel
+  came: stars from one to five, about four in ten without words, bad ones with an answer of
+  the seller. Three per store wait for moderation. The written ones about a
+  named product are in `data.ts`, the others in `reviews.ts`.
+- **Transfers:** six of ten buyers who paid by transfer sent a picture of it. Every
+  store has one proof that waits for the seller; in half of them an earlier one was
+  refused. The picture says that it is an example.
+- **Downloads:** Dapur Bunda and Kebun Sudut sell a PDF. Paid orders of it are
+  finished and open the link (a reserved `example.com` address, so nothing is
+  behind it); one per store still waits with its proof.
+- **Staff:** one open invitation per store.
 - **Ad destinations:** Mode Harian (Meta, TikTok, Google) and Gadget Hub (Meta)
   keep made-up ids and the simulated signals of their past orders. The
   destinations are switched **off** at the end of the seed: a storefront would
@@ -134,9 +143,9 @@ stays open) and Kebun Sudut is past due. Run `--reset` on the morning of a prese
   `/seller/marketing` to show the consent banner and a new signal.
 - **Owner console:** five cases (new, in progress, waiting, resolved), notes on three stores, one
   open approval and one open transfer claim, 13 executed payments, a notice that
-  is over, and 8 `demo:` Log System events. A receiving bank account for
+  is over, three reported problems (new, in progress, solved) and 8 `demo:` Log System events. A receiving bank account for
   subscriptions is set only when the database has none. The figures on `/admin`
-  leave `demo-*` stores out on purpose; the lists show them.
+  leave `demo-*` stores out on purpose, except with `DEMO_IN_FIGURES=1` (staging); the lists show them.
 
 All people, phones (`0812-0000-xxxx`), addresses (`Jl. Contoh …`), bank numbers
 (`0000xxxxxx`), store names, e-mails (`@demo.bukalaris.local`) and provider keys
@@ -204,10 +213,9 @@ running `pnpm db:seed:demo` and `pnpm dev`:
 
 Still exercised manually through the UI if needed:
 
-- digital products and access grants (T-105);
-- tax identity of a store and faktur pajak;
+- tax identity of a store and faktur pajak (they need a real NPWP);
 - a store that is suspended or VIP;
-- buyer accounts (buyers order as guests, several more than once);
+- buyer accounts: the platform has no buyer login yet (buyers order as guests, several more than once);
 - buyer data export / redaction requests (`/seller/privacy`).
 
 ## Mockups (static, archived history)

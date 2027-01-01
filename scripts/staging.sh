@@ -19,7 +19,9 @@ grep -q '^STAGING_LINK_KEY=' "$STAGING_ENV_FILE" || echo "STAGING_LINK_KEY=$(ope
 public=(); [ -z "${STAGING_HOST:-}" ] || public=(--profile public)
 dc() { docker compose -f docker-compose.staging.yml "${public[@]}" "$@"; }
 case "${1:-}" in
-  up) dc build migrate; dc build web; dc build seed; dc up -d --wait web worker cleanup ${STAGING_HOST:+gateway} ;;
+  up) dc build migrate; dc build web; dc build seed; dc up -d --wait web worker cleanup
+    # Its script is a mounted file: compose does not see that it changed and would leave the old one running.
+    [ -z "${STAGING_HOST:-}" ] || dc up -d --wait --no-deps --force-recreate gateway ;;
   reset) docker compose -f docker-compose.staging.yml --profile public down -v; exec "$0" up ;;
   down) docker compose -f docker-compose.staging.yml --profile public down ;;
   link) echo "https://${STAGING_HOST:?set STAGING_HOST to the public name}/?masuk=$(sed -n 's/^STAGING_LINK_KEY=//p' "$STAGING_ENV_FILE")" ;;

@@ -84,7 +84,7 @@ docs/*
 | `packages/*` | 1 |
 | `packages/db/*` | 9 |
 | `packages/db/src/*` | 26 |
-| `packages/db/src/*/*` | 211 |
+| `packages/db/src/*/*` | 212 |
 | `packages/db/src/*/*/*.ts` | 60 |
 | `packages/db/docker/*` | 3 |
 | `scripts/*` | 23 |
@@ -682,6 +682,7 @@ docs/*
 - [packages/db/src/demo/history.ts](packages/db/src/demo/history.ts): plans the past orders and visits of a demo store; pure, seeded random.
 - [packages/db/src/demo/affiliate.ts](packages/db/src/demo/affiliate.ts): the four affiliates of the demo: programmes, memberships, commissions in every state and payments through the real services.
 - [packages/db/src/demo/platform.ts](packages/db/src/demo/platform.ts): the Bukalaris side of the demo: subscriptions, invoices, approvals, support cases, notes and notices; it moves dates as the tables' owner, for `demo-*` stores only.
+- [packages/db/src/demo/reviews.ts](packages/db/src/demo/reviews.ts): the words, stars and seller answers of most demo reviews, per trade; each text is used once per store.
 - [packages/db/src/demo/images](packages/db/src/demo/images): generated WebP pictures of the six fictional demo stores; no real brand or person.
 - [packages/db/src/demo/data.ts](packages/db/src/demo/data.ts): fictional Indonesian merchant catalog, customer, and order seed definitions using synthetic test phone and email ranges.
 - [packages/db/src/demo/demo-login.ts](packages/db/src/demo/demo-login.ts): easy logins of a staging: `demo@`, `demo1@` and so on, and `owner@bukalaris.com`.
@@ -918,8 +919,8 @@ Route-by-route inventory, service links, capabilities, and status live in the co
 - [scripts/_registry.sh](scripts/_registry.sh): shared Bash assertion helper checking live database tables, RLS policies, grants, and definer functions against `isolation-registry.ts`.
 - [scripts/db-roles.sh](scripts/db-roles.sh): local-only helper upgrading an existing compose database to the five ADR-0005 roles.
 - [scripts/production-env.sh](scripts/production-env.sh): generates fresh production secrets into a new `0600` file outside Git without printing any secret values.
-- [scripts/staging-gateway.mjs](scripts/staging-gateway.mjs): the public door of the staging stack: open to everybody, except the Owner console and the mailbox, which need the 30-day cookie of the secret link; passes requests on as localhost, so the simulations stay on.
-- [scripts/staging-gateway.test.mjs](scripts/staging-gateway.test.mjs): the door of staging: what is open, what needs the link, expired and forged cookies, and that the app never sees the gateway's cookie.
+- [scripts/staging-gateway.mjs](scripts/staging-gateway.mjs): the public door of the staging stack: open to everybody, except the Owner console and the mailbox, which need the 30-day cookie of the secret link; passes requests on as localhost, so the simulations stay on; puts the public address in pages and counts the length of React's long text rows again.
+- [scripts/staging-gateway.test.mjs](scripts/staging-gateway.test.mjs): the door of staging: what is open, what needs the link, expired and forged cookies, that the app never sees the gateway's cookie, and that the rows of a page stay readable after the address is replaced.
 - [scripts/staging.sh](scripts/staging.sh): `up`, `reset`, `down` and `link` (the secret sign-in link) of the staging stack; makes its secrets once, outside the checkout.
 - [scripts/db-backup.sh](scripts/db-backup.sh): atomic `pg_dump -Fc` backup into `var/backups/`, readability proof via `pg_restore --list`, and age-based retention pruning.
 - [scripts/db-backup-health.sh](scripts/db-backup-health.sh): self-contained Bash monitor checking latest backup age, offsite marker, and retention pruning status.

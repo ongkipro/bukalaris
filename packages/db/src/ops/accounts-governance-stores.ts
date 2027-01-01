@@ -11,7 +11,7 @@ import { DomainError, type OperatorScope } from "../platform/scoped.ts";
 import { pgCode, requirePlatformCap } from "./capabilities.ts";
 import { withPersonalDataAccess } from "./console-access.ts";
 import { canonicalPhone, governed, maskEmail, maskName, maskPhone, reasonCode, reasonText, requireOpenCase } from "./accounts-governance.ts";
-import { DEMO_STORE_SLUGS } from "./console-figures.ts";
+import { leftOutOfFigures } from "./console-figures.ts";
 import { scrubText } from "./ops.ts";
 import { REVEAL_WINDOW_SECONDS, withinTx } from "./accounts-governance-reveal.ts";
 
@@ -235,12 +235,12 @@ export async function riskQueue(op: OperatorScope, raw: unknown = {}): Promise<R
         left join store_shipping_account a on a.store_id = o.store_id and a.id = o.shipping_account_id
         where sh.status = 'awaiting_account' and a.status is distinct from 'active' and f.money_mode is distinct from 'seller_owned' group by sh.store_id
       union all select ${order.storeId}, 'orders_late', count(*), min(${WAITING_SINCE}) from ${order} join store d on d.id = ${order.storeId}
-        where ${order.status} in ('awaiting_payment', 'awaiting_confirmation', 'on_hold', 'placed', 'processing') and ${lateBy(VERY_LATE_HOURS)} and d.slug not like ${DEMO_STORE_SLUGS}
+        where ${order.status} in ('awaiting_payment', 'awaiting_confirmation', 'on_hold', 'placed', 'processing') and ${lateBy(VERY_LATE_HOURS)} and d.slug not like ${leftOutOfFigures()}
         group by ${order.storeId}
       union all select a.store_id, 'shipping_key_refused', count(*), min(case when a.last_result = 'AUTH_FAILED' then a.last_checked_at else y.last_scan_at end) from store_shipping_account a left join store_shipping_sync y on y.store_id = a.store_id
         where a.kind = 'seller_owned' and a.status = 'active' and (a.last_result = 'AUTH_FAILED' or (y.scan_error = ${SCAN_KEY_REFUSED} and (a.last_checked_at is null or y.last_scan_at > a.last_checked_at))) group by a.store_id
       union all select o.store_id, 'cod_returns_high', count(*) filter (where o.status = 'returned'), min(o.created_at) filter (where o.status = 'returned') from "order" o join store d on d.id = o.store_id
-        where o.payment_method = 'cod' and o.status in ('completed', 'returned') and not o.test_order and d.slug not like ${DEMO_STORE_SLUGS} and o.created_at > now() - make_interval(days => ${COD_RETURN_DAYS}::int)
+        where o.payment_method = 'cod' and o.status in ('completed', 'returned') and not o.test_order and d.slug not like ${leftOutOfFigures()} and o.created_at > now() - make_interval(days => ${COD_RETURN_DAYS}::int)
         group by o.store_id having count(*) >= ${COD_RETURN_MIN_ORDERS}::int and 100 * count(*) filter (where o.status = 'returned') >= ${COD_RETURN_PERCENT}::int * count(*)
     ) r on r.store_id = s.id
     where ${f.storeId ? sql`s.id = ${f.storeId}` : sql`true`}

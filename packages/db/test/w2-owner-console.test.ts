@@ -1,5 +1,5 @@
 import { eq, sql } from "drizzle-orm";
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { affiliateCode } from "../src/affiliate/schema-affiliate.ts";
 import { billingAccess } from "../src/billing/access.ts";
 import { consoleInvoices } from "../src/billing/console-invoices.ts";
@@ -12,7 +12,7 @@ import { riskQueue } from "../src/ops/accounts-governance-stores.ts";
 import { listAffiliateAccounts } from "../src/ops/accounts-governance-affiliate.ts";
 import { decideApproval } from "../src/ops/capabilities-approvals.ts";
 import { consoleDashboard } from "../src/ops/console.ts";
-import { consoleNewStores, consoleOrders, DEMO_STORE_SLUGS, storeOrders, subscriptionFigures } from "../src/ops/console-figures.ts";
+import { consoleNewStores, consoleOrders, DEMO_STORE_SLUGS, leftOutOfFigures, storeOrders, subscriptionFigures } from "../src/ops/console-figures.ts";
 import { consoleStorePanel } from "../src/ops/console-store.ts";
 import { sellerSetupChecklist } from "../src/payments/setup-checklist.ts";
 import { listStores } from "../src/platform/platform.ts";
@@ -334,6 +334,7 @@ describe("C21: the affiliate search covers every page", () => {
 describe("C23: orders over all stores", () => {
   it("equals the sum of the sellers' own figures; test orders and demo stores are left out; no buyer data", async () => {
     expect(DEMO_STORE_SLUGS).toBe(`${DEMO_SLUG_PREFIX}%`);
+    expect(leftOutOfFigures()).toBe(DEMO_STORE_SLUGS);
     const [a, b, demo] = [await makeStore("toko-a"), await makeStore("toko-b"), await makeStore("contoh")];
     await admin.update(store).set({ slug: `${DEMO_SLUG_PREFIX}contoh` }).where(eq(store.id, demo.storeId));
     const done = await place(a);
@@ -367,6 +368,12 @@ describe("C23: orders over all stores", () => {
     expect(week.top.map((t) => [t.name, t.orders])).toEqual([["Toko toko-a", 2], ["Toko toko-b", 1]]);
     expect(week.previous.orders).toBe(1);
     expect(JSON.stringify(week)).not.toContain("Budi");
+    // A staging that holds only demo stores counts them.
+    vi.stubEnv("DEMO_IN_FIGURES", "1");
+    const staging = await consoleOrders(op);
+    expect([staging.orders - week.orders, staging.top.some((t) => t.storeId === demo.storeId)]).toEqual([1, true]);
+    expect((await listStores(op, { group: "selling", days: 7 })).total).toBe(staging.sellingStores);
+    vi.unstubAllEnvs();
     expect(await code(consoleOrders(await operatorWith("billing.read")))).toBe("forbidden");
   });
 
