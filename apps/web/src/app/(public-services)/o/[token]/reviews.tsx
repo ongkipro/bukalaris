@@ -1,3 +1,4 @@
+import { KeepForm } from "@/components/keep-form";
 import { Notice } from "@/components/notice";
 import { ReviewText, STAR, Stars } from "@/components/review";
 import { SubmitButton } from "@/components/submit-button";
@@ -40,7 +41,7 @@ export function OrderReviews({ token, lines, notice, className }: { token: strin
             {!review?.reply && (
               <details open={variantId === first}>
                 <summary className="inline-flex min-h-11 w-fit cursor-pointer list-none items-center rounded-lg border border-(--button-border) bg-background px-3.5 text-sm font-medium hover:bg-muted sm:min-h-9">{review ? "Ubah ulasan" : "Tulis ulasan"}</summary>
-                <form action={reviewByLinkAction.bind(null, token, variantId)} className="grid grid-cols-1 gap-4 pt-3" aria-label={`Ulasan ${productTitle} ${variantTitle}`}>
+                <KeepForm action={reviewByLinkAction.bind(null, token, variantId)} className="grid grid-cols-1 gap-4 pt-3" aria-label={`Ulasan ${productTitle} ${variantTitle}`}>
                   <fieldset>
                     <legend className="mb-2 font-medium">Nilai <span className="font-normal text-muted-foreground">(1 buruk, 5 sangat bagus)</span></legend>
                     <div className="grid max-w-xs grid-cols-5 gap-2">
@@ -59,7 +60,7 @@ export function OrderReviews({ token, lines, notice, className }: { token: strin
                     <p id={`ulasan-${variantId}-help`} className="text-xs text-muted-foreground">Maksimal 1.000 karakter. Jangan tulis nomor HP atau alamat: ulasan dibaca semua orang.</p>
                   </div>
                   <SubmitButton className="w-full sm:w-fit" pendingText="Mengirim…">{review ? "Simpan ulasan" : "Kirim ulasan"}</SubmitButton>
-                </form>
+                </KeepForm>
               </details>
             )}
           </li>

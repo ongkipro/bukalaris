@@ -28,7 +28,7 @@ export default async function LandingPreview({ params }: PageProps<"/seller/land
       <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border bg-card px-4 py-3 text-sm shadow-xs" role="note">
         <div className="flex min-w-0 flex-wrap items-center gap-2">
           <StatusBadge label="Pratinjau draf" tone="warning" />
-          <p className="min-w-0">
+          <p className="min-w-0 wrap-anywhere">
             <strong className="font-semibold">{lp.title}</strong> · Pembeli tetap melihat versi yang dipublikasikan.
           </p>
         </div>

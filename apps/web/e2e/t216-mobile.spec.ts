@@ -64,3 +64,38 @@ test("the bottom bar leads through the store and gives way to the buy, cart and 
   }
   await fits(page);
 });
+
+// Owner, trying the store on a phone (2027-01-01): the header looked too big once it stuck to the top.
+test("the store header is lower and its logo smaller once it sticks; nothing below it jumps and everything in it can still be tapped", async ({ page }) => {
+  for (const path of ["/s/toko-a", "/s/toko-a/cari"]) {
+    await page.goto(path);
+    await page.evaluate(() => {
+      const logo = Object.assign(document.createElement("img"), { alt: "" });
+      Object.assign(logo.style, { display: "block", width: "40px", height: "32px", maxWidth: "none" });
+      document.querySelector(".sf-header .sf-brand")!.replaceChildren(logo);
+      document.querySelector("main")!.style.minHeight = "3000px";
+    });
+    const at = async (top: number) => {
+      await page.evaluate((y) => scrollTo({ top: y, behavior: "instant" }), top);
+      await expect.poll(() => page.evaluate(() => scrollY)).toBe(top);
+      return page.evaluate(async () => {
+        await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+        const header = document.querySelector(".sf-header")!.getBoundingClientRect();
+        const targets = [...document.querySelectorAll<HTMLElement>(".sf-header :is(a, button, input)")].filter((e) => e.checkVisibility() && !e.closest(".sf-nav")).map((e) => e.getBoundingClientRect()).filter((r) => r.width > 0);
+        return {
+          bottom: header.bottom,
+          logo: document.querySelector(".sf-brand img")!.getBoundingClientRect().height,
+          main: document.querySelector("main")!.getBoundingClientRect().top + scrollY,
+          cut: targets.filter((r) => r.top < -0.5 || r.bottom > header.bottom + 0.5).length,
+          low: targets.filter((r) => r.height < 43.5).length,
+        };
+      });
+    };
+    const [top, stuck, back] = [await at(0), await at(600), await at(0)];
+    expect(Math.round(top.bottom - stuck.bottom), path).toBe(12);
+    expect(stuck.logo).toBeCloseTo(top.logo * 0.75, 0);
+    expect([stuck.main, stuck.cut, stuck.low], path).toEqual([top.main, 0, top.low]);
+    expect(back, "at the top again").toEqual(top);
+    await fits(page);
+  }
+});
