@@ -3631,4 +3631,4 @@ the one failure was the sign-in limit above. Screens were read at 320 px and des
   - three tests were weak: the missing insert right of the worker login (asked of the grants now), a paste by the version before after a removal, and the two stores with one account (both writes now wait for the same lock, so the index has to decide).
 - One finding did not hold: that the worker login could remove a key by leaving its hint. `shipping_account_seller_chk` and `shipping_account_sealed_chk` refuse that row; two tests show it now.
 - The first try to break the insert right proved nothing: the test setup builds the database again from the migrations, so a right granted by hand was gone. Broken in the migration itself, the test failed.
-- t241, t48, t104, t105, t133, t134, t239, jobs, scheduler, rls and isolation: 283 passed. The repairs of the third pass were not reviewed again.
+- t241, t48, t104, t105, t133, t134, t239, jobs, scheduler, rls and isolation: 283 passed. The repairs of the third pass were not reviewed again. The owner decided to merge without a fourth pass; a full review is repeated before a live partner transport is installed.
