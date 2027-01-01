@@ -84,7 +84,7 @@ function approveByDb(b: string, approvalId: number) {
   `);
 }
 
-const status = (page: Page) => page.getByRole("main").getByRole("status");
+const status = (page: Page) => page.getByRole("main").getByRole("status").and(page.locator(":not(.loading-late)"));
 const lastApproval = (action: string) => Number(q<{ id: string }[]>(`select id from approval_request where action_key = '${action}' order by id desc limit 1`)[0]!.id);
 
 test("Owner console SA-07: locked provider gate, four-eyes margin and discount, cashback stays a draft, courier policy and account health; the seller sees the account without any secret", async ({ page }, info) => {

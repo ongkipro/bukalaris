@@ -8,7 +8,7 @@ import { chooseDestination, enrolTotpViaApi, evidence, login, seedFixtureStore, 
 // the store on checkout, confirmation and the signed order-status page (/o/[token]) at 320 px and desktop.
 
 const alert = (page: Page) => page.getByRole("main").getByRole("alert");
-const status = (page: Page) => page.getByRole("main").getByRole("status");
+const status = (page: Page) => page.getByRole("main").getByRole("status").and(page.locator(":not(.loading-late)"));
 /** A fresh TOTP code within Better Auth's accepted window, waiting for the next 30 s step when spent. */
 function codes(page: Page, secret: string) {
   const used = new Set<string>();

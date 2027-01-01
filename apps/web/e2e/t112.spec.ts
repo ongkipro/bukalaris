@@ -139,13 +139,13 @@ test("digital delivery end-to-end: access links, plain-text note, mixed order, s
   await extForm.getByLabel(/Tambah hari/).fill("30");
   await extForm.getByLabel("Alasan perpanjangan").fill("Perpanjangan akses 30 hari");
   await extForm.getByRole("button", { name: "Perpanjang akses" }).click();
-  await expect(page.getByRole("main").getByRole("status")).toContainText("Masa berlaku akses digital diperbarui");
+  await expect(page.getByRole("main").getByRole("status").and(page.locator(":not(.loading-late)"))).toContainText("Masa berlaku akses digital diperbarui");
   await evidence(page, info, "t112-seller-grant-controls");
 
   await page.getByRole("button", { name: /^Ubah akses/ }).click();
   await page.getByRole("menuitem", { name: "Cabut akses" }).click();
   await answerDialog(page, "Alasan pencabutan", "Permintaan refund selesai");
-  await expect(page.getByRole("main").getByRole("status")).toContainText("Akses digital dicabut");
+  await expect(page.getByRole("main").getByRole("status").and(page.locator(":not(.loading-late)"))).toContainText("Akses digital dicabut");
 
   await bp.goto(statusUrl);
   await expect(bp.getByTestId("access-link")).toHaveCount(0);

@@ -77,7 +77,7 @@ function bankTransferStore(slug: string, email: string, accountNumber: string, c
     return { storeId: Number(s.id), productSlug: prod.slug };
   `);
 }
-const status = (page: Page) => page.getByRole("main").getByRole("status");
+const status = (page: Page) => page.getByRole("main").getByRole("status").and(page.locator(":not(.loading-late)"));
 /** A 1x1 PNG: the proof check reads the type and the dimensions from the bytes. */
 const PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==", "base64");
 
