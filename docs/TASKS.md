@@ -4,7 +4,7 @@ Each task's Status line owns its scoped delivery state; Done locally or delivere
 
 Naming and ids: "Super Admin" and "Bos" in older task text mean the Owner console (`owner.bukalaris.com`, ADR-0011) and "Tenant Admin" means Seller Admin. Review ids from `docs/reviews/2026-10-27-code-vs-spec-gap-report.md` are written `CRMON-nn`, `CRSEC-nn`, `CRUXR-nn` and `CRDAT-nn` so they never collide with spec ids (`SEC-n`, `DATA-n`). Status and phase words follow the legend in the README. A `Dependencies:` line lists task ids only; explanations go in a `Notes:` line.
 
-## Open-task index (2026-12-31)
+## Open-task index (2027-01-02)
 
 A reading aid. Each task block below owns its own status and text; when the two disagree, the block wins and this index is corrected. Tasks that are Done are not listed. Task blocks stay in the order they were written, so search for `### T-<number>`.
 
@@ -16,7 +16,8 @@ All active tasks in the 2026-11-14/15 direction work order (`T-100` to `T-117`, 
 
 | Group | Tasks |
 |---|---|
-| On `main` and staging, not in production | T-223 to T-234 and T-236 to T-239 (the deploy waits for the owner) |
+| On `main` and staging, not in production | T-223 to T-234, T-236 to T-240, T-242 and T-243 (the deploy waits for the owner) |
+| Waits for the owner's look on staging | T-243 (public landing pages), then the phone trial of the buyer flow |
 | Waits for one answer or acceptance of the owner or an adviser | T-33, T-45, T-86 |
 | Waits for a step in production or with a provider | T-6 (Mengantar sandbox pass), T-50 (first subscription payment), T-73 (mail proof), T-74 (retention periods), T-79 (outside alarm, key copies), T-94 (HSTS) |
 | Work left to build | T-241 (Mengantar account on request, against a fake), T-235 (small findings), T-59 (role contract step, staff invitation; T-2 and T-17 end with it), T-3, T-9, T-16, T-52, T-63, T-65, T-68, T-71, T-87, T-91 |
@@ -4068,3 +4069,12 @@ Source: [ADR-0013](adr/ADR-0013-seller-owned-shipping-and-payment-accounts.md), 
 - Scope: while the courier reports that a parcel could not be handed over, the seller button on `/o/<token>` opens a chat that says on which day the buyer can receive it. Today only the seller is told; a mail to the buyer about it is not built.
 - Constraints: one way to the seller per page; the message holds no name or address; the status changes only through the courier or the seller.
 - Done when: a browser test finds the message on an order with a failed delivery.
+
+### T-243 — The public pages of bukalaris.com reach the level of the owner's reference
+- Status: Done 2027-01-02 (#116, built by AGY, reviewed here); the owner has not approved the look yet
+- Primary requirement: PR-9
+- Risk Level: R1
+- Scope: `/`, `/fitur`, `/fitur/pengiriman-cod`, `/harga`, `/cara-mulai`, `/tentang`, `/kontak`, header and footer: dark hero with one name field, sticky header, white and tinted bands instead of cards, one WhatsApp link per page, real screenshots early on `/fitur`, prices in the first screen of `/harga`.
+- Constraints: brand and copy stay Bukalaris; no claim that is not true; contract in `docs/design/PUBLIC-SITE.md`; consoles and storefronts unchanged.
+- Done when: `public-site.spec.ts` and `ui-public.spec.ts` pass and the owner approves the pages on staging.
+

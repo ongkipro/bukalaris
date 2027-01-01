@@ -3701,3 +3701,11 @@ the one failure was the sign-in limit above. Screens were read at 320 px and des
 - Quantity field and the 404 "Salin" button reach 44 px on a phone; the landing video cover states its size; the second product photo and the thumbnails load at once (only the first keeps high priority).
 - The stuck header on staging at 390 px after #115: 109 to 97 px with the search field, 61 to 49 px without. Left so: the search field stays and targets stay 44 px.
 - Skipped by the brief: review order, decoration. `u8-phone-targets.spec.ts` passed at 320 px; typecheck and lint passed. No independent review was run.
+
+## 2027-01-02 — T-243: public pages reworked to the owner's reference
+
+- The owner rejected the first polish and named geraiexpress.com as the level. A read-only comparison set the changes (dark hero, sticky header, white bands, one WhatsApp link, shorter pages); AGY built them, its screenshot script hung, and the checks were finished here.
+- Repaired in review: a second "Masuk" link in the hero (two tests failed on it), and a placeholder, prices and a promo label cut off at 390 px.
+- Checked: typecheck, lint, codemap, colour contrast, partner exposure; `public-site`, `ui-public`, `t125`, `t228` and `host-mode-two-root` at 320 px and desktop (before the three text repairs; `public-site` and `ui-public` again after them); screenshots at 390 and 1366 px. No independent review was run.
+- Measured: no sideways scroll at 390 and 1366; the hero ends at 645 px (390x844) and 864 px (1366x900); `/fitur` is 4,395 px at 390 (was 5,760; aim 4,200, not reached).
+

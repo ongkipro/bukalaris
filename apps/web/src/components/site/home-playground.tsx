@@ -263,11 +263,9 @@ function ThermalPrinterWithLabel({
 }
 
 export function HomePlayground({
-  loginUrl,
   moneySection,
   priceSection,
 }: {
-  loginUrl: string;
   moneySection: ReactNode;
   priceSection: ReactNode;
 }) {
@@ -378,7 +376,7 @@ export function HomePlayground({
                 />
 
                 {/* Live compact smartphone preview docked cleanly on the right counter zone */}
-                <div className="absolute right-2.5 bottom-2.5 z-10 w-[8.75rem] sm:right-4 sm:bottom-3.5 sm:w-[11.75rem]">
+                <div className="absolute right-1.5 bottom-2.5 z-10 w-[9.25rem] sm:right-4 sm:bottom-3.5 sm:w-[11.75rem]">
                   <div
                     aria-label={`Pratinjau toko ${displayShop} di layar HP`}
                     className="overflow-hidden rounded-[1.15rem] border-[3px] border-[#1e293b] bg-white text-slate-900 shadow-lg sm:rounded-[1.35rem] sm:border-[4px]"
@@ -407,11 +405,11 @@ export function HomePlayground({
                       </p>
                     ) : (
                       <div className="mx-1.5 mt-1.5 rounded-md bg-(--home-accent) px-2 py-1 text-white">
-                        <p className="truncate text-xs font-semibold">{cat.promoLabel}</p>
+                        <p className="text-xs leading-tight font-semibold">{cat.promoLabel}</p>
                       </div>
                     )}
 
-                    <div className="grid grid-cols-2 gap-1.5 p-1.5 sm:p-2">
+                    <div className="grid grid-cols-2 gap-1 p-1 sm:gap-1.5 sm:p-2">
                       {cat.products.slice(0, 2).map((prod) => (
                         <div key={prod.title} className="grid min-w-0 gap-0.5">
                           <div className="overflow-hidden rounded-md bg-(--home-wall)">
@@ -424,7 +422,7 @@ export function HomePlayground({
                               className="aspect-square h-auto w-full object-cover"
                             />
                           </div>
-                          <p className="truncate text-xs font-bold text-(--home-accent) tabular-nums">
+                          <p className="text-xs font-bold tracking-tight text-(--home-accent) tabular-nums [overflow-wrap:anywhere]">
                             {formatIdr(prod.priceIdr)}
                           </p>
                         </div>
@@ -448,7 +446,7 @@ export function HomePlayground({
                 value={rawName}
                 maxLength={30}
                 onChange={(e) => setRawName(e.target.value.slice(0, 30))}
-                placeholder={`Nama tokomu (mis. ${cat.defaultShop})`}
+                placeholder="Nama tokomu"
                 autoComplete="off"
                 className="h-11 min-w-[9.5rem] flex-1 rounded-lg bg-transparent px-3 text-base text-slate-900 placeholder:text-slate-500 focus:outline-none"
               />
@@ -465,10 +463,7 @@ export function HomePlayground({
             </div>
 
             <p className="text-xs leading-relaxed text-(--shell-muted) sm:text-sm">
-              Coba {PLAN_TRIAL_DAYS} hari · Mulai {formatIdr(STARTING_TERM.baseIdr)}/bln (belum PPN 11%) ·{" "}
-              <a href={loginUrl} className="font-semibold text-white underline underline-offset-4 hover:text-(--shell-muted)">
-                Masuk
-              </a>
+              Coba {PLAN_TRIAL_DAYS} hari · Mulai {formatIdr(STARTING_TERM.baseIdr)}/bln (belum PPN 11%)
             </p>
           </div>
 
