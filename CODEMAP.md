@@ -84,7 +84,7 @@ docs/*
 | `packages/*` | 1 |
 | `packages/db/*` | 9 |
 | `packages/db/src/*` | 26 |
-| `packages/db/src/*/*` | 211 |
+| `packages/db/src/*/*` | 212 |
 | `packages/db/src/*/*/*.ts` | 60 |
 | `packages/db/docker/*` | 3 |
 | `scripts/*` | 23 |
@@ -682,6 +682,7 @@ docs/*
 - [packages/db/src/demo/history.ts](packages/db/src/demo/history.ts): plans the past orders and visits of a demo store; pure, seeded random.
 - [packages/db/src/demo/affiliate.ts](packages/db/src/demo/affiliate.ts): the four affiliates of the demo: programmes, memberships, commissions in every state and payments through the real services.
 - [packages/db/src/demo/platform.ts](packages/db/src/demo/platform.ts): the Bukalaris side of the demo: subscriptions, invoices, approvals, support cases, notes and notices; it moves dates as the tables' owner, for `demo-*` stores only.
+- [packages/db/src/demo/reviews.ts](packages/db/src/demo/reviews.ts): the words, stars and seller answers of most demo reviews, per trade; each text is used once per store.
 - [packages/db/src/demo/images](packages/db/src/demo/images): generated WebP pictures of the six fictional demo stores; no real brand or person.
 - [packages/db/src/demo/data.ts](packages/db/src/demo/data.ts): fictional Indonesian merchant catalog, customer, and order seed definitions using synthetic test phone and email ranges.
 - [packages/db/src/demo/demo-login.ts](packages/db/src/demo/demo-login.ts): easy logins of a staging: `demo@`, `demo1@` and so on, and `owner@bukalaris.com`.

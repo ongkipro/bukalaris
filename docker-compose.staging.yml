@@ -21,6 +21,7 @@ x-env: &env
   MAIL_MODE: local
   PROVIDER_CHECK_FAKE: "1"
   DEV_OUTBOX: "1"
+  DEMO_IN_FIGURES: "1" # the Owner console counts the demo stores here; there are no others
   RELEASE_REVISION: ${STAGING_REVISION:-}
 
 x-jobs: &jobs
@@ -56,7 +57,7 @@ services:
     depends_on: { db: { condition: service_healthy } }
     volumes: [media:/data/media, private-media:/data/private-media]
 
-  # The seeds need packages the production images leave out, so they run from the build stage. They do nothing when the data exists.
+  # Demo data only: the plain test stores of `seed.ts` stay out. The seeds need packages the production images leave out, so they run from the build stage. They do nothing when the data exists.
   seed:
     <<: *app
     image: bukalaris-staging-seed
@@ -64,7 +65,7 @@ services:
     restart: "no"
     user: "10001:10001"
     working_dir: /repo/packages/db
-    command: ["sh", "-c", "node src/seed.ts && node src/demo/seed-demo.ts && node src/demo/demo-login.ts"]
+    command: ["sh", "-c", "node src/demo/seed-demo.ts && node src/demo/demo-login.ts"]
     environment: { <<: *env, NODE_ENV: development, MEDIA_DIR: /data/media, PRIVATE_MEDIA_DIR: /data/private-media }
     depends_on: { migrate: { condition: service_completed_successfully } }
     volumes: [media:/data/media, private-media:/data/private-media]

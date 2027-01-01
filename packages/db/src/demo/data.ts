@@ -79,6 +79,8 @@ export type DemoReview = {
   /** Optional seller answer written through `answerReview` (at least one per store). */
   reply?: string;
 };
+/** `reviews` are written by its own buyers, one each. */
+export type DemoDigital = { title: string; slug: string; description: string; price: number; link: { label: string; url: string }; note: string; reviews: { rating: number; body: string }[] };
 export type DemoPage = { title: string; slug: string; body: string };
 /** An article of the store's blog; `picture` is a file of the store's `images` folder. */
 export type DemoPost = DemoPage & { category: string; picture: string; alt: string; daysAgo: number };
@@ -109,7 +111,7 @@ export type DemoStore = {
   owner: { email: string; name: string };
   staff: { email: string; name: string };
   billing: DemoBilling;
-  /** Past orders besides the 16 of the plan: a busy store has more of them than a new one. */
+  /** Past orders besides the 17 of the plan: a busy store has more of them than a new one. */
   history: number;
   /** What the goods cost the store, as a share of the price. */
   costShare: number;
@@ -122,6 +124,8 @@ export type DemoStore = {
   promo: DemoPromo;
   landing: DemoLanding;
   reviews: DemoReview[];
+  /** Something to download besides the goods (`<slug>.webp` is its cover): orders of it finish when the transfer is confirmed. */
+  digital?: DemoDigital;
   /** Ad destinations with obviously fake ids; tokens are placeholders, delivery stays simulated. */
   signals?: { meta?: string; tiktok?: string; google?: { tagId: string; label: string } };
 };
@@ -407,6 +411,19 @@ export const DEMO_STORES: DemoStore[] = [
       ],
       orderTitle: "Isi 10 atau isi 20?",
       orderNote: "Ambil empat bungkus isi 20, harganya jadi Rp 60.000 per bungkus.",
+    },
+    digital: {
+      title: "Buku Resep Bekal Seminggu (PDF)",
+      slug: "buku-resep-bekal-seminggu",
+      description: "Lima hari bekal sekolah dari isi freezer, lengkap dengan daftar belanja.\n\n- 24 halaman, bisa dicetak di kertas A4\n- Tiap menu paling lama 20 menit\n- Tautan unduh muncul di halaman pesanan begitu pembayaranmu dikonfirmasi",
+      price: 35_000,
+      link: { label: "Unduh buku resep (PDF, 24 halaman)", url: "https://example.com/demo/buku-resep-bekal-seminggu.pdf" },
+      note: "Simpan filenya di HP supaya bisa dibuka tanpa internet. Kalau tautannya bermasalah, balas lewat WhatsApp toko.",
+      reviews: [
+        { rating: 5, body: "Daftar belanjanya yang paling kepakai. Hari Minggu sekali jalan, seminggu beres." },
+        { rating: 4, body: "Resepnya gampang. Fotonya kurang banyak." },
+        { rating: 5, body: "Selesai bayar langsung bisa diunduh." },
+      ],
     },
     reviews: [
       { product: "dimsum-ayam-udang", rating: 5, body: "Udangnya kerasa, tidak cuma nama. Sausnya diminta anak-anak terus.", reply: "Alhamdulillah kalau cocok, Bun. Lain kali kami lebihkan sausnya ya." },
@@ -985,6 +1002,15 @@ export const DEMO_STORES: DemoStore[] = [
       ],
       orderTitle: "Pilih ukuran pot",
       orderNote: "Pot 15 cm tingginya kira-kira 35 cm, pot 20 cm kira-kira 55 cm.",
+    },
+    digital: {
+      title: "Panduan Tanaman Dalam Rumah (PDF)",
+      slug: "panduan-tanaman-dalam-rumah",
+      description: "Kapan disiram, ditaruh di mana, dan tanda-tanda tanaman minta tolong.\n\n- 18 halaman, satu halaman per tanaman\n- Jadwal siram yang bisa ditempel di kulkas\n- Tautan unduh muncul di halaman pesanan begitu pembayaranmu dikonfirmasi",
+      price: 29_000,
+      link: { label: "Unduh panduan (PDF, 18 halaman)", url: "https://example.com/demo/panduan-tanaman-dalam-rumah.pdf" },
+      note: "Jadwal siramnya ada di halaman terakhir.",
+      reviews: [{ rating: 5, body: "Jadwal siramnya sudah ditempel di kulkas. Calathea saya akhirnya tidak kering lagi." }],
     },
     reviews: [
       { product: "monstera-deliciosa", rating: 5, body: "Dikirimi foto dulu sebelum berangkat, dan yang datang memang itu. Bungkusnya rapi.", reply: "Terima kasih! Seminggu pertama jangan dipindah pot dulu ya." },
