@@ -16,10 +16,10 @@ All active tasks in the 2026-11-14/15 direction work order (`T-100` to `T-117`, 
 
 | Group | Tasks |
 |---|---|
-| On `main` and staging, not in production | T-223 to T-234 (the deploy waits for the owner) |
+| On `main` and staging, not in production | T-223 to T-234 and T-236 to T-239 (the deploy waits for the owner) |
 | Waits for one answer or acceptance of the owner or an adviser | T-33, T-45, T-86 |
 | Waits for a step in production or with a provider | T-6 (Mengantar sandbox pass), T-50 (first subscription payment), T-73 (mail proof), T-74 (retention periods), T-79 (outside alarm, key copies), T-94 (HSTS) |
-| Work left to build | T-238 (waits for its review), T-235 (small findings), T-59 (role contract step, staff invitation; T-2 and T-17 end with it), T-3, T-9, T-16, T-52, T-63, T-65, T-68, T-71, T-87, T-91 |
+| Work left to build | T-241 (Mengantar account on request, against a fake), T-235 (small findings), T-59 (role contract step, staff invitation; T-2 and T-17 end with it), T-3, T-9, T-16, T-52, T-63, T-65, T-68, T-71, T-87, T-91 |
 | Buyer portal | T-58 (planned); T-57 and slices B and C of T-72 wait for it |
 | Built, off until the owner sets a token | T-15 (sellers' own domains; the fallback origin on Cloudflare is active since 2026-12-31) |
 
@@ -3990,13 +3990,13 @@ Source: [ADR-0013](adr/ADR-0013-seller-owned-shipping-and-payment-accounts.md), 
 - Done when: each has a test that failed before its repair, or a line that says why it stays.
 
 ### T-238 — A cancelled order gives its flash sale quota back
-- Status: In progress: built, waits for an independent review (2027-01-01, owner decision D-133)
+- Status: Done 2027-01-01 (owner decision D-133), #108; on staging, where a cancelled order gave its piece back
 - Primary requirement: PR-26
 - Risk Level: R3
 - Scope: migration `t238_flash_quota` (`flash_sale_redemption.released_at`, its guard, the trigger that lowers `sold_count`), `releaseFlash` in both status writers, the lock order of the buyer's own cancellation, and the two sentences about quota in the promotion form. No backfill; the voucher rule stays (D-124).
 - Constraints: D-133, D-117, D-124; the app role cannot lower `sold_count` or release a live order; a cancellation never fails because a price changed; locks as in checkout: promotion lock, flash sale rows by variant, voucher, stock.
 - Done when: `t238-flash-quota.test.ts` and the flash sale test in `t88-unpaid-expiry.test.ts` pass, each invariant failed a named test when it was broken on purpose, the migration ran on a copy with data, and the review has no open finding.
-- Left: the independent review.
+- Review: one independent pass, changes required; the four findings are repaired, the repairs were not reviewed again (owner decision).
 
 ### T-240 — The old Partner code and its detail leave the public repository
 - Status: Done 2027-01-01 (owner decision D-134)
@@ -4017,10 +4017,11 @@ Source: [ADR-0013](adr/ADR-0013-seller-owned-shipping-and-payment-accounts.md), 
 - Waits for the owner: the conditions of ADR-0018 before the first call.
 
 ### T-239 — No store is registered with the courier aggregator by itself
-- Status: Built 2027-01-01 (owner request), #107; reviewed once, findings repaired; the merge waits for the owner
+- Status: Done 2027-01-01 (owner request), #107; on staging, where the 8 waiting rows were closed and every active account stayed
+- Review: two independent passes, changes required both times; every finding is repaired or answered, and the repairs of the second pass were not reviewed again (owner decision).
 - Primary requirement: PR-24
 - Risk Level: R3
-- Scope: migration `0076` stops giving a new store a waiting Partner row and closes the rows that still wait (`disabled`, which the database never lets go back); the two schedules that registered every store and compared the list are gone. An operator can still recover an account that exists. Nothing changes for a store on its own account.
+- Scope: migration `0076` stops giving a new store a waiting Partner row and closes the rows that still wait (`disabled`, which the database never lets go back); the two schedules that registered every store and compared the list are gone. Nothing changes for a store on its own account.
 - Why: the schedules did nothing only because no live connection existed. The first one installed would have registered every store without asking its owner.
 - Done when: `packages/db/test/t239-no-auto-partner.test.ts` passes: it runs the migration itself; on a copy with 626 orders the migration changes no active account.
 
