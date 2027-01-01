@@ -102,6 +102,8 @@ export const storeMengantarRequest = pgTable("store_mengantar_request", {
   resultCode: text("result_code"),
   resultField: text("result_field", { enum: ["name", "email", "phone"] }),
   providerAccountId: text("provider_account_id"),
+  /** What the seller login may know of the line above: an account was opened, not which. */
+  hasAccount: boolean("has_account").generatedAlwaysAs(sql`provider_account_id is not null`).notNull(),
   connectedAt: at("connected_at"),
   createdAt: at("created_at").notNull().defaultNow(),
   updatedAt: at("updated_at").notNull().defaultNow(),

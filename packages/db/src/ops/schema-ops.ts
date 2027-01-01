@@ -150,6 +150,7 @@ export const FOUR_EYES_MATRIX = [
   { actionKey: "providers.rotate", capability: "providers.manage", phase: "P1", active: true },
   // T-106 (ADR-0013 decision 34): switching production calls on seller provider keys ON (target id = the provider; the same row serves T-105's Mengantar switch).
   { actionKey: "providers.production_on", capability: "providers.manage", phase: "P1", active: true },
+  { actionKey: "providers.account_requests_on", capability: "providers.manage", phase: "P1", active: true },
   { actionKey: "mfa.reset", capability: "accounts.support", phase: "P1", active: true },
   // T-63: the staff-target variant of the IAM-15 `mfa.reset` row (capability `staff.manage`, never `accounts.*`).
   { actionKey: "staff.mfa_reset", capability: "staff.manage", phase: "P1", active: true },
@@ -185,6 +186,7 @@ export const APPROVAL_ACTION_LABEL: Record<string, string> = {
   "billing.vip": "Pemberian VIP (toko gratis)",
   "providers.rotate": "Penggantian kunci penyedia",
   "providers.production_on": "Pembukaan panggilan produksi penyedia",
+  "providers.account_requests_on": "Pembukaan pembuatan akun Mengantar untuk toko",
   "grant.sensitive": "Pemberian izin sensitif staf",
   "breakglass.approve": "Pemberian akses darurat (break-glass)",
   "mfa.reset": "Reset verifikasi dua langkah pemilik toko atau afiliator",

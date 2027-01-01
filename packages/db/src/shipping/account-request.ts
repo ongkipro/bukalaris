@@ -7,6 +7,7 @@ import { consumeSellerStepUp } from "../ledger/stepup.ts";
 import { backoffMs, enqueue } from "../ops/jobs/jobs.ts";
 import { DomainError, requireCap, requireRead, type SellerScope } from "../platform/scoped.ts";
 import { assertSellerTermsAccepted } from "../platform/terms.ts";
+import { surfaceOriginsFromEnv } from "../platform/host.ts";
 import { withStore } from "../platform/tenant.ts";
 import { auditLog, job, membership, store, user } from "../schema.ts";
 import { FakeMengantarAccounts, type AccountRefusal, type MengantarAccountPort } from "./mengantar/account-port.ts";
@@ -30,6 +31,11 @@ const SHIP = storeShippingAccount;
 export const MENGANTAR_REQUEST_JOB = "shipping.account_request";
 /** The version of the consent text the owner sees. A new text is a new number, and an old number is refused. */
 export const MENGANTAR_CONSENT_VERSION = 1;
+/** The two agreements of that version, each with its own box. A test pins the text to the number, so a changed word needs a new version. */
+export const MENGANTAR_CONSENT_TEXT = {
+  data: "Saya minta Bukalaris mengirim nama, nomor HP dan email di atas ke Mengantar untuk membuka akun Mengantar atas nama saya. Kunci akun itu disimpan Bukalaris dan dipakai untuk pengiriman toko ini. Saldo dan uang COD di akun itu milik saya.",
+  terms: "Saya sudah membaca dan setuju dengan Syarat dan Kebijakan Privasi Mengantar.",
+} as const;
 /** Bound to the action of a provider key; the subject keeps it apart from a pasted key and the webhook secret. */
 export const MENGANTAR_REQUEST_PROOF = { action: "integrations.provider_key", subjectId: "mengantar_request" } as const;
 /** Longer than one round of calls. Every adapter must time out well below it. */
@@ -49,7 +55,8 @@ const requestInput = z.strictObject({
   environment: z.enum(PROVIDER_ENVIRONMENTS, { error: "Pilih lingkungan: sandbox atau produksi." }),
   name: z.string().trim().min(3, "Nama minimal 3 karakter.").max(100, "Nama maksimal 100 karakter.").regex(/^[^\p{C}]+$/u, "Nama berisi karakter yang tidak bisa dipakai."),
   phone: z.string().max(40, "Nomor HP terlalu panjang."),
-  consent: z.literal(true, { error: "Centang persetujuan sebelum melanjutkan." }),
+  consent: z.literal(true, { error: "Centang persetujuan pengiriman data sebelum melanjutkan." }),
+  terms: z.literal(true, { error: "Centang persetujuan Syarat dan Kebijakan Privasi Mengantar sebelum melanjutkan." }),
   textVersion: z.literal(MENGANTAR_CONSENT_VERSION, { error: "Teks persetujuan sudah berubah. Muat ulang halaman lalu baca lagi." }),
 });
 
@@ -61,6 +68,20 @@ async function requestsStopped(exec: Executor): Promise<"paused" | "blocked" | n
 /** One writer at a time per store: two clicks, or a click beside a pasted key. */
 const lockRequests = (tx: Tx, storeId: number) => tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${`mengantar_request:${storeId}`}, 0))`);
 const openRequests = (tx: Tx, storeId: number) => tx.select(STATUS).from(REQ).where(and(eq(REQ.storeId, storeId), inArray(REQ.state, OPEN)));
+/**
+ * Starts the work on a request unless a job for it waits. One that runs may have decided to stop already, so it does not count; the claim keeps the
+ * wait the provider asked for. The row lock puts this before or after a claim as a whole: a claim that comes later reads what this transaction wrote.
+ */
+async function wake(tx: Tx, storeId: number, requestId: number): Promise<void> {
+  await tx.select({ id: REQ.id }).from(REQ).where(and(eq(REQ.storeId, storeId), eq(REQ.id, requestId))).for("update");
+  const [live] = await tx.select({ id: job.id }).from(job).where(and(eq(job.storeId, storeId), eq(job.kind, MENGANTAR_REQUEST_JOB), eq(job.status, "pending"), sql`${job.payload}->>'requestId' = ${String(requestId)}`)).limit(1);
+  if (!live) await enqueue(tx, { kind: MENGANTAR_REQUEST_JOB, storeId, key: `${requestId}:${randomUUID()}`, payload: { requestId } });
+}
+/** The ended requests that opened an account this owner still holds, newest first: same person, same verified address as in the consent. One that a pasted key closed counts too. */
+const ownConnected = (tx: Tx, scope: SellerScope) =>
+  tx.select({ id: REQ.id, environment: REQ.environment }).from(REQ).innerJoin(CONSENT, and(eq(CONSENT.storeId, REQ.storeId), eq(CONSENT.id, REQ.consentId)))
+    .innerJoin(user, and(eq(user.id, CONSENT.userId), eq(user.email, CONSENT.accountEmail), eq(user.emailVerified, true)))
+    .where(and(eq(REQ.storeId, scope.storeId), inArray(REQ.state, ["connected", "closed"]), REQ.hasAccount, eq(CONSENT.userId, scope.userId))).orderBy(desc(REQ.id));
 const audit = (tx: Tx, scope: SellerScope, action: string, requestId: number, reason: string) =>
   tx.insert(auditLog).values({ storeId: scope.storeId, actorUserId: scope.userId, actorCapability: "integrations.manage", action, subjectKind: "mengantar_request", subjectId: String(requestId), accessLevel: "write", outcome: "allowed", reason });
 
@@ -81,10 +102,7 @@ export async function requestMengantarAccount(scope: SellerScope, raw: unknown, 
     const open = rows.find((r) => r.environment === input.environment) ?? rows.find((r) => r.state !== "restricted");
     if (open) {
       if (open.environment !== input.environment) throw new DomainError("request_open", "Masih ada permintaan akun kurir di lingkungan lain. Selesaikan atau batalkan dulu.");
-      if (!stopped && open.state !== "restricted") {
-        const [live] = await tx.select({ id: job.id }).from(job).where(and(eq(job.storeId, scope.storeId), eq(job.kind, MENGANTAR_REQUEST_JOB), inArray(job.status, ["pending", "running"]), sql`${job.payload}->>'requestId' = ${String(open.id)}`)).limit(1);
-        if (!live) await enqueue(tx, { kind: MENGANTAR_REQUEST_JOB, storeId: scope.storeId, key: `${open.id}:${randomUUID()}`, payload: { requestId: open.id } });
-      }
+      if (!stopped && open.state !== "restricted") await wake(tx, scope.storeId, open.id);
       return open;
     }
     if (stopped) throw new DomainError("requests_off", "Pembuatan akun kurir sedang tidak tersedia. Kamu tetap bisa menempel kunci dari akunmu sendiri.");
@@ -94,6 +112,8 @@ export async function requestMengantarAccount(scope: SellerScope, raw: unknown, 
     await assertSellerTermsAccepted(tx, scope.storeId);
     const [account] = await tx.select({ status: SHIP.status }).from(SHIP).where(and(eq(SHIP.storeId, scope.storeId), eq(SHIP.kind, "seller_owned")));
     if (account?.status === "active") throw new DomainError("already_connected", "Toko ini sudah terhubung ke akun kurir.");
+    // The account of that address exists already: a second request would only be told so. Its key is fetched again instead.
+    if ((await ownConnected(tx, scope)).some((r) => r.environment === input.environment)) throw new DomainError("reconnect_instead", "Akun Mengantar tokomu sudah pernah dibuat. Pakai Sambungkan lagi.");
     if (!account) await assertCutover(tx, scope.storeId, input.environment);
     const [me] = await tx.select({ email: user.email, verified: user.emailVerified }).from(user).where(eq(user.id, scope.userId));
     if (!me?.verified) throw new DomainError("email_unverified", "Verifikasi dulu email akunmu. Akun kurir hanya dibuat dengan email yang terbukti milikmu.");
@@ -121,16 +141,78 @@ async function assertCutover(tx: Tx, storeId: number, environment: "sandbox" | "
     });
 }
 
+export type MengantarAccountView = {
+  connected: boolean;
+  /** The rest is for the owner only. */
+  available?: boolean;
+  /** The stored key came from a request, not from a pasted key. */
+  viaRequest?: boolean;
+  /** The newest request, and its login e-mail when this owner made it. */
+  request?: (MengantarRequestStatus & { email: string | null }) | null;
+  /** Where `reconnectMengantarAccount` would be accepted now. */
+  reconnect?: ("sandbox" | "production")[];
+};
 /** What the seller may know. Staff see only whether the store is connected. */
-export async function mengantarAccountRequest(scope: SellerScope): Promise<{ connected: boolean; available?: boolean; request?: MengantarRequestStatus | null }> {
+export async function mengantarAccountRequest(scope: SellerScope): Promise<MengantarAccountView> {
   requireRead(scope, "shipping.read");
   return withStore(scope.exec, scope.storeId, async (tx) => {
-    const [account] = await tx.select({ status: SHIP.status }).from(SHIP).where(and(eq(SHIP.storeId, scope.storeId), eq(SHIP.kind, "seller_owned")));
+    const [account] = await tx.select({ status: SHIP.status, via: SHIP.connectedVia, environment: SHIP.environment }).from(SHIP).where(and(eq(SHIP.storeId, scope.storeId), eq(SHIP.kind, "seller_owned")));
     const connected = account?.status === "active";
     if (scope.role !== "owner") return { connected };
-    const [request] = await tx.select(STATUS).from(REQ).where(eq(REQ.storeId, scope.storeId)).orderBy(desc(REQ.id)).limit(1);
-    return { connected, available: (await requestsStopped(tx)) === null, request: request ?? null };
+    const [row] = await tx.select({ ...STATUS, by: CONSENT.userId, sent: CONSENT.accountEmail }).from(REQ).innerJoin(CONSENT, and(eq(CONSENT.storeId, REQ.storeId), eq(CONSENT.id, REQ.consentId))).where(eq(REQ.storeId, scope.storeId)).orderBy(desc(REQ.id)).limit(1);
+    const available = (await requestsStopped(tx)) === null;
+    const viaRequest = connected && account?.via === "request";
+    const reconnect = !available || (connected && !viaRequest) || (await openRequests(tx, scope.storeId)).length > 0 ? [] : (await ownConnected(tx, scope)).map((r) => r.environment).filter((e) => !connected || e === account?.environment);
+    if (!row) return { connected, available, viaRequest, request: null, reconnect };
+    const { by, sent, ...request } = row;
+    return { connected, available, viaRequest, request: { ...request, email: by === scope.userId ? sent : null }, reconnect: [...new Set(reconnect)] };
   });
+}
+
+const reconnectInput = z.strictObject({ environment: z.enum(PROVIDER_ENVIRONMENTS), requestProofId: z.string(), keyProofId: z.string() });
+/**
+ * Fetches the current key of the account this owner had opened: after the key changed at Mengantar, or after the owner removed it here. The stored
+ * key goes first, with its own step-up, in the same transaction; the worker then fills the empty account as the first time. So the worker still
+ * never replaces a key, and a pasted one is never touched: it has to be removed by the owner before.
+ */
+export async function reconnectMengantarAccount(scope: SellerScope, raw: unknown): Promise<void> {
+  requireCap(scope, "integrations.manage");
+  const input = reconnectInput.parse(raw);
+  await withStore(scope.exec, scope.storeId, async (tx) => {
+    await lockRequests(tx, scope.storeId);
+    if (await requestsStopped(tx)) throw new DomainError("requests_off", "Menyambungkan lagi sedang tidak tersedia. Kamu tetap bisa menempel kunci dari akunmu sendiri.");
+    await sellerTransport(tx, input.environment); // before the stored key goes: a closed gate must not cost the store its connection
+    const [s] = await tx.select({ status: store.status }).from(store).where(eq(store.id, scope.storeId));
+    if (s?.status !== "active") throw new DomainError("store_inactive", "Toko ini sedang tidak aktif.");
+    if ((await openRequests(tx, scope.storeId)).length > 0) throw new DomainError("request_open", "Masih ada permintaan akun yang berjalan. Tunggu sampai selesai.");
+    const mine = (await ownConnected(tx, scope)).find((r) => r.environment === input.environment);
+    if (!mine) throw new DomainError("no_account", "Tidak ada akun Mengantar yang kamu buat lewat Bukalaris dengan email masukmu sekarang. Tempel kunci dari akunmu.");
+    const [account] = await tx.select({ status: SHIP.status, via: SHIP.connectedVia, environment: SHIP.environment }).from(SHIP).where(and(eq(SHIP.storeId, scope.storeId), eq(SHIP.kind, "seller_owned"))).for("update");
+    if (account?.status === "active") {
+      if (account.via !== "request" || account.environment !== input.environment) throw new DomainError("own_key", "Toko ini memakai kunci lain. Hapus dulu kunci itu kalau mau memakai akun yang dibuatkan.");
+      await (await providerAccounts()).removeStoredKey(tx, scope, "mengantar", input.keyProofId);
+    }
+    await consumeSellerStepUp(tx, scope, input.requestProofId, MENGANTAR_REQUEST_PROOF);
+    await tx.update(REQ).set({ state: "key_pending", stepUpRef: input.requestProofId, generation: sql`${REQ.generation} + 1`, updatedAt: now() }).where(and(eq(REQ.storeId, scope.storeId), eq(REQ.id, mine.id)));
+    await audit(tx, scope, "courier_account.request.reconnect", mine.id, `environment=${input.environment}`);
+    await wake(tx, scope.storeId, mine.id);
+  });
+}
+
+/** "Cek lagi": starts the work again on a request that still waits but has no job left. Sends nothing itself and skips no wait. */
+export async function wakeMengantarRequest(scope: SellerScope): Promise<void> {
+  requireCap(scope, "integrations.manage");
+  await withStore(scope.exec, scope.storeId, async (tx) => {
+    await lockRequests(tx, scope.storeId);
+    if (await requestsStopped(tx)) throw new DomainError("requests_off", "Pembuatan akun sedang dihentikan sementara. Permintaanmu tetap tersimpan dan dilanjutkan otomatis.");
+    for (const r of await openRequests(tx, scope.storeId)) if (r.state !== "restricted") await wake(tx, scope.storeId, r.id);
+  });
+}
+
+/** In the transaction of an operator who opens or resumes the requests: what waited goes on, without its owner having to come back. */
+export async function wakeOpenRequests(tx: Tx): Promise<void> {
+  if (await requestsStopped(tx)) return; // resumed while the switch is closed, or opened while Mengantar still refuses
+  for (const r of await tx.select({ id: REQ.id, storeId: REQ.storeId }).from(REQ).where(and(inArray(REQ.state, OPEN), ne(REQ.state, "restricted"))).orderBy(REQ.id)) await wake(tx, r.storeId, r.id);
 }
 
 /** Only before the first call: after it an account may exist. Works while billing is read-only, like every other way to take access away. */
@@ -164,8 +246,8 @@ let port: MengantarAccountPort | null = null;
 /** Test seam, and the place where the private adapter is installed. */
 export function setMengantarAccountPort(p: MengantarAccountPort | null): void { port = p; }
 let localFake: FakeMengantarAccounts | undefined;
-/** Outside production the fake; in production nothing until an adapter is installed. */
-export const mengantarAccountPort = (): MengantarAccountPort | null => port ?? (process.env.NODE_ENV === "production" ? null : (localFake ??= new FakeMengantarAccounts()));
+/** The fake only where the other fakes of sellers' providers may run (`fakeCheckAllowed`: outside production, or the loopback harness); else nothing until an adapter is installed. */
+export const mengantarAccountPort = async (): Promise<MengantarAccountPort | null> => port ?? ((await providerAccounts()).fakeCheckAllowed(null) ? (localFake ??= new FakeMengantarAccounts()) : null);
 
 /** `retryAfterMs`: this round is not the last one. Without it the job is done, whatever the state says. */
 export type RequestRound = { state: MengantarRequestState | "gone" | "superseded"; stopped?: string; retryAfterMs?: number };
@@ -207,6 +289,7 @@ async function claim(db: Db, requestId: number, p: MengantarAccountPort | null):
     if (why) return stop(why);
     const end = async (state: "closed" | "restricted", code: string): Promise<RequestRound> => {
       await tx.update(REQ).set({ state, resultCode: code, generation: r.generation + 1, updatedAt: now() }).where(eq(REQ.id, r.id));
+      await tellOwners(tx, r, state, code);
       return { state };
     };
     const [account] = await tx.select({ status: SHIP.status, revision: SHIP.revision }).from(SHIP).where(and(eq(SHIP.storeId, r.storeId), eq(SHIP.kind, "seller_owned")));
@@ -223,6 +306,18 @@ async function claim(db: Db, requestId: number, p: MengantarAccountPort | null):
 async function settle(exec: Executor, c: Claim, set: Partial<Record<keyof typeof REQ.$inferInsert, unknown>>): Promise<boolean> {
   const rows = await exec.update(REQ).set({ leaseUntil: null, updatedAt: now(), ...set } as Partial<typeof REQ.$inferInsert>).where(and(eq(REQ.id, c.id), eq(REQ.generation, c.generation), inArray(REQ.state, OPEN))).returning({ id: REQ.id });
   return rows.length === 1;
+}
+
+/** The request ended or stopped without an account the store can use, while its owner was away. No identity, key or provider text in the mail. */
+async function tellOwners(tx: Tx, r: { storeId: number; storeName: string }, state: MengantarRequestState, code: string | null): Promise<void> {
+  const what = state === "email_taken" ? "Email masukmu sudah terdaftar di Mengantar. Masuk ke akun itu, lalu tempel kuncinya di Bukalaris."
+    : state === "needs_input" ? "Ada data yang ditolak Mengantar. Periksa lagi datanya, lalu kirim permintaan baru."
+    : state === "restricted" ? "Permintaan ini perlu dicek oleh tim Bukalaris. Hubungi kami, atau tempel kunci dari akun Mengantar milikmu sendiri."
+    : state === "closed" && code === "owner_changed" ? "Pemilik toko atau email masuknya berubah, jadi permintaan ini dihentikan."
+    : null;
+  if (!what) return;
+  const { notifyOwners } = await import("../ops/jobs/notify.ts");
+  await notifyOwners(tx, r.storeId, `Akun Mengantar toko ${r.storeName} belum terhubung`, `${what}\n\nBuka halaman Pembayaran & kurir: ${surfaceOriginsFromEnv(process.env).appOrigin}/seller/payments?buka=mengantar#mengantar`);
 }
 
 /** What `result_code` can hold; any other code is only "it did not connect". */
@@ -250,9 +345,9 @@ const requesterIsOwner = async (tx: Tx, r: { storeId: number; userId: string; em
   (await tx.select({ id: user.id }).from(user).innerJoin(membership, and(eq(membership.userId, user.id), eq(membership.storeId, r.storeId), eq(membership.role, "owner"))).where(and(eq(user.id, r.userId), eq(user.email, r.email), eq(user.emailVerified, true)))).length > 0;
 
 /** One round of a request: look up, open, prove the account is ours, fetch its key, connect. Every provider call is outside a transaction. */
-export async function runMengantarRequest(db: Db, requestId: number, p: MengantarAccountPort | null = mengantarAccountPort()): Promise<RequestRound> {
+export async function runMengantarRequest(db: Db, requestId: number, p?: MengantarAccountPort | null): Promise<RequestRound> {
   try {
-    return await round(db, requestId, p);
+    return await round(db, requestId, p === undefined ? await mengantarAccountPort() : p);
   } catch (err) {
     throw new MengantarRequestFailed(err);
   }
@@ -262,7 +357,12 @@ async function round(db: Db, requestId: number, p: MengantarAccountPort | null):
   const claimed = await claim(db, requestId, p);
   if (!("externalId" in claimed) || !p) return claimed as RequestRound;
   const c = claimed;
-  const done = async (state: MengantarRequestState, set: Parameters<typeof settle>[2] = {}): Promise<RequestRound> => ((await settle(db, c, { state, ...set })) ? { state } : { state: "superseded" });
+  const done = async (state: MengantarRequestState, set: Parameters<typeof settle>[2] = {}): Promise<RequestRound> =>
+    db.transaction(async (tx) => {
+      if (!(await settle(tx, c, { state, ...set }))) return { state: "superseded" };
+      await tellOwners(tx, c, state, (set.resultCode as string | undefined) ?? null);
+      return { state };
+    });
   /** Writes which account this request has; the index decides when two requests are told the same one at the same time. */
   const keep = async (id: string, state: MengantarRequestState, set: Parameters<typeof settle>[2]): Promise<RequestRound> => {
     try {
@@ -288,6 +388,7 @@ async function round(db: Db, requestId: number, p: MengantarAccountPort | null):
         // About Bukalaris, not about this store: its attempt does not count, and every other request stops at its next claim.
         // Only while the claim is current: an old answer does not stop everybody again after the stop was cleared.
         const ended = await db.transaction(async (tx): Promise<RequestRound> => {
+          await tx.select({ p: providerLiveSetting.provider }).from(providerLiveSetting).where(eq(providerLiveSetting.provider, "mengantar")).for("update"); // the order of the operator's switch: the setting, then the requests
           if (!(await settle(tx, c, { state: known(), resultCode: "blocked", attempts: c.attempts - 1 }))) return { state: "superseded" };
           await tx.update(providerLiveSetting).set({ accountRequestsBlockedAt: sql`coalesce(${providerLiveSetting.accountRequestsBlockedAt}, now())` }).where(eq(providerLiveSetting.provider, "mengantar"));
           return { state: known(), stopped: "blocked" };

@@ -2094,3 +2094,17 @@ The owner said yes to the recommendation of the Round 4 research.
 
 Changes: D-31 item 1; D-80 item 2 for this feature only; T-118 becomes "remove the old model, keep the narrow new connection".
 To reverse: do not build or switch on the onboarding. The removed code is in the history; ADR-0007 says why it should not return.
+
+## D-135 — How a store asks for, leaves and reconnects its Mengantar account (2027-01-01, T-241 part 2)
+
+Product choices inside ADR-0018, taken on the standing instruction to choose and record.
+
+1. A store without a key sees two equal ways on `/seller/payments`: ask Bukalaris to open an account, or paste its own key. The second never depends on the switch.
+2. The consent has two parts that are both ticked: which data is sent, and the terms. The words are pinned to their version by a test; new words need a new version.
+3. Disconnecting removes the key here and leaves the account at Mengantar. Connecting it again is for the owner who asked, while the login e-mail is still the same. It takes one step-up for the request and one for the key. Any other owner pastes the key.
+4. An owner who already had an account opened for this address is sent to "Sambungkan lagi" instead of getting a second one, also when a pasted key closed that request. The database refuses the second request as well.
+5. Opening accounts is turned on by two operators and turned off by one, with a reason. Turning it on takes up the requests that waited.
+6. The e-mail of a request is shown to the owner who gave it, not to another owner of the store.
+
+Why: a second account for one address splits the seller's balance and history, and a switch that stops something must be quick while one that starts it must not.
+To reverse: leave the switch off. The rule of item 3 is one block in `mengantar_request_guard` (migration `0078`); a later migration can take it out, and the store then pastes its key.

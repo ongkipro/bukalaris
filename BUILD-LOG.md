@@ -3643,3 +3643,17 @@ the one failure was the sign-in limit above. Screens were read at 320 px and des
 - Owner request: open staging on a phone without typing the password. `scripts/staging.sh link` prints a secret link; opened once, it gives that browser a signed cookie for 30 days (`scripts/staging-gateway.mjs`). Everyone else still gets 401, the password still works, and another key ends every browser. No application code and nothing of production changed.
 - Test `scripts/staging-gateway.test.mjs` (7, part of `pnpm ops:check`). Broken once on purpose, each time it failed: no signature check, no expiry, any key accepted, the empty key not switching it off, the cookie passed to the app, no `HttpOnly`, the address logged.
 - No independent review was run.
+
+## 2027-01-01 — T-241 part 2: the seller screen, connecting again and the switch
+
+- Migration `0078`, the request on `/seller/payments`, `reconnectMengantarAccount`, the switch for opening accounts in `/admin/shipping`, and a mail when a request ends without an account (D-135). Against the fake only: no call left this machine.
+- `t241-mengantar-request.test.ts`: 54 passed. 18 rules taken out one at a time, and each time a test failed: a reconnect without its step-up, with a step-up of another subject, with a key still stored, with the generation not raised, by another owner, after the login e-mail changed, or while the switch is off; a pasted key given up; a second account for one address; the terms not ticked; the words of the consent changed without a new version; the switch turned on without the approval, or over a change of another operator; the waiting requests not taken up; the fake in production by its flag alone; the owner not told; the e-mail shown to another owner; a second job by "Cek lagi".
+- Independent review of part 2 (`ai-ask review claude`, one pass over the migration, the services and the server actions, 2027-01-01): changes required. Repaired, each with a test that failed when the rule was taken out (8 rules):
+  - a job that was about to stop counted as work, so a request could be left without one after the switch went on or after connecting again; only a waiting job counts now, and the wake-up and the claim take the same row lock;
+  - a request that was closed after its account was opened (a key pasted meanwhile, or a change of owner) was forgotten, and the same address could get a second account; it is connected again now, and the database refuses a second request;
+  - the database did not see a key that was being pasted at the same moment;
+  - connecting again without a stored key left one unused step-up behind.
+  Also: resuming while the switch is closed starts nothing, the operator action refuses an unknown choice, and the removal of a key asks for the capability itself.
+- Not changed: a form that is refused after its code was right has used that code and leaves its step-up until it expires, as on every other form of this page. It belongs to the same session, and every new form makes its own.
+- Answered from the code outside the packet: the fake runs in production only with its flag and on loopback addresses (`fakeCheckAllowed`), and only an owner holds `integrations.manage`.
+- Browser: `t241-mengantar-account.spec.ts` at desktop and 320 px, 6 passed; t48, t105, shipping, t113, t116 at 320 px and t104, passed. The first run found a copy button of 24 px on a phone and a folding arrow that stood above a long title; both repaired (`disclosure.tsx` is shared).

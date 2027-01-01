@@ -176,6 +176,7 @@ export * from "./ops/console-issue-health.ts";
 export * from "./ops/affiliate-arrears.ts";
 export { ISSUE_STATUSES, ISSUE_CATEGORIES, ISSUE_SEVERITIES } from "./ops/schema-console.ts";
 export { ACCOUNT_STATES, sellerShippingAccounts, shippingAccountHealth } from "./shipping/accounts.ts";
+export { cancelMengantarRequest, MENGANTAR_CONSENT_TEXT, MENGANTAR_CONSENT_VERSION, MENGANTAR_REQUEST_PROOF, mengantarAccountRequest, reconnectMengantarAccount, requestMengantarAccount, wakeMengantarRequest, type MengantarAccountView, type MengantarRequestStatus } from "./shipping/account-request.ts"; // T-241
 export * from "./shipping/policy.ts";
 export * from "./shipping/reconciliation.ts";
 export * from "./shipping/copy.ts";

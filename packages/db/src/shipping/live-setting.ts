@@ -1,4 +1,4 @@
-import { eq, sql } from "drizzle-orm";
+import { asc, count, eq, inArray, sql } from "drizzle-orm";
 import { z } from "zod";
 import type { Tx } from "../client.ts";
 import { hasPlatformCap, requirePlatformCap } from "../ops/capabilities.ts";
@@ -6,7 +6,10 @@ import { consoleMutation } from "../ops/console.ts";
 import { approvedRequest, consumeApproval, liveApproval, payloadHash, requestApproval } from "../ops/capabilities-approvals.ts";
 import type { ShippingRequest } from "./policy.ts";
 import { DomainError, type OperatorScope } from "../platform/scoped.ts";
+import { store } from "../schema.ts";
 import { assertSellerTermsReviewed } from "../platform/terms.ts";
+import { wakeOpenRequests } from "./account-request.ts";
+import { MENGANTAR_REQUEST_STATES, storeMengantarRequest, type MengantarRequestState } from "./schema-accounts.ts";
 import { providerLiveSetting } from "./schema-shipping.ts";
 
 // T-105 (ADR-0013 decision 34, C-P4): the Mengantar production switch in the Owner console (SA-07). Off by default (no row = off); it can be
@@ -100,5 +103,79 @@ export async function setMengantarProductionCalls(op: OperatorScope, raw: unknow
       await consumeApproval(tx, op, { approvalId: input.approvalId, actionKey: PRODUCTION_ON_ACTION, targetKind: "provider_production_switch", targetId: "mengantar", payloadSha256: payloadHash(productionOnPayload(row)) });
     }
     await tx.update(providerLiveSetting).set({ productionEnabled: input.enabled, revision: input.revision + 1, updatedBy: op.userId, updatedAt: sql`now()` }).where(eq(providerLiveSetting.provider, "mengantar"));
+  });
+}
+
+// ── T-241 (ADR-0018 decision 10): the switch for accounts that stores ask Bukalaris to open ─────────────────────────
+// Separate from the one above: sellers' own keys work whatever this says. Opening takes two operators, closing and resuming one.
+const ACCOUNT_REQUESTS_ON = { actionKey: "providers.account_requests_on", targetKind: "provider_account_requests_switch", targetId: "mengantar" } as const;
+const accountRequestsPayload = z.strictObject({ provider: z.literal("mengantar"), accountRequestsOpen: z.literal(true), revision: z.number().int().nonnegative() });
+const WAITING = ["queued", "unknown", "key_pending", "restricted"] as const satisfies readonly (typeof MENGANTAR_REQUEST_STATES)[number][];
+
+export type AccountRequestsSetting = {
+  open: boolean;
+  /** Mengantar refused Bukalaris itself: every request waits until an operator resumes. */
+  blockedAt: Date | null;
+  revision: number;
+  mayAsk: boolean;
+  request: ShippingRequest<{ revision: number }> | null;
+  /** The requests that are not finished, the oldest first, at most 50. */
+  waiting: { id: number; storeId: number; storeName: string; environment: string; state: MengantarRequestState; resultCode: string | null; attempts: number; createdAt: Date }[];
+  waitingTotal: number;
+};
+export async function mengantarAccountRequestsSetting(op: OperatorScope): Promise<AccountRequestsSetting> {
+  await requirePlatformCap(op, "shipping.manage");
+  const R = storeMengantarRequest;
+  const [row] = await op.exec.select({ open: providerLiveSetting.accountRequestsOpen, blockedAt: providerLiveSetting.accountRequestsBlockedAt, revision: providerLiveSetting.revision }).from(providerLiveSetting).where(eq(providerLiveSetting.provider, "mengantar"));
+  const waiting = await op.exec.select({ id: R.id, storeId: R.storeId, storeName: store.name, environment: R.environment, state: R.state, resultCode: R.resultCode, attempts: R.attempts, createdAt: R.createdAt }).from(R).innerJoin(store, eq(store.id, R.storeId)).where(inArray(R.state, [...WAITING])).orderBy(asc(R.id)).limit(50);
+  const [total] = await op.exec.select({ n: count() }).from(R).where(inArray(R.state, [...WAITING]));
+  const mayAsk = await hasPlatformCap(op, "providers.manage");
+  const r = mayAsk ? await liveApproval(op, ACCOUNT_REQUESTS_ON) : null;
+  const asked = accountRequestsPayload.safeParse(r?.payload);
+  const revisionNow = row?.revision ?? 0;
+  return { open: row?.open ?? false, blockedAt: row?.blockedAt ?? null, revision: revisionNow, mayAsk, waiting, waitingTotal: total!.n,
+    request: r && asked.success ? { id: r.id, step: r.step, status: r.status, reason: r.reason, asked: asked.data, stale: asked.data.revision !== revisionNow } : null };
+}
+
+/** Step 1 of opening; a second operator decides in the approvals screen. */
+export async function requestMengantarAccountRequestsOn(op: OperatorScope, raw: unknown): Promise<{ approvalId: number }> {
+  await requirePlatformCap(op, "shipping.manage");
+  const input = requestInput.parse(raw);
+  const current = await mengantarAccountRequestsSetting(op);
+  if (current.revision !== input.revision) throw new DomainError("conflict", "Pengaturan berubah; muat ulang halaman sebelum mengajukan.");
+  if (current.open) throw new DomainError("conflict", "Permintaan akun sudah dibuka.");
+  const request = await requestApproval(op, { ...ACCOUNT_REQUESTS_ON, payload: { provider: "mengantar", accountRequestsOpen: true, revision: input.revision }, reason: input.reason });
+  return { approvalId: request.id };
+}
+
+const ACCOUNT_REQUESTS_CHANGE = { capability: "shipping.manage", targetKind: "provider_live_setting", targetId: "mengantar", reasonCode: "account_requests_switch" } as const;
+const writeAccountRequests = async (tx: Tx, op: OperatorScope, expected: number, set: Partial<typeof providerLiveSetting.$inferInsert>) => {
+  await lockedRow(tx, op.userId, expected);
+  await tx.update(providerLiveSetting).set({ ...set, revision: expected + 1, updatedBy: op.userId, updatedAt: sql`now()` }).where(eq(providerLiveSetting.provider, "mengantar"));
+};
+
+/** Step 2: the actor's own approved request, consumed once, bound to the revision it was asked at. Requests that waited go on. */
+export async function runApprovedMengantarAccountRequests(op: OperatorScope, approvalId: number): Promise<void> {
+  await requirePlatformCap(op, "shipping.manage");
+  const { payload, reason: why } = await approvedRequest(op.exec, op, approvalId, ACCOUNT_REQUESTS_ON, accountRequestsPayload);
+  await consoleMutation(op, { ...ACCOUNT_REQUESTS_CHANGE, action: "provider.account_requests.on", reason: why.slice(0, 300) }, async (tx) => {
+    await writeAccountRequests(tx, op, payload.revision, { accountRequestsOpen: true });
+    await consumeApproval(tx, op, { ...ACCOUNT_REQUESTS_ON, approvalId, payloadSha256: payloadHash(payload) });
+    await wakeOpenRequests(tx);
+  });
+}
+
+/** Immediate. A request that waits stays saved and goes on when the switch is opened again. */
+export async function closeMengantarAccountRequests(op: OperatorScope, raw: unknown): Promise<void> {
+  const input = requestInput.parse(raw);
+  await consoleMutation(op, { ...ACCOUNT_REQUESTS_CHANGE, action: "provider.account_requests.off", reason: input.reason }, (tx) => writeAccountRequests(tx, op, input.revision, { accountRequestsOpen: false }));
+}
+
+/** After a refusal of Bukalaris itself was solved with Mengantar. Opens nothing: the switch stays as it was. */
+export async function resumeMengantarAccountRequests(op: OperatorScope, raw: unknown): Promise<void> {
+  const input = requestInput.parse(raw);
+  await consoleMutation(op, { ...ACCOUNT_REQUESTS_CHANGE, action: "provider.account_requests.resume", reason: input.reason }, async (tx) => {
+    await writeAccountRequests(tx, op, input.revision, { accountRequestsBlockedAt: null });
+    await wakeOpenRequests(tx);
   });
 }

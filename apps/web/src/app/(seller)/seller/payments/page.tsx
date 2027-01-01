@@ -18,11 +18,12 @@ import { channelName } from "@/lib/billing";
 import { currentUser, sellerScope } from "@/lib/context";
 import { BANKS } from "@/lib/finance";
 import { tanggal, tanggalSaja } from "@/lib/format";
-import { BANK_ACCOUNT_MAX, can, gatewayEnabled, sellerBankTransfer, sellerPaymentPreferences, sellerProviderAccounts, sellerTermsStatus, type BankTransferState, type PaymentAccountDetails, type PaymentPreferences, type ProviderAccountView, type Readiness, type SellerTermsStatus } from "@bukalaris/db";
+import { BANK_ACCOUNT_MAX, can, gatewayEnabled, getStoreSettings, mengantarAccountRequest, sellerBankTransfer, sellerPaymentPreferences, sellerProviderAccounts, sellerTermsStatus, type BankTransferState, type MengantarAccountView, type PaymentAccountDetails, type PaymentPreferences, type ProviderAccountView, type Readiness, type SellerTermsStatus } from "@bukalaris/db";
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { acceptSellerTermsAction, addBankAccountAction, checkProviderNowAction, removeBankAccountAction, removeProviderKeyAction, saveBankTransferSettingsAction, savePaymentDetailsAction, savePaymentPreferencesAction, saveProviderKeyAction } from "./actions";
 import { Disclosure } from "@/components/disclosure";
+import { ConnectChoices, FirstLogin, ReconnectForm, RequestForm, RequestProgress, type Way } from "./mengantar-account";
 import { checkLabel, environmentLabel, feeBearerLabel, gapHref, gapLabel, providerName, savedLabel } from "./labels";
 
 export const metadata = { title: "Akun & rekening — Bukalaris" };
@@ -33,7 +34,7 @@ export const metadata = { title: "Akun & rekening — Bukalaris" };
 
 export default async function ProviderAccountsPage({ searchParams }: PageProps<"/seller/payments">) {
   const scope = await sellerScope();
-  const { error, saved, buka } = await searchParams;
+  const { error, saved, buka, cara } = await searchParams;
   if (!can(scope, "integrations.manage"))
     return (
       <section className="grid max-w-4xl gap-6">
@@ -42,12 +43,14 @@ export default async function ProviderAccountsPage({ searchParams }: PageProps<"
       </section>
     );
   const hasGateway = gatewayEnabled();
-  const [data, prefs, bank, terms, user] = await Promise.all([
+  const [data, prefs, bank, terms, user, courier, settings] = await Promise.all([
     sellerProviderAccounts(scope),
     hasGateway ? sellerPaymentPreferences(scope) : Promise.resolve(null),
     sellerBankTransfer(scope),
     sellerTermsStatus(scope),
     currentUser(),
+    mengantarAccountRequest(scope),
+    getStoreSettings(scope),
   ]);
   const mfa = !!user?.twoFactorEnabled;
   const savedKey = typeof saved === "string" ? saved : undefined;
@@ -86,6 +89,7 @@ export default async function ProviderAccountsPage({ searchParams }: PageProps<"
         <BankStep bank={bank} mfa={mfa} open={open === "rekening"} failed={failed === "rekening"} />
         <ProviderStep
           account={data.mengantar}
+          courier={{ view: courier, way: cara === "buat" || cara === "kunci" ? cara : undefined, name: user?.name ?? "", email: user?.email ?? "", verified: !!user?.emailVerified, phone: settings.whatsapp ?? "" }}
           mfa={mfa}
           readiness={data.readiness.shipping}
           open={open === "mengantar"}
@@ -147,10 +151,17 @@ const TurnOnMfa = ({ to }: { to: string }) => (
   </p>
 );
 
-function ProviderStep({ account, mfa, readiness, title, intro, open, failed, children }: { account: ProviderAccountView; mfa: boolean; readiness: Readiness; title: string; intro: string; open: boolean; failed: boolean; children?: ReactNode }) {
+/** T-241: what the two ways to a Mengantar account need. */
+type Courier = { view: MengantarAccountView; way: Way; name: string; email: string; verified: boolean; phone: string };
+
+function ProviderStep({ account, courier, mfa, readiness, title, intro, open, failed, children }: { account: ProviderAccountView; courier?: Courier; mfa: boolean; readiness: Readiness; title: string; intro: string; open: boolean; failed: boolean; children?: ReactNode }) {
   const p = account.provider;
   const name = providerName[p];
   const test = account.environment === "sandbox";
+  const view = courier?.view;
+  const running = Boolean(view?.request && ["queued", "unknown", "key_pending", "restricted"].includes(view.request.state));
+  const reconnect = view?.reconnect ?? [];
+  const keyForm = mfa ? <KeyForm account={account} /> : <TurnOnMfa to="menyimpan kunci" />;
   const listed = readiness.missing.filter((gap, i) => i > 0 || Boolean(gapHref[gap]));
   return (
     <Step
@@ -187,8 +198,14 @@ function ProviderStep({ account, mfa, readiness, title, intro, open, failed, chi
             <input type="hidden" name="provider" value={p} />
             <SubmitButton variant="outline" pendingText="Mengecek…">Cek sekarang</SubmitButton>
           </form>
+          {view?.viaRequest && view.request?.email && <FirstLogin email={view.request.email} />}
+          {view?.viaRequest && reconnect.length > 0 && (
+            <Disclosure title="Sambungkan lagi dengan kunci terbaru" open={account.lastResult === "AUTH_FAILED"}>
+              {mfa ? <ReconnectForm environments={reconnect} connected /> : <TurnOnMfa to="menyambungkan lagi" />}
+            </Disclosure>
+          )}
           {/* An error opens the folded forms of its step; a key whose last check failed stays open too. */}
-          <Disclosure title="Ganti atau hapus kunci" open={failed || account.lastResult !== "ready"}>
+          <Disclosure title="Ganti atau hapus kunci" open={failed || (account.lastResult !== "ready" && reconnect.length === 0)}>
             {mfa ? <div className="grid gap-4">
               <KeyForm account={account} />
               <form action={removeProviderKeyAction} className="mt-2 flex flex-wrap items-end gap-2" aria-label={`Hapus kunci ${name}`}>
@@ -198,16 +215,22 @@ function ProviderStep({ account, mfa, readiness, title, intro, open, failed, chi
                   <Label htmlFor={`${p}-remove-code`}>Kode verifikasi</Label>
                   <Input id={`${p}-remove-code`} name="code" inputMode="numeric" pattern="[0-9 ]{6,7}" autoComplete="one-time-code" required className="w-32" />
                 </div>
-                <ConfirmSubmit variant="destructive" message={`Hapus kunci ${name}? Toko tidak bisa memakai akun ini sampai kunci baru dihubungkan.`}>Hapus kunci</ConfirmSubmit>
+                <ConfirmSubmit variant="destructive" message={`Hapus kunci ${name}? Toko tidak bisa memakai akun ini sampai kunci baru dihubungkan.${view?.viaRequest ? " Akun, saldo dan uang COD-mu tetap ada di Mengantar. Status paket yang sedang jalan tidak diperbarui lagi di Bukalaris." : ""}`}>Hapus kunci</ConfirmSubmit>
               </form>
             </div> : <TurnOnMfa to="mengganti atau menghapus kunci" />}
           </Disclosure>
         </div>
-      ) : mfa ? (
-        <KeyForm account={account} />
-      ) : (
-        <TurnOnMfa to="menyimpan kunci" />
-      )}
+      ) : view && running ? (
+        <div className="grid min-w-0 gap-3">
+          <RequestProgress view={view} />
+          <Disclosure title="Pakai kunci dari akun sendiri" open={courier?.way === "kunci"}>
+            <p className="text-sm text-muted-foreground">Permintaan akun ditutup begitu kuncimu tersimpan.</p>
+            {keyForm}
+          </Disclosure>
+        </div>
+      ) : courier && view ? (
+        <ConnectChoices view={view} way={courier.way} keyForm={keyForm} requestForm={!mfa ? <TurnOnMfa to="minta dibuatkan akun" /> : reconnect.length > 0 ? <ReconnectForm environments={reconnect} connected={false} /> : <RequestForm {...courier} />} />
+      ) : keyForm}
       {children}
       </div>
     </Step>
