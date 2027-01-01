@@ -1,17 +1,27 @@
 # Bukalaris Public Site — Research & Design Direction
 
-Written 2026-12-25 for the public marketing site on `bukalaris.com` (`apps/web/src/app/(platform)`). Covers pages, audience needs, visual direction, imagery, and explicit non-goals.
+Written 2026-12-25 (updated 2027-01-02 for LAND-2 reference rework) for the public marketing site on `bukalaris.com` (`apps/web/src/app/(platform)`). Covers direction, composition contract, pages, audience needs, visual tokens, cast & imagery, motion, and explicit non-goals.
 
-## 1. Research notes (8 public sites)
+## Direction — Bukalaris public marketing site (`(platform)`)
 
-Inspected live public pages on 2026-12-25 (structure, navigation, pricing clarity, Indonesian seller framing; no text or visuals copied):
+- **Picked-by:** owner 2027-01-02, reference `geraiexpress.com` (read-only teardown in `~/.cache/ux/reports/U9.md`)
+- **Surface/job:** Indonesian seller marketing site (`bukalaris.com`) — prove immediately that Bukalaris gives sellers their own shop (`namatoko.bukalaris.id`) with 0% sales cut, direct transfer/COD funds, transparent pricing with PPN 11%, and a calm invitation flow.
+- **References:** `geraiexpress.com` (read-only structural/visual reference) — **what transfers:** full-bleed dark brand hero behind a fixed glass-morph header, single combined `[Nama tokomu | CTA]` hero bar, grounded counter illustration, alternating pure-white and soft-tint unboxed bands, real product captures promoted high on `/fitur`, above-the-fold prices on `/harga`, short `<details>` FAQ on `/`, single scalloped awning into a unified dark closing band + footer. **What does NOT transfer:** GeraiExpress branding, copy, illustrations, SVG booths, courier partnerships/discounts, or multi-link footer contact blocks.
+- **Type / color / shape:** Geist Variable (`clamp(1.875rem, 4.2vw, 3.5rem)` H1, `-0.02em` max display tracking, `16px` body floor, `12px` absolute floor, `tabular-nums` for prices); marketing canvas `#ffffff` alternating with full-bleed `#f2f6fc` soft tint, `#0a2a5e` deep brand blue for hero and unified closing/footer, `#0068d6` Bukalaris primary blue, one restrained `#ffd84d` / `#0f172a` highlight marker for `potongan 0%`; `8–16px` radii; `.admin-ui` tokens (`#ecf1fa` canvas) and storefronts remain untouched.
+- **Dial:** ENERGY 2 / RHYTHM 2 / MOTION 1
 
-- **Calm SaaS benchmarks:** [linear.app](https://linear.app/), [vercel.com](https://vercel.com/), [basecamp.com](https://basecamp.com/), [shopify.com/id](https://www.shopify.com/id).
-  - *What transfers:* compact top nav (5–6 links + sign-in), restrained monochrome/tinted canvas with one brand accent, generous vertical rhythm, real product captures instead of invented mockups, and plain flat-rate pricing (Basecamp) that answers objections directly instead of hiding conditions in footnotes.
-- **Indonesian shop platforms:** [berdu.id](https://berdu.id/), [scalev.id](https://scalev.id/), [orderonline.id](https://orderonline.id/), [plugo.co](https://plugo.co/).
-  - *What transfers:* Indonesian UMKM and social/ad sellers look immediately for COD handling, shipping automation, bank transfer support, landing pages, trial terms, and whether the platform takes a percentage cut or holds COD funds. Most local tools split features across 3–5 tiers with order/staff caps and percentage transaction fees, which creates friction.
+### Composition contract
 
-## 2. What a small Indonesian seller must know before asking to join
+- **C1:** Full-bleed deep brand-blue hero (`#0a2a5e`) seamlessly behind a fixed `64/68 px` header; header morphs to frosted white (`backdrop-blur <= 8px`) with blue wordmark after `scrollY > 32` (and starts frosted white on secondary/legal pages). Top scalloped awning removed from `SiteShell`.
+- **C2:** On both `390×844` and `1366×900`, hero H1 (`clamp(1.875rem, 4.2vw, 3.5rem)`), 1-line offer, single combined `[Nama tokomu | Minta undangan]` bar (non-WA), category dock, and live storefront preview fit inside the first viewport.
+- **C3:** Zero floating mid-torso character cutouts; hero uses one grounded shopfront scene (`home-hero-rani.webp`) with Rani standing behind a full-width light-oak counter. Zero `home-open-spark` decorative flares.
+- **C4:** Marketing pages alternate pure `#ffffff` canvas with soft `#f2f6fc` full-bleed bands — zero admin `#ecf1fa` card-soup (`<= 4` bordered/shadowed boxes per secondary page, excluding real UI screenshots).
+- **C5:** Maximum 1 WhatsApp CTA per page, placed strictly in the closing band `#undangan` (plain text only in footer and contact details); zero WhatsApp CTAs in header, menu, hero, or floating widgets. The shop name typed in the `/` hero reaches the `#undangan` WhatsApp invitation message.
+- **C6:** `/` order: Full-bleed Hero (`#beranda`) → Soft-tint 5-step COD dual stage (`#simulasi-cod`) → Pure-white Direct-money flow + 3-category real product fit strip (`#aliran-uang`) → Soft-tint 3-theme preview (`#tiga-tema`) → Pure-white unboxed 4-term pricing + 4-item `<details>` FAQ (`#harga`) → Unified `#0a2a5e` closing band with single scalloped awning (`#undangan`) + matching dark footer.
+- **C7:** `/fitur` promotes real `seller.webp` & `store.webp` screenshots to Section 2 (`<= 4200 px` total height at `390 px`). `/harga` displays all 4 Rupiah terms above the fold at `1366×900`.
+- **C8:** Accessibility floor: body `>= 16 px` on phone & desktop, nothing `< 12 px`, display tracking `>= -0.02em`, `0 px` overflow at `320/390/1366` and `200%` text resize, finite interaction-triggered motion disabled under `prefers-reduced-motion`, zero inline `style=` attributes, complete without JavaScript.
+
+## 1. What a small Indonesian seller must know before asking to join
 
 1. **Where the money goes:** buyer bank transfers and COD proceeds go straight to the seller; Bukalaris never holds seller money and takes zero cut from sales.
 2. **How shipping and COD work:** runs on the seller's own Mengantar account, with courier/province rules and a COD confirmation queue before booking to curb failed deliveries.
@@ -20,43 +30,27 @@ Inspected live public pages on 2026-12-25 (structure, navigation, pricing clarit
 5. **Exact price with tax:** one all-feature plan, 14-day trial, 3-day grace, four billing lengths (1/3/6/12 months), PPN 11% shown clearly alongside every base price and total, paid by bank transfer for now.
 6. **How to start and who runs it:** invitation-only at first via email or WhatsApp; built and run by TEMAN (`teman.asia`, CV Teknologi Memakmurkan Negeri, Kota Malang, Jawa Timur).
 
-## 3. Page list & one job per page
+## 2. Page list & one job per page
 
 | ID | Route | One job |
 |---|---|---|
-| WEB-01 | `/` | Explain what Bukalaris is, show real product captures, state direct money + single plan, and guide sellers to request an invite or sign in. |
-| WEB-02 | `/fitur` | Map every built capability (storefront, checkout, direct payment, shipping/COD, promos/affiliate, analytics) without hype. |
-| WEB-03 | `/fitur/pengiriman-cod` | Deep dive into seller-owned Mengantar shipping, COD confirmation before booking, courier rules, tracking, and direct COD settlement. |
-| WEB-04 | `/harga` | Show the single all-feature plan, all four durations with base + PPN 11% totals, included features, bank-transfer billing, and short pricing FAQ. |
-| WEB-05 | `/cara-mulai` | Walk a seller through four concrete steps from requesting an invitation to taking the first order on `<nama-toko>.bukalaris.id`. |
-| WEB-06 | `/tentang` | Establish trust by naming TEMAN (CV Teknologi Memakmurkan Negeri, Malang) and the plain operating principles behind Bukalaris. |
-| WEB-07 | `/kontak` | Give direct channels (email & WhatsApp) to request an invitation or ask questions, plus the sign-in link for existing sellers. |
+| WEB-01 | `/` | Full-bleed hero with live shop simulator, 5-step COD dual stage, direct money flow + category fit strip, 3 live themes, unboxed single-plan pricing + FAQ, and unified closing CTA carrying the typed shop name. |
+| WEB-02 | `/fitur` | Slim white header with jump links, Section 2 interactive real UI captures (`seller.webp` & `store.webp`), unboxed feature columns, COD spotlight (`cast-pack-order.webp`), and unified closing CTA. |
+| WEB-03 | `/fitur/pengiriman-cod` | Deep dive into seller-owned Mengantar shipping with `cast-cod-handover.webp`, unboxed animated COD rail, 2×2 flow, unboxed seller controls checklist, and unified closing CTA. |
+| WEB-04 | `/harga` | Compact header placing all 4 billing terms (with PPN 11%) above the fold at `1366×900`, unboxed included-features & payment guide, unboxed FAQ, and unified closing CTA. |
+| WEB-05 | `/cara-mulai` | Slim header (`cast-open-shop.webp`, no hero WA link), unboxed 4-step progression rail & steps, preparation checklist, post-trial summary, and unified closing CTA. |
+| WEB-06 | `/tentang` | Slim header (`cast-about-team.webp`), unboxed operator identity (TEMAN / CV Teknologi Memakmurkan Negeri, Malang, plain-text contacts), unboxed 3 principles, and unified closing CTA. |
+| WEB-07 | `/kontak` | Slim header with quick message checklist, unboxed plain-text contact channels (WhatsApp & email), Seller Admin login + operator info, and unified closing CTA holding the single WhatsApp button. |
 
-Footer also links to the three legal pages owned elsewhere: `/syarat-ketentuan`, `/kebijakan-privasi`, `/syarat-afiliasi`.
+Legal pages (`/syarat-ketentuan`, `/kebijakan-privasi`, `/syarat-afiliasi`) keep their legal text unchanged and pick up the fixed header (cleared via `.brand-ui main:not(:has(#beranda))`) and unified dark footer.
 
-## 4. Sections per page (in reading order)
+## 3. Cast, imagery & motion
 
-- **`/` (Beranda), rebuilt with T-230:** (1) Hero: the visitor types a shop name and picks what is sold; sign, shelves, phone and example address follow, and the sign "Buka toko" lights the shop; (2) one COD order in five steps on the buyer's phone and the seller's screen; (3) the way of the money for bank transfer and COD; (4) the three themes on the same shop; (5) four billing lengths from `plan.ts`, each with PPN; (6) closing with the invitation. Cast: Rani (owner), Dito (courier), Sinta (buyer). One mark "Data contoh" per scene. Everything is there without JavaScript, only the controls are hidden; nothing typed is stored or sent, except as text in the WhatsApp message the visitor opens.
-- **`/fitur`:** (1) Page intro `<h1>` + quick jump links; (2) Five focused capability groups (Toko & Katalog, Checkout & Transfer Bank, Pengiriman & COD with link to `/fitur/pengiriman-cod`, Promosi & Afiliasi, Operasional & Analitik) using custom inline SVG icons; (3) Real demo storefront/admin visual reminder; (4) Closing CTA to `/harga` and `/cara-mulai`.
-- **`/fitur/pengiriman-cod`:** (1) Hero with COD parcel illustration; (2) Four-step COD & shipping flow (cek ongkir di checkout → konfirmasi COD sebelum booking → booking & cetak label Mengantar → lacak status & uang COD langsung ke penjual); (3) Seller controls list (aturan kurir & provinsi, catatan paket retur, akun Mengantar milik sendiri); (4) Closing CTA.
-- **`/harga`:** (1) Page intro `<h1>` ("Satu paket, semua fitur", 14 hari masa coba, 3 hari tenggang, tanpa potongan); (2) Four billing-length options (1, 3, 6, 12 bulan) from `plan.ts`, each showing base price, `"belum termasuk PPN 11%"`, monthly equivalent where relevant, and total with PPN 11%; (3) Included features list + how bank-transfer payment works today; (4) Short FAQ (`<details>`); (5) Closing CTA.
-- **`/cara-mulai`:** (1) Page intro `<h1>` with opening-shop illustration; (2) Four numbered steps (minta undangan → atur toko & rekening selama 14 hari masa coba → hubungkan akun Mengantar → bagikan link toko & terima pesanan); (3) What to prepare checklist; (4) Direct contact CTA (WhatsApp & email).
-- **`/tentang`:** (1) Page intro `<h1>` naming Bukalaris and TEMAN; (2) Company facts panel (TEMAN / `teman.asia`, CV Teknologi Memakmurkan Negeri, Kota Malang, Jawa Timur); (3) Three product principles (tidak menahan uang penjual, harga datar tanpa potongan, jujur soal fitur yang ada); (4) Contact link.
-- **`/kontak`:** (1) Page intro `<h1>`; (2) Two primary channels (WhatsApp `0821-3609-3430`, Email `agent@teman.asia`) with clear guidance on what to include when requesting an invitation; (3) Existing seller sign-in card pointing to `APP_ORIGIN/login`.
+- **Unified cast (`docs/design/characters/`):** Rani (shop owner, royal-blue shirt over white tee), Dito (courier, light-grey jacket with royal-blue shoulders), and Sinta (buyer, terracotta knit cardigan over cream tee). Hero uses `apps/web/src/components/site/home-hero-rani.webp` (`960×720`, 31.8 KB, grounded counter scene, zero text/logos/batik/sparkles). Sub-pages keep `cast-*.webp` where they reinforce the story; product proof uses real demo captures (`seller.webp`, `store.webp`).
+- **Interactive SVG icons & narrative motion:** Hand-crafted two-tone inline SVGs (`apps/web/src/components/site/icons.tsx`) animate one-shot (`220–280 ms`) on hover, keyboard focus, and tap. Flow arrows and rails stay idle on initial paint and animate only on interaction (`:hover`, `:focus-within`, `:active`, or step change), disabling cleanly under `prefers-reduced-motion: reduce`.
+- **CSP & no-JS compliance:** Zero inline `style=` attributes, zero `data:`/`blob:` images, zero third-party scripts/fonts/CDNs; all content renders cleanly without JavaScript.
 
-## 5. Visual direction
+## 4. Decided against
 
-- **Palette (existing `.brand-ui` tokens, D-55/D-57):** page ground `--canvas` `#ecf1fa`, white panels `--card` `#ffffff` (one level deep, never card-in-card), primary ink `--foreground` `#323338`, quiet ink `--muted-foreground` `#62647a`, single accent `--primary` `#0068d6` (hover `#0060b9`, soft tint `#e5f1ff`), brand top bar `--shell` `#005bbf` with the signature scalloped `.awning` below it. All text pairs meet WCAG AA (verified via `scripts/token-contrast.mjs`).
-- **Typography:** Geist Variable (self-hosted), sentence case, tight display tracking (`-0.02em`), tabular numerals (`tabular-nums`) for all prices and billing numbers, `60–72ch` prose measure, minimum `14px` body (`16px` preferred on marketing copy), `12px` absolute floor.
-- **Shape & spacing:** `11px` panel radius (`rounded-xl`), `8px` controls (`rounded-lg`), generous vertical padding, hierarchy built from whitespace, scale, and white panels on the tinted canvas rather than heavy borders.
-- **Imagery & icons:** One friendly, modestly dressed invented Indonesian shopkeeper character in a consistent soft-3D/clean editorial illustration style across 4 scenes (opening shop with modern fashion goods, packing an order, COD parcel arriving, reviewing daily sales) — modern casual fashion items, never batik, zero text/logos inside generated art, exported as WebP ≤ 120 KB with explicit `width`/`height`. Matching feature icons as hand-written inline SVGs (`stroke="currentColor"`, `1.75px`). Product proof uses only the real demo captures (`seller.webp`, `store.webp`).
-- **Motion:** Restrained hover/focus transitions (`100–200ms`), smooth disclosure/menu transitions, zero auto-playing carousels or scroll-jacking, all motion disabled under `prefers-reduced-motion: reduce`.
-- **CSP compliance:** Zero inline `style=` attributes, zero `data:`/`blob:` images, zero third-party scripts or fonts; standard `<img>` elements for local WebP imports.
-
-## 6. Decided against
-
-- Multi-tier comparison matrices (Bukalaris has one all-feature plan).
-- Mega-menus, sticky floating chat widgets, announcement banners, or stacked sticky bars.
-- Invented UI mockups, fake testimonials, customer counts, ratings, badges, or competitor names.
-- Promising payment gateways (QRIS/VA), custom domains, or MCP/drag-and-drop builders before they ship.
-- Dark mode toggle or decorative gradients/blobs/glassmorphism that break `.brand-ui` calm.
+- Multi-tier comparison matrices, mega-menus, floating chat widgets, top awning banners on marketing pages, card-in-card admin boxes on public pages, WhatsApp buttons inside hero sections, or decorative sparkles.
+- Invented UI mockups, fake testimonials, customer counts, ratings, courier-partner claims, or unshipped features (QRIS/VA, custom domains).

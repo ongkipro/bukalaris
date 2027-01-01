@@ -15,9 +15,18 @@ function isActivePath(pathname: string, href: string): boolean {
 
 export function SiteHeader({ loginUrl }: { loginUrl: string }) {
   const pathname = usePathname() || "/";
+  const isHome = pathname === "/";
   const [open, setOpen] = useState(false);
+  const [scrolled, setScrolled] = useState(false);
   const toggleRef = useRef<HTMLButtonElement>(null);
   const firstMobileLinkRef = useRef<HTMLAnchorElement>(null);
+
+  useEffect(() => {
+    const onScroll = () => setScrolled(window.scrollY > 32);
+    onScroll();
+    window.addEventListener("scroll", onScroll, { passive: true });
+    return () => window.removeEventListener("scroll", onScroll);
+  }, []);
 
   useEffect(() => {
     if (!open) return;
@@ -32,14 +41,33 @@ export function SiteHeader({ loginUrl }: { loginUrl: string }) {
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [open]);
 
+  const overDarkHero = isHome && !scrolled && !open;
+
   return (
-    <header data-shell-bar className="bg-(--shell) text-white">
-      <div className="mx-auto flex w-full max-w-6xl items-center justify-between gap-3 px-4 py-3 sm:px-8 sm:py-3.5">
+    <header
+      data-shell-bar
+      data-header-mode={overDarkHero ? "hero" : "surface"}
+      className={cn(
+        "fixed inset-x-0 top-0 z-40 transition-[padding] duration-200",
+        overDarkHero ? "px-0 pt-0" : "px-2.5 pt-2 sm:px-5",
+      )}
+    >
+      <div
+        className={cn(
+          "mx-auto flex w-full max-w-6xl items-center justify-between gap-2 transition-[background-color,box-shadow,border-color,border-radius] duration-200 sm:gap-3",
+          overDarkHero
+            ? "h-16 bg-transparent px-4 text-white sm:px-8 md:h-[4.25rem]"
+            : "h-14 rounded-2xl bg-white/95 px-3.5 text-slate-900 shadow-sm ring-1 ring-slate-900/8 backdrop-blur-[6px] sm:px-6 md:h-[3.75rem]",
+        )}
+      >
         <Link
           href="/"
           aria-current={pathname === "/" ? "page" : undefined}
           onClick={() => setOpen(false)}
-          className="inline-flex min-h-11 items-center rounded-md px-1 text-white transition-opacity hover:opacity-90"
+          className={cn(
+            "inline-flex min-h-11 items-center rounded-md px-1 transition-opacity hover:opacity-90",
+            overDarkHero ? "text-white" : "text-primary",
+          )}
         >
           <Logo />
         </Link>
@@ -53,10 +81,14 @@ export function SiteHeader({ loginUrl }: { loginUrl: string }) {
                 href={item.href}
                 aria-current={active ? "page" : undefined}
                 className={cn(
-                  "inline-flex min-h-10 items-center rounded-lg px-3.5 text-sm font-medium transition-colors",
-                  active
-                    ? "bg-white/18 font-semibold text-white"
-                    : "text-(--shell-muted) hover:bg-white/10 hover:text-white",
+                  "inline-flex min-h-10 items-center rounded-lg px-3.5 text-sm font-medium transition-colors duration-200",
+                  overDarkHero
+                    ? active
+                      ? "bg-white/18 font-semibold text-white"
+                      : "text-(--shell-muted) hover:bg-white/10 hover:text-white"
+                    : active
+                      ? "bg-(--accent) font-semibold text-(--accent-foreground)"
+                      : "text-slate-700 hover:bg-slate-100 hover:text-slate-950",
                 )}
               >
                 {item.label}
@@ -68,7 +100,12 @@ export function SiteHeader({ loginUrl }: { loginUrl: string }) {
         <div className="flex items-center gap-2">
           <a
             href={loginUrl}
-            className="inline-flex min-h-11 items-center justify-center rounded-lg bg-white px-4 text-sm font-semibold text-(--shell) transition-colors hover:bg-(--accent) md:min-h-10"
+            className={cn(
+              "inline-flex min-h-10 items-center justify-center rounded-lg px-3.5 text-sm font-semibold transition-colors duration-200 sm:px-4",
+              overDarkHero
+                ? "bg-white text-(--site-deep) hover:bg-(--accent)"
+                : "bg-primary text-white hover:bg-(--primary-hover)",
+            )}
           >
             Masuk
           </a>
@@ -79,7 +116,12 @@ export function SiteHeader({ loginUrl }: { loginUrl: string }) {
             aria-controls="site-mobile-nav"
             aria-label={open ? "Tutup menu navigasi" : "Buka menu navigasi"}
             onClick={() => setOpen(!open)}
-            className="inline-flex size-11 items-center justify-center rounded-lg border border-white/25 text-white transition-colors hover:bg-white/12 md:hidden"
+            className={cn(
+              "inline-flex size-11 items-center justify-center rounded-lg border transition-colors duration-200 md:hidden",
+              overDarkHero
+                ? "border-white/25 text-white hover:bg-white/12"
+                : "border-border text-slate-800 hover:bg-slate-100",
+            )}
           >
             {open ? <CloseIcon className="size-5" /> : <MenuIcon className="size-5" />}
           </button>
@@ -90,9 +132,9 @@ export function SiteHeader({ loginUrl }: { loginUrl: string }) {
         <nav
           id="site-mobile-nav"
           aria-label="Menu navigasi seluler"
-          className="border-t border-white/15 bg-(--shell) px-4 pt-2 pb-4 md:hidden"
+          className="mx-auto mt-1.5 max-w-6xl rounded-2xl bg-white p-3 shadow-lg ring-1 ring-slate-900/10 md:hidden"
         >
-          <ul className="mx-auto grid max-w-6xl gap-1">
+          <ul className="grid gap-1">
             {PRIMARY_NAV.map((item, idx) => {
               const active = isActivePath(pathname, item.href);
               return (
@@ -103,10 +145,10 @@ export function SiteHeader({ loginUrl }: { loginUrl: string }) {
                     aria-current={active ? "page" : undefined}
                     onClick={() => setOpen(false)}
                     className={cn(
-                      "flex min-h-11 items-center rounded-lg px-3 text-base font-medium transition-colors",
+                      "flex min-h-11 items-center rounded-lg px-3.5 text-base font-medium transition-colors duration-200",
                       active
-                        ? "bg-white/18 font-semibold text-white"
-                        : "text-(--shell-muted) hover:bg-white/10 hover:text-white",
+                        ? "bg-(--accent) font-semibold text-(--accent-foreground)"
+                        : "text-slate-800 hover:bg-slate-100 hover:text-slate-950",
                     )}
                   >
                     {item.label}

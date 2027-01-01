@@ -57,3 +57,25 @@ export function formatIdr(amount: number): string {
 }
 
 export const VAT_NOTE = "belum termasuk PPN 11%";
+
+export type PlanFaqItem = { q: string; a: string };
+
+/** Shared factual pricing FAQ rendered on both / and /harga. */
+export const HARGA_FAQ: readonly PlanFaqItem[] = [
+  {
+    q: "Apakah Bukalaris mengambil potongan dari setiap pesanan?",
+    a: "Tidak. Kamu hanya membayar biaya langganan sesuai durasi yang dipilih. Uang transfer pembeli dan uang COD masuk langsung ke rekening dan akun pengiriman milik kamu.",
+  },
+  {
+    q: `Bagaimana cara kerja masa coba ${PLAN_TRIAL_DAYS} hari dan masa tenggang ${PLAN_GRACE_DAYS} hari?`,
+    a: `Sejak tokomu dibuat, kamu punya ${PLAN_TRIAL_DAYS} hari untuk menyusun produk, mengatur rekening, dan mencoba alur toko. Jika tagihan belum dibayar saat masa aktif berakhir, kamu masih bisa memakai Seller Admin seperti biasa selama ${PLAN_GRACE_DAYS} hari masa tenggang. Setelah itu Seller Admin hanya bisa dibaca sampai kamu membayar. Toko dan checkout tetap berjalan.`,
+  },
+  {
+    q: "Bagaimana cara bayar langganan saat ini?",
+    a: "Saat ini pembayaran langganan dilakukan lewat transfer bank sesuai tagihan yang terbit di Seller Admin. Kamu cukup memilih durasi 1, 3, 6, atau 12 bulan.",
+  },
+  {
+    q: `Kenapa ada PPN ${PLAN_VAT_PERCENT}% di luar harga dasar?`,
+    a: `Harga dasar langganan ${VAT_NOTE}. Pajak pertambahan nilai sebesar ${PLAN_VAT_PERCENT}% ditambahkan di atas harga dasar dan ditanggung oleh penjual, seperti total yang tertera di tabel di atas. Pengelola Bukalaris (CV Teknologi Memakmurkan Negeri) berstatus PKP. Pemilik toko dapat mengisi data pajak di halaman Langganan Seller Admin agar faktur pajak dapat diterbitkan.`,
+  },
+] as const;

@@ -2,13 +2,27 @@
 
 Updated: 2027-01-02. `main` is at `git log -1 origin/main`; migrations up to `0078`. Repository PUBLIC on GitHub. **Online since 2026-12-31 at https://bukalaris.com, with one operator and no store yet.**
 
-**Checkpoint 2027-01-02**
+**Checkpoint 2027-01-02 (all development is on `main`; work continues on another device)**
 
-- Merged after #100: #101 to #115, #117 and #118 (records, T-231 to T-243 work listed in `git log`, the step-up limiter repair). Details per change are in `BUILD-LOG.md` and `docs/TASKS.md`.
-- Open: **#116, public landing pages.** The owner rejected the first version and named geraiexpress.com as the level to reach. The rework is in progress on `task/landing-polish`; it is not merged until the owner has judged it on staging.
-- Production: not deployed in this work. A merge does not deploy.
-- Staging (`stag-on.bukalaris.com`, demo data, no password; the Owner console and the dev mailbox need the secret link): `main` up to #117 together with the first version of #116.
-- Waiting for the owner: the landing page verdict; a production deploy; any clean-up of old worktrees, build caches and previous staging folders.
+- Merged after #100: #101 to #118. The last three: U8 buyer findings (#117), the step-up limiter repair (#118) and the public landing pages (#116, T-243).
+- **Landing pages are merged but not yet approved by the owner.** The first version was rejected with geraiexpress.com named as the level to reach; the rework follows that (`docs/design/PUBLIC-SITE.md`). The owner judges it on staging before any production deploy.
+- Production: not deployed in this work; a merge does not deploy. Staging (`stag-on.bukalaris.com`, demo data, no password; the Owner console and the dev mailbox need the secret link) runs the same code as `main`.
+
+**Next tasks, in this order**
+
+1. Owner: look at the public pages on staging (phone and desktop). Changes get their own PR. Known: `/fitur` is about 4,400 px high at 390 (aim 4,200); hero characters are generated art.
+2. Owner: try cash on delivery, bank transfer, cancelling and the voucher on a phone.
+3. One production deploy, asked first: `docs/reviews/2026-12-31-production-go-no-go.md`, including its open answers.
+4. Then the list under "Resume here" below and the open-task index in `docs/TASKS.md` (T-241 against a fake and switched off, the rest of T-235, T-59 and older items).
+
+Waiting for the owner, not started: any clean-up of old worktrees, build caches and previous staging folders.
+
+**Continue on another device**
+
+1. `git clone git@github.com:ongkipro/bukalaris.git && cd bukalaris` (or `git pull` on an existing clone of `main`).
+2. Node 24, pnpm (version in `package.json`), Docker. Then the commands in `AGENTS.md` "Commands": `pnpm install`, `docker compose up -d db`, copy `.env.example` to `.env`, `pnpm db:migrate`, `pnpm db:seed`, `pnpm dev`.
+3. Not in the repository, move by a private channel when needed: server and deploy access, application secrets, backup key and private partner notes. Local development needs none of them.
+4. Read first: this file, `docs/TASKS.md` (open-task index), `BUILD-LOG.md` (end), `CODEMAP.md`.
 
 **Merged with #95 (`223e6e83`, 2026-12-30):** T-211 to T-217: encrypted offsite backup, flash price and video on landing pages, quantity price (migration `0068`), the gaps of a page-by-page audit, and a checkout with less text and no affiliate code (D-113), and a phone view with a bottom bar and a sticky order button (D-114), and landing pages without a FAQ (D-115). Checks are in `BUILD-LOG.md` 2026-12-29. The owner confirmed D-112 (quantity price) on 2026-12-29.
 
