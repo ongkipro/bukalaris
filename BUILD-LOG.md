@@ -3620,4 +3620,11 @@ the one failure was the sign-in limit above. Screens were read at 320 px and des
   - an owner or a store that changed during the calls ended in an error instead of a clear state;
   - tests were missing for a changed or unverified e-mail, the database rules from every login, two workers at the same moment, an account the lookup does not show, requests under way while a switch is off, and personal data in logs; some passed for another reason than they said.
 - Not changed: an account row cannot change its kind (`shipping_account_guard`), a store's own account is active exactly when it holds a key, step-up proofs are never deleted, the test setup undoes changed settings after each test, and the fake never meets a production connection because there is none that is fake. Known limit: the seller login can close a request with any step-up of the key page, also the one that removes a key; only the service ties it to a pasted key.
-- These repairs were not reviewed again.
+- Third pass, limited to the repairs of the database guard and the service with their tests (owner's word, same route, one packet, 2027-01-01): changes required. Repaired, each with a test that failed when the rule was taken out (9 rules):
+  - a requested key was checked at the provider before the store and its owner were asked again; they are asked before the key is used and once more where it is stored;
+  - a request could hold an account and still say `unknown` or `queued`; the service never wrote that, the database refuses it now;
+  - for an owner who had left, an account that another store has from before was written down as `owner_changed` and kept on this store; it is `account_conflict` and not kept;
+  - three tests were weak: the missing insert right of the worker login (asked of the grants now), a paste by the version before after a removal, and the two stores with one account (both writes now wait for the same lock, so the index has to decide).
+- One finding did not hold: that the worker login could remove a key by leaving its hint. `shipping_account_seller_chk` and `shipping_account_sealed_chk` refuse that row; two tests show it now.
+- The first try to break the insert right proved nothing: the test setup builds the database again from the migrations, so a right granted by hand was gone. Broken in the migration itself, the test failed.
+- t241, t48, t104, t105, t133, t134, t239, jobs, scheduler, rls and isolation: 283 passed. The repairs of the third pass were not reviewed again.

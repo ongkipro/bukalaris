@@ -411,6 +411,7 @@ export async function saveProviderKey(scope: SellerScope, raw: unknown): Promise
  */
 export async function connectRequestedKey(db: Db, r: { storeId: number; storeName: string; userId: string; environment: ProviderEnvironment; stepUpRef: string; accountRevision: number; email: string }, apiKey: string, settle: (tx: Tx) => Promise<boolean>): Promise<void> {
   if (!KEY_RE.test(apiKey)) throw new DomainError("check_failed", CHECK_MESSAGE.INVALID_RESPONSE);
+  await withStore(db, r.storeId, (tx) => assertRequesterCurrent(tx, r)); // before the key is used at all; asked again below, where it is stored
   const checked = await runCheck({ exec: db, storeId: r.storeId }, "mengantar", r.environment, apiKey);
   if (!checked.ok) throw new DomainError("check_failed", CHECK_MESSAGE[checked.code]);
   await (await import("../shipping/sync.ts")).assertDedicatedAccount({ exec: db, storeId: r.storeId }, r.environment, apiKey);

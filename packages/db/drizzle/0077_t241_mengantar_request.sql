@@ -112,7 +112,7 @@ BEGIN
      OR (OLD.state = 'restricted' AND NEW.state NOT IN ('restricted', 'closed')) OR NEW.attempts < OLD.attempts - 1
      OR (NEW.state = 'cancelled' AND (OLD.state <> 'queued' OR OLD.attempts <> 0))
      OR (NEW.state = 'connected' AND (OLD.state <> 'key_pending' OR NEW.connected_at IS DISTINCT FROM pg_catalog.now()))
-     OR (NEW.state = 'queued' AND OLD.state IN ('key_pending', 'restricted')) OR (OLD.state = 'key_pending' AND NEW.state NOT IN ('key_pending', 'restricted', 'connected', 'closed')) THEN
+     OR (NEW.state IN ('queued', 'unknown') AND (NEW.provider_account_id IS NOT NULL OR OLD.state IN ('key_pending', 'restricted'))) OR (OLD.state = 'key_pending' AND NEW.state NOT IN ('key_pending', 'restricted', 'connected', 'closed')) THEN
     RAISE EXCEPTION 'a request cannot move from % to %', OLD.state, NEW.state USING ERRCODE = 'insufficient_privilege';
   END IF;
   IF v_app AND NEW.state NOT IN ('cancelled', 'closed') THEN
@@ -153,7 +153,7 @@ BEGIN
       NEW.connected_via := 'own_key';
       v_new := pg_catalog.to_jsonb(NEW);
     END IF;
-    -- The worker re-seals a stored key under another ring key and does nothing else with it (removing it would change the hint): envelope, ring key id and the
+    -- The worker re-seals a stored key under another ring key and does nothing else with it (`shipping_account_seller_chk` ties the hint to the key, so removing it changes the hint): envelope, ring key id and the
     -- fingerprint that depends on it move together, everything that says whose key it is stays. That the text inside is the same cannot be seen from here.
     IF TG_OP = 'UPDATE' AND v_old->>'kind' = 'seller_owned' AND v_old->>'sealed_key' IS NOT NULL AND NOT v_app AND NOT pg_catalog.pg_has_role(session_user, 'bukalaris_owner', 'MEMBER')
        AND ((v_new->>'key_hint', v_new->>'environment', v_new->>'step_up_ref', v_new->>'connected_via') IS DISTINCT FROM (v_old->>'key_hint', v_old->>'environment', v_old->>'step_up_ref', v_old->>'connected_via')

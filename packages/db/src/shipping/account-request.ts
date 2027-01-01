@@ -300,12 +300,20 @@ async function round(db: Db, requestId: number, p: MengantarAccountPort | null):
     }
   };
 
+  /** Another store has this account already, by a request or from the time before. */
+  const taken = async (id: string) => {
+    const [other] = await db.select({ id: REQ.id }).from(REQ).where(and(eq(REQ.environment, c.environment), eq(REQ.providerAccountId, id), ne(REQ.id, c.id))).limit(1);
+    const [legacy] = await db.select({ id: SHIP.id }).from(SHIP).where(and(isNotNull(SHIP.mengantarSellerId), eq(SHIP.mengantarSellerId, id), ne(SHIP.storeId, c.storeId))).limit(1);
+    return Boolean(other || legacy);
+  };
+
   let proven = false;
   let accountId = c.accountId;
   if (c.prior === "unknown") {
     const found = await answer(() => p.find(c.externalId));
     if (found.outcome === "found") [accountId, proven] = [found.accountId, true];
     else if (found.outcome !== "none") return refused(found);
+    if (!c.ownerIsCurrent && accountId && (await taken(accountId))) return done("restricted", { resultCode: "account_conflict" });
     if (!c.ownerIsCurrent) return accountId ? keep(accountId, "restricted", { resultCode: "owner_changed" }) : done("closed", { resultCode: "owner_changed", generation: c.generation + 1 });
   }
   if (!accountId) {
@@ -325,9 +333,7 @@ async function round(db: Db, requestId: number, p: MengantarAccountPort | null):
     accountId = found.accountId;
   }
   if (!c.accountId) {
-    const [taken] = await db.select({ id: REQ.id }).from(REQ).where(and(eq(REQ.environment, c.environment), eq(REQ.providerAccountId, accountId!), ne(REQ.id, c.id))).limit(1);
-    const [legacy] = await db.select({ id: SHIP.id }).from(SHIP).where(and(isNotNull(SHIP.mengantarSellerId), eq(SHIP.mengantarSellerId, accountId!), ne(SHIP.storeId, c.storeId))).limit(1);
-    if (taken || legacy) return done("restricted", { resultCode: "account_conflict" });
+    if (await taken(accountId!)) return done("restricted", { resultCode: "account_conflict" });
     const kept = await keep(accountId!, "key_pending", { leaseUntil: inMs(LEASE_MS) });
     if (kept.state !== "key_pending") return kept;
     c.accountId = accountId;

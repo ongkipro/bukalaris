@@ -17,6 +17,7 @@ import { storeMengantarConsent, storeMengantarRequest, storeShippingAccount } fr
 import { fakeSellerMengantar } from "../src/shipping/seller.ts";
 import { admin, db, makeStore, makeUser, platform, seller } from "./helpers.ts";
 import { sessionOf, withoutGuard } from "./t37-fixtures.ts";
+import { accountsOf, provision } from "./t48-fixtures.ts";
 
 // T-241 (ADR-0018): the request for a Mengantar account, against the in-memory fake. Each invariant was broken once on purpose (BUILD-LOG 2027-01-01).
 
@@ -555,6 +556,9 @@ describe("T-241 what the review found", () => {
       expect(await set({ sealedKey: other.sealedKey, keyId: "t241", stepUpRef: randomUUID() }), "its proof, beside a re-seal").toBe("42501");
       expect(await set({ sealedKey: other.sealedKey, keyId: "t241", connectedVia: row.connectedVia === "request" ? "own_key" : "request" }), "how it arrived").toBe("42501");
       expect(await set({ sealedKey: null, keyId: null, sealedAt: null, keyFingerprint: null, keyHint: null, status: "needs_key" })).toBe("42501");
+      // What the guard leaves to the constraints of the table: a removal that keeps the hint, and a key without its ring key id.
+      expect(await set({ sealedKey: null, keyId: null, sealedAt: null, keyFingerprint: null, status: "needs_key" }), "a removal that keeps the hint").toBe("23514");
+      expect(await set({ sealedKey: other.sealedKey, keyId: null }), "a key without its ring key id").toBe("23514");
       expect((await account(x.storeId))!.sealedKey).toBe(row.sealedKey);
     }
   });
@@ -626,6 +630,20 @@ describe("T-241 what the review found", () => {
     expect(await runMengantarRequest(platform, late, during("currentKey", () => demote(c)))).toEqual({ state: "restricted" });
     expect(await req(late)).toMatchObject({ resultCode: "owner_changed", connectedAt: null, leaseUntil: null });
     expect((await account(c.storeId))?.sealedKey ?? null).toBeNull();
+  });
+
+  it("an account that another store has from before is never taken, whether the owner is still there or not", async () => {
+    const old = await shop("toko-lama");
+    await provision(old.storeId);
+    const taken = (await accountsOf(old.storeId)).find((x) => x.mengantarSellerId)!.mengantarSellerId!;
+    for (const slug of ["masih", "pergi"]) {
+      const s = await shop(slug), id = await lost(s);
+      if (slug === "pergi") await demote(s);
+      port.next.find.push({ outcome: "found", accountId: taken });
+      expect(await runMengantarRequest(platform, id, port), slug).toEqual({ state: "restricted" });
+      expect(await req(id), slug).toMatchObject({ resultCode: "account_conflict", providerAccountId: null });
+    }
+    expect(count("currentKey")).toBe(0);
   });
 
   it("a request that waits for a person holds its own environment only", async () => {
@@ -713,7 +731,8 @@ describe("T-241 what the review found", () => {
     const spent = await proof(s.me);
     await consume(admin, spent);
     expect(await code(admin.transaction(async (tx) => insert(tx, (await consent(tx))[0]!.id, spent))), "a proof of before").toBe("42501");
-    expect(await code(platform.execute(sql`insert into store_mengantar_request (store_id, environment, consent_id, step_up_ref) values (${s.storeId}, 'sandbox', ${old!.id}::bigint, ${spent}::uuid)`)), "the worker login has no insert").toBe("42501");
+    // Asked of the grants: an insert would also be refused by the trigger, with the same code.
+    for (const table of ["store_mengantar_request", "store_mengantar_consent"]) expect((await platform.execute(sql`select has_any_column_privilege(${`public.${table}`}, 'INSERT') as may`))[0], `the worker login has no insert on ${table}`).toEqual({ may: false });
     expect(await requests()).toEqual([]);
     expect(await whole(before), "the control").toBe("ok");
     for (const column of ["account_name", "account_phone"]) expect(await code(admin.execute(sql`update store_mengantar_consent set ${sql.identifier(column)} = '6281234567899'`))).toBe("42501");
@@ -727,6 +746,8 @@ describe("T-241 what the review found", () => {
     for (const state of ["key_pending", "restricted", "email_taken", "needs_input"]) expect(await set(sql`state = ${state}, provider_account_id = 'acc-1'`), state).toBe("42501");
     expect(await set(sql`state = 'unknown'`), "without counting the attempt").toBe("42501");
     expect(await set(sql`state = 'unknown', attempts = attempts + 3`)).toBe("ok");
+    expect(await set(sql`provider_account_id = 'acc-1'`), "an account, and still unknown").toBe("42501");
+    expect(await set(sql`state = 'queued', provider_account_id = 'acc-1'`), "an account, and back to the start").toBe("42501");
     expect(await set(sql`attempts = 0`), "more than the one a refusal of Bukalaris gives back").toBe("42501");
     expect(await set(sql`state = 'key_pending', provider_account_id = 'acc 1'`), "not an id").toBe("23514");
     expect(await set(sql`state = 'key_pending', provider_account_id = 'acc-1'`)).toBe("ok");
@@ -761,10 +782,18 @@ describe("T-241 what the review found", () => {
     const a = await shop("toko-a"), b = await shop("toko-b");
     const first = await ask(a), second = await ask(b);
     for (let i = 0; i < 2; i++) port.next.open.push({ outcome: "opened", accountId: "acc-same" });
-    let here = 0, go!: () => void;
-    const both = new Promise<void>((r) => (go = r));
-    const same: MengantarAccountPort = { ...during("open", async () => {}), find: async () => { if (++here === 2) go(); await both; return { outcome: "found", accountId: "acc-same" }; }, currentKey: async () => ({ outcome: "key_pending" }) };
-    const out = await Promise.all([first, second].map((id) => runMengantarRequest(platform, id, same)));
+    // Both pass the look before the write: the rows are held until both writes wait for them, so the index has to decide.
+    let here = 0, go!: () => void, held!: () => void;
+    const both = new Promise<void>((r) => (go = r)), locked = new Promise<void>((r) => (held = r));
+    const same: MengantarAccountPort = { ...during("open", async () => {}), find: async () => { if (++here === 2) go(); await locked; return { outcome: "found", accountId: "acc-same" }; }, currentKey: async () => ({ outcome: "key_pending" }) };
+    const rounds = Promise.all([first, second].map((id) => runMengantarRequest(platform, id, same)));
+    await both;
+    await admin.transaction(async (tx) => {
+      await tx.execute(sql`select 1 from store_mengantar_request for update`);
+      held();
+      await vi.waitFor(async () => expect(await admin.execute(sql`select 1 from pg_stat_activity where datname = current_database() and wait_event_type = 'Lock' and query ilike 'update "store_mengantar_request"%'`)).toHaveLength(2), { timeout: 4000, interval: 20 });
+    });
+    const out = await rounds;
     expect(out.map((r) => r.state).sort()).toEqual(["key_pending", "restricted"]);
     expect((await requests()).filter((r) => r.providerAccountId === "acc-same")).toHaveLength(1);
     expect((await requests()).find((r) => r.state === "restricted")).toMatchObject({ resultCode: "account_conflict", leaseUntil: null });
@@ -795,6 +824,23 @@ describe("T-241 what the review found", () => {
     expect((await account(b.storeId))?.sealedKey ?? null).toBeNull();
   });
 
+  it("a key that arrives for a suspended store or a former owner is not used for any call; a change during the check still stores nothing", async () => {
+    for (const [slug, move, state] of [["henti", (s: S) => admin.update(store).set({ status: "suspended" }).where(eq(store.id, s.storeId)), "key_pending"], ["pindah", demote, "restricted"]] as const) {
+      const before = await shop(`${slug}-a`), while_ = await shop(`${slug}-b`);
+      const check = new FakeProviderCheck();
+      setProviderCheckTransport(check);
+      const a = await ask(before);
+      expect(await runMengantarRequest(platform, a, during("currentKey", () => move(before)))).toMatchObject({ state });
+      expect(check.calls, "the key was not used").toEqual([]);
+      const b = await ask(while_);
+      const plain = check.check.bind(check);
+      check.check = async (i) => { const r = await plain(i); await move(while_); return r; };
+      expect(await runMengantarRequest(platform, b, port)).toMatchObject({ state });
+      expect(check.calls).toHaveLength(1);
+      for (const s of [before, while_]) expect((await account(s.storeId))?.sealedKey ?? null).toBeNull();
+    }
+  });
+
   it("a requested key is replaced and removed like any other, also by the version before", async () => {
     const s = await shop("toko-a"), t = await shop("toko-b");
     for (const x of [s, t]) await runMengantarRequest(platform, await ask(x), port);
@@ -805,7 +851,13 @@ describe("T-241 what the review found", () => {
       await tx.execute(sql`update store_step_up_proof set consumed_at = now() where id = ${ref}::uuid`);
       await tx.execute(sql`update store_shipping_account set sealed_key = null, key_id = null, sealed_at = null, key_fingerprint = null, key_hint = null, status = 'needs_key', last_checked_at = null, last_result = null, step_up_ref = ${ref}::uuid where kind = 'seller_owned'`);
     }))).toBe("ok");
-    await paste(t);
+    expect(await account(t.storeId), "the version before leaves the column as it was").toMatchObject({ connectedVia: "request", status: "needs_key" });
+    // That version pastes: it does not name the column either.
+    const row = (await account(t.storeId))!, k = sealShippingKey(PASTED, t.storeId, row.id, "seller_owned"), again = await issueSellerStepUp(t.me, SUBJECT);
+    expect(await code(withStore(db, t.storeId, async (tx) => {
+      await tx.execute(sql`update store_step_up_proof set consumed_at = now() where id = ${again}::uuid`);
+      await tx.execute(sql`update store_shipping_account set sealed_key = ${k.sealedKey}, key_id = ${k.keyId}, sealed_at = now(), key_fingerprint = 'hmac:p', key_hint = 'p', status = 'active', step_up_ref = ${again}::uuid where id = ${row.id}`);
+    }))).toBe("ok");
     expect(await account(t.storeId)).toMatchObject({ connectedVia: "own_key", status: "active" });
   });
 });
