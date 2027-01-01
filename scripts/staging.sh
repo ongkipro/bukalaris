@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Staging on a server (docker-compose.staging.yml, docs/DEPLOY-COOLIFY.md "Staging"). up = build and start this checkout, data stays;
-# reset = the same on fresh demo data; down = stop, data stays. Its secrets are made once, in a file outside the checkout.
+# reset = the same on fresh demo data; down = stop, data stays; link = print the secret sign-in link (run it yourself, never in a log). Its secrets are made once, in a file outside the checkout.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 export STAGING_ENV_FILE="${STAGING_ENV_FILE:-$HOME/.config/bukalaris-staging.env}"
@@ -15,6 +15,7 @@ if [ ! -s "$STAGING_ENV_FILE" ]; then
   chmod 600 "$STAGING_ENV_FILE"
 fi
 grep -q '^STAGING_PASSWORD=' "$STAGING_ENV_FILE" || echo "STAGING_PASSWORD=$(openssl rand -hex 12)" >> "$STAGING_ENV_FILE"
+grep -q '^STAGING_LINK_KEY=' "$STAGING_ENV_FILE" || echo "STAGING_LINK_KEY=$(openssl rand -hex 32)" >> "$STAGING_ENV_FILE"
 # STAGING_HOST=<name> opens it behind a password through the proxy; without it the stack stays on 127.0.0.1:3630.
 public=(); [ -z "${STAGING_HOST:-}" ] || public=(--profile public)
 dc() { docker compose -f docker-compose.staging.yml "${public[@]}" "$@"; }
@@ -22,5 +23,6 @@ case "${1:-}" in
   up) dc build migrate; dc build web; dc build seed; dc up -d --wait web worker cleanup ${STAGING_HOST:+gateway} ;;
   reset) docker compose -f docker-compose.staging.yml --profile public down -v; exec "$0" up ;;
   down) docker compose -f docker-compose.staging.yml --profile public down ;;
-  *) echo "usage: scripts/staging.sh up | reset | down" >&2; exit 2 ;;
+  link) echo "https://${STAGING_HOST:?set STAGING_HOST to the public name}/?masuk=$(sed -n 's/^STAGING_LINK_KEY=//p' "$STAGING_ENV_FILE")" ;;
+  *) echo "usage: scripts/staging.sh up | reset | down | link" >&2; exit 2 ;;
 esac

@@ -3636,3 +3636,10 @@ the one failure was the sign-in limit above. Screens were read at 320 px and des
 - The final `0077` on a fresh copy of the staging data (73 migrations, 626 orders, 16 shipping accounts): 78 migrations afterwards, orders and accounts unchanged, every account `own_key`, no constraint left unvalidated. The copy was dropped.
 - Full database suite on this branch: 207 files, 3,249 tests passed.
 - The first CI run of #110 failed in `t48` at 320 px: for a moment the page held the success message and the loading skeleton, both with the role `status`, and the test asks for one. Not caused by this task. Eleven browser specs asked the same way; they leave the skeleton out now and check the same text. Those specs passed again (20 passed, 2 skipped by their own condition).
+
+## 2027-01-01 — #110 on staging, and a sign-in link for staging
+
+- #110 (`d2a0d302`) merged with all eight checks green and installed on staging: 78 migrations, 541 orders and all 22 shipping accounts unchanged, no request, switch off. The buyer trial at 390 px passed.
+- Owner request: open staging on a phone without typing the password. `scripts/staging.sh link` prints a secret link; opened once, it gives that browser a signed cookie for 30 days (`scripts/staging-gateway.mjs`). Everyone else still gets 401, the password still works, and another key ends every browser. No application code and nothing of production changed.
+- Test `scripts/staging-gateway.test.mjs` (7, part of `pnpm ops:check`). Broken once on purpose, each time it failed: no signature check, no expiry, any key accepted, the empty key not switching it off, the cookie passed to the app, no `HttpOnly`, the address logged.
+- No independent review was run.

@@ -1,6 +1,6 @@
 # Bukalaris — status
 
-Updated: 2027-01-01. `main` is at `git log -1 origin/main` and holds T-159 to T-239 (#87 to #108); migrations up to `0076`. Repository PUBLIC on GitHub. **Online since 2026-12-31 at https://bukalaris.com, with one operator and no store yet.**
+Updated: 2027-01-01. `main` is at `git log -1 origin/main` and holds T-159 to T-239 (#87 to #110) and part 1 of T-241; migrations up to `0077`. Repository PUBLIC on GitHub. **Online since 2026-12-31 at https://bukalaris.com, with one operator and no store yet.**
 
 **Merged with #95 (`223e6e83`, 2026-12-30):** T-211 to T-217: encrypted offsite backup, flash price and video on landing pages, quantity price (migration `0068`), the gaps of a page-by-page audit, and a checkout with less text and no affiliate code (D-113), and a phone view with a bottom bar and a sticky order button (D-114), and landing pages without a FAQ (D-115). Checks are in `BUILD-LOG.md` 2026-12-29. The owner confirmed D-112 (quantity price) on 2026-12-29.
 

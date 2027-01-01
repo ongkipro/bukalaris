@@ -918,8 +918,9 @@ Route-by-route inventory, service links, capabilities, and status live in the co
 - [scripts/_registry.sh](scripts/_registry.sh): shared Bash assertion helper checking live database tables, RLS policies, grants, and definer functions against `isolation-registry.ts`.
 - [scripts/db-roles.sh](scripts/db-roles.sh): local-only helper upgrading an existing compose database to the five ADR-0005 roles.
 - [scripts/production-env.sh](scripts/production-env.sh): generates fresh production secrets into a new `0600` file outside Git without printing any secret values.
-- [scripts/staging-gateway.mjs](scripts/staging-gateway.mjs): the public door of the staging stack: asks for a password and passes requests on as localhost, so the simulations stay on.
-- [scripts/staging.sh](scripts/staging.sh): `up`, `reset` and `down` of the staging stack; makes its secrets once, outside the checkout.
+- [scripts/staging-gateway.mjs](scripts/staging-gateway.mjs): the public door of the staging stack: asks for a password, or the 30-day cookie of the secret sign-in link, and passes requests on as localhost, so the simulations stay on.
+- [scripts/staging-gateway.test.mjs](scripts/staging-gateway.test.mjs): the door of staging: password, sign-in link, expired and forged cookies, and that the app never sees the gateway's cookie.
+- [scripts/staging.sh](scripts/staging.sh): `up`, `reset`, `down` and `link` (the secret sign-in link) of the staging stack; makes its secrets once, outside the checkout.
 - [scripts/db-backup.sh](scripts/db-backup.sh): atomic `pg_dump -Fc` backup into `var/backups/`, readability proof via `pg_restore --list`, and age-based retention pruning.
 - [scripts/db-backup-health.sh](scripts/db-backup-health.sh): self-contained Bash monitor checking latest backup age, offsite marker, and retention pruning status.
 - [scripts/backup-offsite.sh](scripts/backup-offsite.sh): encrypts the newest dump (hourly) and file folders (daily) with `age` and stores them in Cloudflare R2, create-only, writing the marker `db-backup-health.sh` reads.

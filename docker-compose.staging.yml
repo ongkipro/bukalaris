@@ -1,7 +1,7 @@
 # Staging on a server: the production images on demo data, behind a password (docs/DEPLOY-COOLIFY.md "Staging").
 # No real mail, courier, payment or ad platform: every origin is localhost, which is what switches the simulations on. The public name exists only in `gateway`.
 # All services share the network of `db`, so the database and the app are loopback for each other; only `gateway` joins the proxy's network.
-# Use: scripts/staging.sh up | reset | down
+# Use: scripts/staging.sh up | reset | down | link
 name: bukalaris-staging
 
 x-logging: &logging
