@@ -24,10 +24,10 @@ import { allowed } from "@/lib/context";
 import { angka, rupiah, tanggal } from "@/lib/format";
 import { parsePage } from "@/lib/paging";
 import { checkRowClass, inlineLinkClass } from "@/lib/ui";
-import { ACCOUNT_STATES, applyMargin, db, getMarginRule, marginRuleAudit, mengantarLiveSetting, mengantarProductionRequest, ROUND_TO_OPTIONS, shippingAccountHealth, shippingPolicyOverview, shippingRequests, type OperatorScope } from "@bukalaris/db";
+import { ACCOUNT_STATES, applyMargin, db, getMarginRule, marginRuleAudit, mengantarAccountRequestsSetting, mengantarLiveSetting, mengantarProductionRequest, ROUND_TO_OPTIONS, shippingAccountHealth, shippingPolicyOverview, shippingRequests, type OperatorScope } from "@bukalaris/db";
 import Link from "next/link";
 import { AccessDenied } from "../access-denied";
-import { closeProductionAction, recordSandboxPassAction, requestMarginAction, requestProductionAction, requestSettingsAction, runMarginAction, runProductionAction, runSettingsAction, saveCashbackRuleAction, setCourierPolicyAction } from "./actions";
+import { closeProductionAction, recordSandboxPassAction, requestAccountRequestsAction, requestMarginAction, requestProductionAction, requestSettingsAction, runAccountRequestsAction, runMarginAction, runProductionAction, runSettingsAction, saveCashbackRuleAction, setCourierPolicyAction, stopAccountRequestsAction } from "./actions";
 import { AccountBadge, AccountReads, KIND_LABEL, UNCONNECTED, usedAccounts } from "./courier-health";
 import { keepPanelClass } from "../cases/open-case-panel";
 
@@ -37,7 +37,7 @@ export const metadata = { title: "Kurir dan ongkir" };
 const TABS = [["kurir", "Kurir"], ["akses", "Akses penyedia"], ["tarif", "Tarif"]] as const;
 type Tab = (typeof TABS)[number][0];
 /** Which tab holds a panel: a panel link names only the panel when there is no JavaScript. */
-const tabOfPanel = (panel: unknown): Tab => (typeof panel !== "string" ? "kurir" : panel.startsWith("layanan") ? "kurir" : panel === "uji-sandbox" || panel === "buka-produksi" ? "akses" : "tarif");
+const tabOfPanel = (panel: unknown): Tab => (typeof panel !== "string" ? "kurir" : panel.startsWith("layanan") ? "kurir" : panel === "uji-sandbox" || panel === "buka-produksi" || panel === "buka-akun-toko" ? "akses" : "tarif");
 
 /** Provider costs observed on a Jakarta to Bandung 1 kg route (docs/tracks/shipping.md). */
 const SAMPLE_COSTS = [9_000, 10_500, 15_494, 22_320];
@@ -48,6 +48,7 @@ const SAVED: Record<string, string> = {
   courier_saved: "Tersimpan, hanya berlaku untuk pesanan baru.",
   sandbox_pass: "Uji sandbox tercatat.",
   production_switch: "Tersimpan.",
+  account_requests: "Tersimpan.",
 };
 const STATE_LABEL = { attention: "Perlu perhatian", pending: "Menunggu pembuatan", unconnected: "Belum terhubung", active: "Aktif" } as const;
 
@@ -290,6 +291,90 @@ async function Couriers({ op, q, state, page }: { op: OperatorScope; q: string; 
   );
 }
 
+const REQUEST_STATE = { queued: "Antre", unknown: "Memastikan hasil", key_pending: "Menunggu kunci", restricted: "Perlu dicek orang" } as const;
+const REQUEST_CODE: Record<string, string> = {
+  paused: "Saklar tertutup", blocked: "Mengantar menolak Bukalaris", store_inactive: "Toko tidak aktif", busy: "Mengantar sibuk", unknown: "Jawaban tidak jelas", key_pending: "Kunci belum ada",
+  restricted: "Akun dibatasi Mengantar", owner_changed: "Pemilik toko berubah", account_conflict: "Akun sudah dipakai toko lain", account_mismatch: "Akun tidak cocok", account_not_empty: "Akun sudah berisi pesanan", check_failed: "Kunci gagal dicek",
+};
+
+/** T-241 (ADR-0018 decision 10): may stores ask Bukalaris to open their Mengantar account, and which requests still wait. */
+async function AccountRequests({ op }: { op: OperatorScope }) {
+  const s = await mengantarAccountRequestsSetting(op);
+  const request = s.request?.stale ? null : s.request;
+  return (
+    <ConsoleSection
+      id="akun-toko"
+      title="Buatkan akun Mengantar untuk toko"
+      data-testid="account-requests"
+      action={<StatusBadge label={s.blockedAt ? "Dihentikan Mengantar" : s.open ? "Terbuka" : "Tertutup"} tone={s.blockedAt ? "destructive" : s.open ? "success" : "secondary"} data-testid="account-requests-state" />}
+    >
+      <div className="grid gap-5 text-sm">
+        <p className="text-muted-foreground">Pemilik toko bisa minta dibuatkan akun di Akun & rekening. Menempel kunci sendiri selalu bisa, apa pun isi saklar ini.</p>
+        {s.blockedAt && (
+          <div role="note" className="grid justify-items-start gap-3 rounded-lg bg-warning-soft px-4 py-3">
+            <p>Mengantar menolak Bukalaris sejak {tanggal(s.blockedAt)}. Semua permintaan menunggu. Bereskan dulu dengan Mengantar, baru lanjutkan.</p>
+            <AskButton action={stopAccountRequestsAction.bind(null, "resume", s.revision)} label="Lanjutkan" title="Lanjutkan permintaan?" message="Permintaan yang menunggu dikirim lagi kalau saklarnya terbuka." ask={{ name: "reason", label: "Alasan", placeholder: "Contoh: izin sudah dipulihkan", minLength: 5, maxLength: 300 }} />
+          </div>
+        )}
+        {s.open ? (
+          <div><AskButton action={stopAccountRequestsAction.bind(null, "close", s.revision)} label="Tutup" title="Tutup pembuatan akun?" message="Toko tidak bisa minta akun baru dan permintaan yang berjalan ditunda. Toko yang sudah terhubung tidak terpengaruh. Membuka lagi butuh orang kedua." ask={{ name: "reason", label: "Alasan", placeholder: "Contoh: gangguan di Mengantar", minLength: 5, maxLength: 300 }} danger /></div>
+        ) : (
+          <div className="grid justify-items-start gap-3">
+            <div className="grid gap-1">
+              <h3 className="font-medium">Sebelum dibuka</h3>
+              <ul className="grid list-disc gap-1 pl-5 text-muted-foreground">
+                <li>Bukalaris punya akun mitra sendiri dengan kunci baru, dan kunci lama sudah mati.</li>
+                <li>Perjanjian tertulis dengan Mengantar sudah ada.</li>
+                <li>Teks persetujuan penjual sudah ditinjau penasihat.</li>
+                <li>Uji sandbox lolos.</li>
+              </ul>
+            </div>
+            {!s.mayAsk ? (
+              <p className="text-muted-foreground">Butuh izin {capabilityLabel("providers.manage")}.</p>
+            ) : (
+              <ApprovalStep
+                request={request}
+                facts={request ? [["Alasan", request.reason]] : []}
+                run={runAccountRequestsAction}
+                runLabel="Buka pembuatan akun"
+                confirm={{ title: "Buka pembuatan akun?", message: "Pemilik toko langsung bisa minta dibuatkan akun Mengantar. Permintaan yang menunggu dilanjutkan." }}
+                ask={
+                  <SidePanel name="buka-akun-toko" title="Ajukan pembukaan" description="Dibuka setelah orang kedua setuju." trigger="Ajukan pembukaan" triggerSize="sm">
+                    <KeepForm action={requestAccountRequestsAction} className={keepPanelClass} aria-label="Ajukan pembukaan pembuatan akun Mengantar">
+                      <PanelBody>
+                        <input type="hidden" name="revision" value={s.revision} />
+                        <div className="grid gap-1.5"><Label htmlFor="accountRequestsReason">Alasan</Label><Input id="accountRequestsReason" name="reason" required minLength={5} maxLength={300} placeholder="Contoh: semua syarat terpenuhi" /></div>
+                      </PanelBody>
+                      <PanelFooter><SubmitButton pendingText="Mengajukan…">Ajukan pembukaan</SubmitButton></PanelFooter>
+                    </KeepForm>
+                  </SidePanel>
+                }
+              />
+            )}
+          </div>
+        )}
+        <div className="grid gap-2">
+          <h3 className="font-medium">Permintaan yang belum selesai{s.waitingTotal > 0 && ` (${angka(s.waitingTotal)})`}</h3>
+          {s.waiting.length === 0 ? <p className="text-muted-foreground">Tidak ada.</p> : (
+            <ul className="divide-y" data-testid="account-requests-waiting">
+              {s.waiting.map((r) => (
+                <li key={r.id} className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 py-3">
+                  <span className="grid min-w-0 gap-0.5">
+                    <Link href={`/admin/stores/${r.storeId}`} className={inlineLinkClass}>{r.storeName}</Link>
+                    <span className="text-muted-foreground">{tanggal(r.createdAt)}{r.environment === "sandbox" && ", sandbox"}{r.resultCode && `. ${REQUEST_CODE[r.resultCode] ?? "Belum terhubung"}`}</span>
+                  </span>
+                  <StatusBadge label={REQUEST_STATE[r.state as keyof typeof REQUEST_STATE]} tone={r.state === "restricted" ? "warning" : "secondary"} />
+                </li>
+              ))}
+            </ul>
+          )}
+          {s.waitingTotal > s.waiting.length && <p className="text-muted-foreground">Menampilkan {angka(s.waiting.length)} yang paling lama menunggu.</p>}
+        </div>
+      </div>
+    </ConsoleSection>
+  );
+}
+
 async function ProviderAccess({ op }: { op: OperatorScope }) {
   const [health, live, { mayAsk, request: found }] = await Promise.all([shippingAccountHealth(op), mengantarLiveSetting(op), mengantarProductionRequest(op)]);
   const request = found?.stale ? null : found;
@@ -353,6 +438,7 @@ async function ProviderAccess({ op }: { op: OperatorScope }) {
           </li>
         </ol>
       </ConsoleSection>
+      {await AccountRequests({ op })}
     </>
   );
 }

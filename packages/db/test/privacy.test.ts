@@ -98,7 +98,7 @@ describe("inventory (PRIV-1)", () => {
     // tax_identity.registered_address_sealed (T-202) is the STORE's own registered address for its faktur pajak, sealed and given by the store owner, never a buyer's; PRIV-10 lists it.
     // affiliate.contact_phone (T-52) is the affiliate's OWN canonical contact (ADR-0009, PRIV-6): protected platform data compared only for the self-referral guard, never a buyer's number; its own-affiliate RLS and column rules are in packages/db/test/t52-schema.test.ts.
     // account_verification (T-63) is the optional staff-held record of a SELLER's own business contact (DATA-14): masked in the data layer, revealed only under PRIV-9; not buyer data.
-    // store_mengantar_consent (T-241) is the store OWNER's own name, verified login e-mail and phone, as shown and agreed to for the Mengantar account; the app role has no SELECT on them.
+    // store_mengantar_consent (T-241) is the store OWNER's own name, verified login e-mail and phone, as shown and agreed to for the Mengantar account; the app role reads back the e-mail only, never the name or the phone.
     // store_shipping_account.registered_email (T-48) is the platform's own per-store routing address used to register the Partner account, never a buyer's e-mail; the app role has no grant on it and no console view selects it.
     expect(unhandled, "add each to BUYER_DATA_INVENTORY and to docs/13-COMPLIANCE-PRIVACY.md").toEqual([]);
     expect(columns.length).toBeGreaterThan(100);

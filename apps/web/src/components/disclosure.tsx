@@ -5,10 +5,12 @@ import type { ReactNode } from "react";
 export function Disclosure({ title, meta, open, children }: { title: ReactNode; meta?: ReactNode; open?: boolean; children: ReactNode }) {
   return (
     <details open={open} className="group min-w-0 text-sm">
-      <summary className="-mx-2 flex min-h-11 cursor-pointer list-none flex-wrap items-center gap-x-2 gap-y-1 rounded-lg px-2 py-2 font-medium hover:bg-muted [&::-webkit-details-marker]:hidden">
+      <summary className="-mx-2 flex min-h-11 cursor-pointer list-none items-center gap-2 rounded-lg px-2 py-2 font-medium hover:bg-muted [&::-webkit-details-marker]:hidden">
         <ChevronRightIcon aria-hidden className="size-4 shrink-0 text-muted-foreground transition-transform group-open:rotate-90 motion-reduce:transition-none" />
-        {title}
-        {meta && <span className="min-w-0 font-normal text-muted-foreground [overflow-wrap:anywhere]">{meta}</span>}
+        <span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
+          {title}
+          {meta && <span className="min-w-0 font-normal text-muted-foreground [overflow-wrap:anywhere]">{meta}</span>}
+        </span>
       </summary>
       <div className="mt-2 grid gap-3 sm:pl-6">{children}</div>
     </details>

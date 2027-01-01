@@ -3,7 +3,7 @@
 import type { KeepFormState } from "@/components/keep-form";
 import { requirePortalCsrf } from "@/lib/auth-csrf";
 
-import { recordMengantarSandboxPass, requestMarginRule, requestMengantarProductionOn, requestShippingSettings, runApprovedMargin, runApprovedMengantarProduction, runApprovedShippingSettings, saveCashbackRule, setCourierPolicy, setMengantarProductionCalls, marginRuleInput } from "@bukalaris/db";
+import { closeMengantarAccountRequests, DomainError, recordMengantarSandboxPass, requestMengantarAccountRequestsOn, resumeMengantarAccountRequests, runApprovedMengantarAccountRequests, requestMarginRule, requestMengantarProductionOn, requestShippingSettings, runApprovedMargin, runApprovedMengantarProduction, runApprovedShippingSettings, saveCashbackRule, setCourierPolicy, setMengantarProductionCalls, marginRuleInput } from "@bukalaris/db";
 import { consoleActionOp } from "@/lib/console-gate";
 import { savedAt, userError, withError } from "@/lib/errors";
 import { redirect } from "next/navigation";
@@ -16,7 +16,7 @@ const percentBps = (f: FormData, k: string) => {
   const percent = Number(text(f, k).replace(",", "."));
   return Number.isFinite(percent) ? Math.round(percent * 100) : Number.NaN;
 };
-const TAB: Record<string, string> = { margin: "?tab=tarif", kebijakan: "?tab=tarif", cashback: "?tab=tarif", layanan: "?tab=kurir", akun: "?tab=kurir", produksi: "?tab=akses" };
+const TAB: Record<string, string> = { margin: "?tab=tarif", kebijakan: "?tab=tarif", cashback: "?tab=tarif", layanan: "?tab=kurir", akun: "?tab=kurir", produksi: "?tab=akses", "akun-toko": "?tab=akses" };
 const done = (error: string | undefined, section: string, saved: string) => (error ? withError(`${PAGE}${TAB[section]}`, error) : savedAt(`${PAGE}${TAB[section]}`, section, saved));
 const margin = (f: FormData) => marginRuleInput.parse({ fixedIdr: text(f, "fixedIdr"), percentBps: percentBps(f, "percent"), roundTo: text(f, "roundTo") });
 const settings = (f: FormData) => ({
@@ -115,6 +115,45 @@ export async function recordSandboxPassAction(_: KeepFormState, f: FormData): Pr
   }
   if (error) return { error };
   redirect(done(error, "produksi", "sandbox_pass"));
+}
+
+/** T-241 (ADR-0018 decision 10): stores may ask for a Mengantar account. Opening takes two operators; closing and resuming work at once. */
+export async function requestAccountRequestsAction(_: KeepFormState, f: FormData): Promise<KeepFormState> {
+  let error: string | undefined;
+  try {
+    const { op } = await consoleActionOp("/admin/shipping", "shipping.manage");
+    await requirePortalCsrf(f);
+    await requestMengantarAccountRequestsOn(op, { revision: text(f, "revision"), reason: text(f, "reason") });
+  } catch (err) {
+    error = userError(err);
+  }
+  if (error) return { error };
+  redirect(done(error, "akun-toko", "requested"));
+}
+
+export async function runAccountRequestsAction(approvalId: number, f: FormData) {
+  let error: string | undefined;
+  try {
+    const { op } = await consoleActionOp("/admin/shipping", "shipping.manage");
+    await requirePortalCsrf(f);
+    await runApprovedMengantarAccountRequests(op, approvalId);
+  } catch (err) {
+    error = userError(err);
+  }
+  redirect(done(error, "akun-toko", "account_requests"));
+}
+
+export async function stopAccountRequestsAction(change: "close" | "resume", revision: number, f: FormData) {
+  let error: string | undefined;
+  try {
+    const { op } = await consoleActionOp("/admin/shipping", "shipping.manage");
+    await requirePortalCsrf(f);
+    if (change !== "close" && change !== "resume") throw new DomainError("invalid_input", "Pilihan tidak dikenal.");
+    await (change === "close" ? closeMengantarAccountRequests : resumeMengantarAccountRequests)(op, { revision, reason: text(f, "reason") });
+  } catch (err) {
+    error = userError(err);
+  }
+  redirect(done(error, "akun-toko", "account_requests"));
 }
 
 /** Closing needs no second person: it is the safe direction and works at once. */

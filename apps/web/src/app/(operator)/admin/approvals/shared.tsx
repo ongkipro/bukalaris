@@ -6,6 +6,7 @@ import type { ReactNode } from "react";
 
 /** The fields of an approval payload in words. A field without a name here is shown under its stored name, never left out. */
 const FIELD: Record<string, string> = {
+  accountRequestsOpen: "Toko bisa minta dibuatkan akun",
   amountIdr: "Jumlah", bank: "Bank", bankAccountHolder: "Atas nama", bankAccountNumber: "Nomor rekening", bankCode: "Bank", batchId: "Batch", businessRef: "Referensi", capabilities: "Izin", capability: "Izin", caseNumber: "Kasus", coverageEnd: "Masa aktif sampai sebelum", coverageStart: "Masa aktif mulai",
   destination: "Rekening tujuan", destinationAccount: "Nomor rekening", destinationBank: "Bank", destinationHolder: "Atas nama", discountBps: "Diskon persen", discountIdr: "Diskon tetap", dpp3mIdr: "Harga 3 bulan", dpp6mIdr: "Harga 6 bulan", dpp12mIdr: "Harga 1 tahun", durationSeconds: "Lama akses", enabled: "Produksi menyala", endsOn: "Hari VIP terakhir",
   evidence: "Bukti", evidenceRef: "Nomor bukti", expiresAt: "Izin berakhir", fixedIdr: "Margin tetap", holder: "Atas nama", holderMatchesRecipient: "Nama rekening sama dengan penerima", holderNameCheck: "Cek nama rekening", invoiceId: "Tagihan", itemCount: "Jumlah baris",
@@ -56,6 +57,7 @@ export function approvalPage({ actionKey, targetKind, targetId, affiliateId }: P
   switch (actionKey) {
     case "shipping.margin": return `/admin/shipping?tab=tarif#${targetKind === "shipping_policy" ? "kebijakan" : "margin"}`;
     case "providers.production_on": return targetId === "mengantar" ? "/admin/shipping?tab=akses#produksi" : "/admin/settings/providers";
+    case "providers.account_requests_on": return "/admin/shipping?tab=akses#akun-toko";
     case "billing.comp": return `/admin/billing?panel=comp&toko=${id}`; // the store page also needs tenants.read
     case "billing.vip": return `/admin/stores/${id}#kesiapan`;
     case "billing.mark_paid": return `/admin/billing/invoices/${id}#aksi`;

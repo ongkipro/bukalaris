@@ -5,7 +5,7 @@ import { sellerScope } from "@/lib/context";
 import { savedAt, userError, withError } from "@/lib/errors";
 import { stepUpWithCode } from "@/lib/step-up";
 import { clientIp } from "@/lib/storefront";
-import { acceptSellerTerms, addBankAccount, BANK_ACCOUNT_STEP_UP, checkProviderNow, confirmPaymentByHand, DomainError, gatewayEnabled, PROVIDERS, removeBankAccount, removeProviderKey, saveProviderKey, sellerRequestPaymentCheck, setBankTransferSettings, setPaymentAccountDetails, setPaymentPreferences, type Provider } from "@bukalaris/db";
+import { acceptSellerTerms, addBankAccount, BANK_ACCOUNT_STEP_UP, cancelMengantarRequest, checkProviderNow, confirmPaymentByHand, DomainError, gatewayEnabled, issueSellerStepUp, MENGANTAR_REQUEST_PROOF, mengantarAccountRequest, PROVIDERS, reconnectMengantarAccount, removeBankAccount, removeProviderKey, requestMengantarAccount, saveProviderKey, sellerRequestPaymentCheck, setBankTransferSettings, setPaymentAccountDetails, setPaymentPreferences, wakeMengantarRequest, type Provider } from "@bukalaris/db";
 import type { KeepFormState } from "@/components/keep-form";
 import { redirect } from "next/navigation";
 import { keep, text } from "../_run";
@@ -54,6 +54,46 @@ export async function removeProviderKeyAction(f: FormData) {
     const proofId = await stepUpWithCode(scope, text(f, "code"), { action: "integrations.provider_key", subjectId: provider });
     await removeProviderKey(scope, { provider, proofId });
     return "removed";
+  });
+}
+
+// T-241 (ADR-0018): the web process saves what the owner asked for; the worker talks to Mengantar. The e-mail is the owner's own and never comes from the form.
+export async function requestMengantarAction(_: KeepFormState, f: FormData): Promise<KeepFormState> {
+  await requirePortalCsrf(f, PAGE);
+  const scope = await sellerScope();
+  return keep(() => savedAt(PAGE, "mengantar", "requested"), async () => {
+    const proofId = await stepUpWithCode(scope, text(f, "code"), MENGANTAR_REQUEST_PROOF);
+    await requestMengantarAccount(scope, { environment: text(f, "environment"), name: text(f, "name"), phone: text(f, "phone"), consent: f.get("consent") === "on", terms: f.get("terms") === "on", textVersion: Number(text(f, "textVersion")) }, proofId);
+  });
+}
+
+/** One code, two single-use proofs while a key is stored: one gives up the stored key, the other asks for the current one. */
+export async function reconnectMengantarAction(_: KeepFormState, f: FormData): Promise<KeepFormState> {
+  await requirePortalCsrf(f, PAGE);
+  const scope = await sellerScope();
+  return keep(() => savedAt(PAGE, "mengantar", "reconnecting"), async () => {
+    const requestProofId = await stepUpWithCode(scope, text(f, "code"), MENGANTAR_REQUEST_PROOF);
+    // No second proof is left over when there is no key to give up.
+    const keyProofId = (await mengantarAccountRequest(scope)).connected ? await issueSellerStepUp(scope, { action: "integrations.provider_key", subjectId: "mengantar" }) : "";
+    await reconnectMengantarAccount(scope, { environment: text(f, "environment"), requestProofId, keyProofId });
+  });
+}
+
+export async function cancelMengantarRequestAction(f: FormData) {
+  await requirePortalCsrf(f, PAGE);
+  const scope = await sellerScope();
+  await run("mengantar", async () => {
+    await cancelMengantarRequest(scope);
+    return "request_cancelled";
+  });
+}
+
+export async function wakeMengantarRequestAction(f: FormData) {
+  await requirePortalCsrf(f, PAGE);
+  const scope = await sellerScope();
+  await run("mengantar", async () => {
+    await wakeMengantarRequest(scope);
+    return "request_woken";
   });
 }
 
