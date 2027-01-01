@@ -3686,6 +3686,12 @@ the one failure was the sign-in limit above. Screens were read at 320 px and des
 - The stale "dan kodenya" of the affiliate page was already gone on `main`.
 - Checked: the new and touched browser specs on desktop and 320 px; screenshots at 320, 390 and 1366. No independent review was run.
 
+## 2027-01-02 — Step-up limiter: refused attempts no longer use the store budget
+
+- Found by CI: `review-wave3` (T-37, 30 parallel wrong codes) gave 4 accepted attempts instead of 5. The user and store counters were incremented
+  together, so attempts the user limit refused still used the store budget and could push one of the first five past 20.
+- Fail-closed only: never more than the limit got through. The store counter now counts only attempts that pass the user limit; limits unchanged.
+- Check: `review-wave3` 5/5; with the old limiter the new assertion fails (store counter 30, expected 5).
 ## 2027-01-02 — U8: four buyer findings of the staging audit
 
 - Quantity field and the 404 "Salin" button reach 44 px on a phone; the landing video cover states its size; the second product photo and the thumbnails load at once (only the first keeps high priority).
