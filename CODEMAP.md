@@ -87,7 +87,7 @@ docs/*
 | `packages/db/src/*/*` | 211 |
 | `packages/db/src/*/*/*.ts` | 60 |
 | `packages/db/docker/*` | 3 |
-| `scripts/*` | 22 |
+| `scripts/*` | 23 |
 | `docs/*` | 33 |
 
 <!-- codemap:inventory:end -->
