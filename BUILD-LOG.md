@@ -3685,4 +3685,3 @@ the one failure was the sign-in limit above. Screens were read at 320 px and des
 - `/admin/stores/new` says "Alamat link"; the page of an invalid order link has a way on and no icon disc; the review form keeps what was typed when refused; a name of 188 characters without a space no longer widens the product page (was 2,272 px too wide at 320), the menu editor or a landing page.
 - The stale "dan kodenya" of the affiliate page was already gone on `main`.
 - Checked: the new and touched browser specs on desktop and 320 px; screenshots at 320, 390 and 1366. No independent review was run.
-||||||| 22fff8b2
