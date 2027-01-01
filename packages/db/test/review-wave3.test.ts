@@ -87,5 +87,8 @@ describe("T-37: the step-up code cannot be guessed without limit from a stolen o
     const t = await makeStore("toko-tebak");
     const parallel = await Promise.allSettled(Array.from({ length: 30 }, () => limitStepUpAttempts(t.owner)));
     expect(parallel.filter((r) => r.status === "fulfilled")).toHaveLength(STEP_UP_ATTEMPT_LIMITS.user.limit); // 30 parallel wrong guesses: only 5 get through
+    // The 25 refused by the user limit never reach the store's counter, so they cannot push one of the five over the store limit.
+    const [counted] = (await admin.execute(sql`select count from rate_limit where key = ${`stepup:store:${t.owner.storeId}`}`)) as unknown as { count: number }[];
+    expect(Number(counted!.count)).toBe(STEP_UP_ATTEMPT_LIMITS.user.limit);
   });
 });
