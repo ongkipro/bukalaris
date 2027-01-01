@@ -63,7 +63,7 @@ export function CodLifecycleTrack() {
     { label: "HP Pembeli", sub: "Cek ongkir", icon: StoreIcon },
     { label: "Seller Admin", sub: "Konfirmasi COD", icon: CodCheckIcon },
     { label: "Kurir Dito", sub: "Antar & terima tunai", icon: CodTruckIcon },
-    { label: "Akun Mengantar", sub: "Uang masuk akunmu", icon: DirectMoneyIcon },
+    { label: "Akun kurirmu", sub: "Uang masuk akunmu", icon: DirectMoneyIcon },
   ] as const;
 
   return (
@@ -130,7 +130,7 @@ export function FiturEcosystemVisual() {
     { icon: StoreIcon, label: "Etalase & 3 tema", sub: "namatoko.bukalaris.id" },
     { icon: PromoTagIcon, label: "Promo & landing page", sub: "Voucher, flash sale, piksel" },
     { icon: BankTransferIcon, label: "Transfer langsung", sub: "Ke rekening tokomu" },
-    { icon: BoxParcelIcon, label: "Pengiriman & COD", sub: "Akun Mengantar sendiri" },
+    { icon: BoxParcelIcon, label: "Pengiriman & COD", sub: "Akun kurir sendiri" },
     { icon: AnalyticsIcon, label: "Analitik & afiliasi", sub: "Laporan & peran staf" },
   ] as const;
 
