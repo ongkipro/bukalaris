@@ -2,7 +2,7 @@
 
 For the owner. Checked on 2026-12-31 at night, read only; part A brought up to date on 2027-01-01. Nothing here is an approval: a deploy, a live call, a token, an account or a restart still needs a yes for that step.
 
-**Recommendation: go for one deploy, no-go for the first store.** Deploy once after the owner tried the checkout on staging. Round 3 is merged (#101 to #105). It had two independent reviews; the last repair after them, the guard on voucher counters, had none, and the owner accepted that. No store exists in production, so the risk of that deploy is small. The first store waits for part B.
+**Recommendation: go for one deploy, no-go for the first store.** Deploy once after the owner tried the checkout on staging. Rounds 3 and 4 are merged (#101 to #110). It had two independent reviews; the last repair after them, the guard on voucher counters, had none, and the owner accepted that. In Round 4 the flash sale quota (#108), the end of automatic registration (#107) and the request for a Mengantar account (#110) were reviewed; the repairs of their last pass were not, and the owner accepted that too. The request for an account is switched off and has a fake behind it only. No store exists in production, so the risk of that deploy is small. The first store waits for part B.
 
 "Not verifiable from here" means that only the owner or a provider can see it.
 
@@ -10,9 +10,9 @@ For the owner. Checked on 2026-12-31 at night, read only; part A brought up to d
 
 | # | Item | State now | Recommendation | Who | Step | Check that closes it |
 |---|---|---|---|---|---|---|
-| A1 | Production is behind `main` | Verified: production runs `0bd70434` with 72 migrations, 0 stores and 1 operator; web, worker and cleanup are up | One deploy of `main` with everything of Round 3, not two | Owner says yes for the commit | Answer in one line (below) | 75 migrations in the database, `/api/ready` 200, probe 30 of 30 |
-| A2 | Migrations `0072` to `0074` | Verified on copies with data (up to 626 orders): they add and widen, no amount changed. The old version was not run against the new schema | Backup, then the migrate job, then web and worker | Agent, after A1 | — | The dump opens with `pg_restore --list`; `migrate` ends with 0 |
-| A3 | Checkout on staging | Round 3 is on staging and was tried at 390 px on `4f104310`: COD order with a voucher, cancellation, voucher used again, bank transfer. The same trial runs again on the last commit and is noted on #105 | The owner tries it once on a phone before the deploy | Owner | — | COD order, bank transfer, cancellation by the buyer and a voucher used again, all on `stag-on` |
+| A1 | Production is behind `main` | Verified: production runs `0bd70434` with 72 migrations, 0 stores and 1 operator; web, worker and cleanup are up | One deploy of `main` with everything of Rounds 3 and 4, not two | Owner says yes for the commit | Answer in one line (below) | 78 migrations in the database, `/api/ready` 200, probe 30 of 30 |
+| A2 | Migrations `0072` to `0077` | Verified on copies with data (up to 626 orders): they add and widen, no amount changed; `0076` also closes shipping accounts that still waited for a registration (none can exist in production without a store). The old version was not run against the new schema | Backup, then the migrate job, then web and worker | Agent, after A1 | — | The dump opens with `pg_restore --list`; `migrate` ends with 0 |
+| A3 | Checkout on staging | Rounds 3 and 4 are on staging, up to #109 (`66d65ad7`), tried at 390 px: COD order with a voucher, cancellation, voucher used again, bank transfer. The result for #110 is noted on that PR | The owner tries it once on a phone before the deploy | Owner | — | COD order, bank transfer, cancellation by the buyer and a voucher used again, all on `stag-on` |
 | A4 | Way back | The schema can stay. Without stores nothing else is needed; with stores the old version breaks custom themes, blog links and the Indonesian addresses | Go back only while there is no store; afterwards repair forward | Agent | — | — |
 
 ## B. The first store, in the order in which it blocks

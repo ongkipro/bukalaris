@@ -3588,6 +3588,7 @@ the one failure was the sign-in limit above. Screens were read at 320 px and des
 - `scripts/check-partner-exposure.mjs` runs in `pnpm map:check` and stops the detail from coming back; it failed on a planted word before it was trusted.
 - A late job of the three retired kinds ends without an effect, so a worker of the version before cannot leave a failing one.
 - On the `main` that holds #107: t239, t48, t104, t238, jobs, scheduler and rls: 199 passed; typecheck, lint, map, migrations and codemap checks passed.
+- #109 (`66d65ad7`) merged with all eight checks green and installed on staging, data kept, 77 migrations, no change in the shipping accounts. The buyer trial on a phone width and the probe of eight store addresses passed.
 
 ## 2027-01-01 — A store asks for its Mengantar account, part 1: database, services, worker (T-241, ADR-0018)
 
