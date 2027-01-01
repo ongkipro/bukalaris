@@ -1,7 +1,6 @@
 import { readFileSync } from "node:fs";
 import { and, eq, sql } from "drizzle-orm";
 import { describe, expect, it, vi } from "vitest";
-import "../src/shipping/jobs.ts"; // the worker's registrations: the Partner schedules are exercised through the real job handlers
 import { reserveShippingCost, shippingFunding } from "../src/ledger/booking.ts";
 import { releaseStore } from "../src/ledger/release.ts";
 import { applyReconciliationBatch, prepareReconciliationBatch, submitReconciliationBatch, voidReconciliationBatch, voidStaleReconciliationBatch } from "../src/ledger/reconciliation.ts";
@@ -10,7 +9,7 @@ import { consumeApproval, decideApproval, payloadHash } from "../src/ops/capabil
 import { enqueuePlatform, runOnce } from "../src/ops/jobs/jobs.ts";
 import { saveVoucher } from "../src/promotions/manage.ts";
 import { auditLog, ledgerEntry, order, orderFinancials, reconciliationBatch, reconciliationBatchItem, shipmentCost } from "../src/schema.ts";
-import { partnerClientAvailable, provisionShippingAccount, queueShippingAccountRecovery, setPartnerTransport, SHIPPING_ACCOUNT_SWEEP, SHIPPING_ACCOUNT_SYNC, sweepPendingAccounts } from "../src/shipping/accounts.ts";
+import { provisionShippingAccount, queueShippingAccountRecovery } from "../src/shipping/accounts.ts";
 import { shippingKeyring } from "../src/shipping/credentials.ts";
 import { MengantarEntryGateError, mengantarRotationRecorded, requireMengantarEntryGate } from "../src/shipping/mengantar/gate.ts";
 import { FakePartnerTransport, LivePartnerTransport, PartnerClient, PARTNER_BACKOFF_MAX_MS, PARTNER_CONFLICT_ROUNDS_MAX, PARTNER_EMAIL_ATTEMPTS, PARTNER_REGISTRATION_DAILY_BUDGET, PARTNER_REGISTRATIONS_PER_DAY, partnerRetryDelayMs, takePartnerBudget, type PartnerRequest, type PartnerResponse } from "../src/shipping/mengantar/partner.ts";
@@ -19,7 +18,7 @@ import { codAllowedCouriers, getMarginRule } from "../src/shipping/shipping.ts";
 import { admin, makeOperator, makeStore, openMengantarGate, platform } from "./helpers.ts";
 import { balance, deliveredCod, fund, paidPrepaid, withoutGuard } from "./t37-fixtures.ts";
 import { billingTestSetup } from "./t50-fixtures.ts";
-import { accountsOf, fakeTransport, setMargin, setSettings } from "./t48-fixtures.ts";
+import { accountsOf, fakeTransport, partnerRow, setMargin, setSettings } from "./t48-fixtures.ts";
 
 // T-48 review fixes (docs/tracks/t48-fix.md). Money items are mutation-checked; every item has a named test here.
 billingTestSetup();
@@ -226,7 +225,7 @@ describe("T-48 fix 5: the Partner entry gate is enforced in the live send itself
     expect(dispatched).toBe(1);
     vi.unstubAllEnvs();
     expect((await new FakePartnerTransport().send({ ...request, body: JSON.stringify({ page: 1, limit: 50 }) })).status).toBe(200); // the fake needs no gate
-    expect(((await accountsOf((await makeStore("toko-a")).storeId))).length).toBe(2);
+    expect(((await accountsOf((await makeStore("toko-a")).storeId))).length).toBe(1);
   });
 });
 
@@ -304,7 +303,7 @@ describe("T-48 fix 6: a batch made before shipping accounts can be voided by the
     const withOrder = await makeStore("demo-satu");
     await fund(withOrder);
     expect(await refusal([withOrder.storeId])).toContain("orders of these demo stores still reference their shipping accounts");
-    expect((await accountsOf(withOrder.storeId)).length).toBe(2);
+    expect((await accountsOf(withOrder.storeId)).length).toBe(1);
 
     // no order is left, but a reconciliation batch (batches are never deleted) still references the account: this used to end in an anonymous FK error
     const withBatch = await makeStore("demo-dua");
@@ -313,19 +312,19 @@ describe("T-48 fix 6: a batch made before shipping accounts can be voided by the
     const message = await refusal([withBatch.storeId]);
     expect(message).toContain("1 reconciliation batch(es) reference the shipping accounts of these demo stores");
     expect(message).toContain("batches are never deleted");
-    expect((await accountsOf(withBatch.storeId)).length).toBe(2); // nothing was deleted
+    expect((await accountsOf(withBatch.storeId)).length).toBe(1); // nothing was deleted
 
     // one refused store refuses the whole call, before anything is deleted
     const clean = await makeStore("demo-tiga");
     expect(await refusal([clean.storeId, withBatch.storeId])).toContain("reconciliation batch(es)");
-    expect((await accountsOf(clean.storeId)).length).toBe(2);
+    expect((await accountsOf(clean.storeId)).length).toBe(1);
 
-    // a clean demo store resets (both accounts), a real store is ignored (0 rows)
+    // a clean demo store resets, a real store is ignored (0 rows)
     const real = await makeStore("toko-nyata");
-    expect(Number(((await reset([clean.storeId])) as unknown as { n: string }[])[0]!.n)).toBe(2);
+    expect(Number(((await reset([clean.storeId])) as unknown as { n: string }[])[0]!.n)).toBe(1);
     expect((await accountsOf(clean.storeId)).length).toBe(0);
     expect(Number(((await reset([real.storeId])) as unknown as { n: string }[])[0]!.n)).toBe(0);
-    expect((await accountsOf(real.storeId)).length).toBe(2);
+    expect((await accountsOf(real.storeId)).length).toBe(1);
   });
 });
 
@@ -375,35 +374,10 @@ describe("T-48 fix 7: an approved but unapplied margin can never overwrite a lat
 
 // ── 8. Production noise and the registration budget ─────────────────────────────────────────────────────────────────────────────────────────────────
 
-describe("T-48 fix 8: no dead jobs while no live adapter exists; bounded, backed-off, budgeted registrations", () => {
-  it("the sweep and sync schedules are no-ops in production without a live adapter (one log line each, job done, nothing provisioned); the same jobs work where a fake is installed", async () => {
+describe("T-48 fix 8: bounded, backed-off, budgeted registrations", () => {
+  it("repeated 409s: back-off doubles per failed round, a store stops after the per-store cap (9 registrations), and an owner recovery starts it again", async () => {
     const s = await makeStore("toko-a");
-    setPartnerTransport(null);
-    vi.stubEnv("NODE_ENV", "production");
-    expect(partnerClientAvailable()).toBe(false);
-    const log = vi.spyOn(console, "log").mockImplementation(() => undefined);
-    await enqueuePlatform(platform, { kind: SHIPPING_ACCOUNT_SWEEP, key: "t48fix-sweep" });
-    await enqueuePlatform(platform, { kind: SHIPPING_ACCOUNT_SYNC, key: "t48fix-sync" });
-    const out = await runOnce(platform, { workerId: "t48fix" });
-    const lines = log.mock.calls.map((c) => String(c[0])).filter((l) => l.includes("shipping.partner.skipped"));
-    log.mockRestore();
-    vi.unstubAllEnvs();
-    expect(out.filter((o) => o.kind === SHIPPING_ACCOUNT_SWEEP || o.kind === SHIPPING_ACCOUNT_SYNC).map((o) => o.status)).toEqual(["done", "done"]);
-    expect(lines).toHaveLength(2);
-    expect(lines.map((l) => (JSON.parse(l) as { kind: string }).kind).sort()).toEqual([SHIPPING_ACCOUNT_SWEEP, SHIPPING_ACCOUNT_SYNC]);
-    expect((await accountsOf(s.storeId)).find((a) => a.kind === "partner_managed")).toMatchObject({ status: "pending", sealedKey: null });
-    expect(((await admin.execute(sql`select count(*)::int as n from job where status in ('dead', 'failed')`)) as unknown as { n: number }[])[0]!.n).toBe(0);
-
-    const { transport } = fakeTransport(); // control: with a transport installed the identical job provisions the store
-    expect(partnerClientAvailable()).toBe(true);
-    await enqueuePlatform(platform, { kind: SHIPPING_ACCOUNT_SWEEP, key: "t48fix-sweep-2" });
-    await runOnce(platform, { workerId: "t48fix" });
-    expect(transport.registrations).toBe(1);
-    expect((await accountsOf(s.storeId)).find((a) => a.kind === "partner_managed")).toMatchObject({ status: "active" });
-  });
-
-  it("repeated 409s: back-off doubles per failed round, a store stops after the per-store cap (9 registrations), the sweep skips it, and an owner recovery starts it again", async () => {
-    const s = await makeStore("toko-a");
+    await partnerRow(s.storeId);
     const { transport, client } = fakeTransport();
     transport.conflictNext = 10_000; // every registration answers 409
     const partner = async () => (await accountsOf(s.storeId)).find((a) => a.kind === "partner_managed")!;
@@ -419,10 +393,9 @@ describe("T-48 fix 8: no dead jobs while no live adapter exists; bounded, backed
     expect([partnerRetryDelayMs(1), partnerRetryDelayMs(2), partnerRetryDelayMs(3), partnerRetryDelayMs(50)]).toEqual([15 * 60_000, 30 * 60_000, 60 * 60_000, PARTNER_BACKOFF_MAX_MS]);
     expect(transport.calls.filter((c) => c.path === "/api/partner/v1/sellers")).toHaveLength(PARTNER_CONFLICT_ROUNDS_MAX * PARTNER_EMAIL_ATTEMPTS);
 
-    // capped: even when due, neither a direct attempt nor the sweep calls the provider again
+    // capped: even when due, no attempt calls the provider again
     await admin.execute(sql`update store_shipping_account set next_retry_at = now() - interval '1 second' where store_id = ${s.storeId} and kind = 'partner_managed'`);
     expect(await provisionShippingAccount(platform, s.storeId, client())).toMatchObject({ outcome: "busy" });
-    expect(await sweepPendingAccounts(platform, client())).toEqual([]);
     expect(transport.calls.filter((c) => c.path === "/api/partner/v1/sellers")).toHaveLength(PARTNER_CONFLICT_ROUNDS_MAX * PARTNER_EMAIL_ATTEMPTS);
     const health = (await (await import("../src/shipping/accounts.ts")).shippingAccountHealth(await makeOperator(["shipping.manage"]))).accounts.find((a) => a.kind === "partner_managed" && a.storeId === s.storeId)!;
     expect(health).toMatchObject({ registrationAttempts: PARTNER_CONFLICT_ROUNDS_MAX, autoRetryStopped: true });
@@ -446,6 +419,7 @@ describe("T-48 fix 8: no dead jobs while no live adapter exists; bounded, backed
     await takePartnerBudget(platform, false); // reads and key fetches still work
     const s = await makeStore("toko-a");
     const { transport, client } = fakeTransport();
+    await partnerRow(s.storeId);
     await expect(provisionShippingAccount(platform, s.storeId, client())).rejects.toMatchObject({ code: "RATE_LIMITED" });
     expect(transport.calls).toEqual([]); // nothing reached the provider
     const row = (await accountsOf(s.storeId)).find((a) => a.kind === "partner_managed")!;

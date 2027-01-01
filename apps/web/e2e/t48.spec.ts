@@ -4,8 +4,8 @@ import { randomBytes } from "node:crypto";
 import { resolve } from "node:path";
 import { answerDialog, evidence, login, signOut, test } from "./helpers";
 
-// T-48 (unified Partner shipping accounts) end to end against the FAKE adapters. The worker (a Playwright web server) provisions the accounts through the
-// scheduler sweep with its own fake Partner transport; no provider is ever called and the entry gate stays locked (no rotation is recorded in this environment).
+// T-48 (unified Partner shipping accounts) end to end against the FAKE adapters. The worker (a Playwright web server) registers the account the
+// fixture asks for with its own fake Partner transport (no schedule does that since T-239); no provider is ever called and the entry gate stays locked (no rotation is recorded in this environment).
 // Database facts and four-eyes shortcuts use the superuser/platform URLs of the disposable e2e database, never the application under test.
 const DB_CWD = resolve(process.cwd(), "../../packages/db");
 
@@ -18,6 +18,7 @@ function runDb<T = unknown>(body: string): T {
     import { account, platformOperator, user } from "./src/schema.ts";
     import { grantAsSystem } from "./src/ops/capabilities-grants.ts";
     import { decideApproval } from "./src/ops/capabilities-approvals.ts";
+    import { enqueue } from "./src/ops/jobs/jobs.ts";
     import { createStore } from "./src/platform/platform.ts";
     import { operatorScope } from "./src/platform/scoped.ts";
     import { applyApprovedMargin, applyShippingSettings, requestMarginRule, requestShippingSettings } from "./src/shipping/policy.ts";
@@ -44,6 +45,9 @@ function seedStore(slug: string, ownerEmail: string): number {
     const storeId = await createStore(op, { slug: ${JSON.stringify(slug)}, name: "Toko ${slug}", ownerUserId: id });
     // Only a store from before D-37 ships on an account Bukalaris manages; every newer one connects its own (T-164).
     await db.$client.unsafe("update store set legacy_platform_shipping = true where id = $1", [storeId]);
+    // An account of the old model: its row and the job that registers it.
+    await admin.$client.unsafe("insert into store_shipping_account (store_id, kind, status, external_user_id) values ($1, 'partner_managed', 'pending', $2)", [storeId, "store:" + storeId]);
+    await enqueue(db, { storeId, kind: "shipping.account.provision", key: "e2e-t48:" + storeId, payload: {} });
     return storeId;
   `);
 }
@@ -92,7 +96,7 @@ test("Owner console SA-07: locked provider gate, four-eyes margin and discount, 
   const owner = `${slug}@bukalaris.local`;
   const a = `ship-a-${tag}@bukalaris.local`;
   const b = `ship-b-${tag}@bukalaris.local`;
-  const storeId = seedStore(slug, owner); // the worker's sweep provisions its Partner account while the rest of this test runs
+  const storeId = seedStore(slug, owner); // the worker registers its Partner account while the rest of this test runs
   seedStaff(a, ["shipping.manage", "payouts.reconcile"]);
   seedStaff(b, ["shipping.manage"]);
 
@@ -170,7 +174,7 @@ test("Owner console SA-07: locked provider gate, four-eyes margin and discount, 
   await expect(page.getByTestId(`service-${code}`)).toContainText("COD tidak");
   await expect(page.getByTestId("service-SPX")).toContainText("Retur gratis");
 
-  // Account health: statuses and results only. Wait for the worker's sweep to provision the store, then recover its key through the console.
+  // Account health: statuses and results only. Wait for the worker to register the store, then recover its key through the console.
   await expect.poll(() => q<{ status: string }[]>(`select status from store_shipping_account where store_id = ${storeId} and kind = 'partner_managed'`)[0]!.status, { timeout: 120_000, intervals: [1000, 2000] }).toBe("active");
   const accountId = Number(q<{ id: string }[]>(`select id from store_shipping_account where store_id = ${storeId} and kind = 'partner_managed'`)[0]!.id);
   await page.goto(`/admin/shipping?tab=kurir&q=${slug}`);

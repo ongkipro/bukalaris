@@ -16,9 +16,8 @@ export const PARTNER_REGISTRATIONS_PER_DAY = 1_000;
 export const PARTNER_REGISTRATION_DAILY_BUDGET = 400;
 export const PARTNER_EMAIL_ATTEMPTS = 3;
 export const PARTNER_PAGE_LIMIT = 50;
-export const PARTNER_MAX_PAGES = 4;
 export const PARTNER_PROVISION_LEASE_MS = 60_000;
-/** D-22 named conservative defaults (no provider fact): retry a failed provisioning after 15 minutes, at most 10 stores per sweep. */
+/** D-22 named conservative defaults (no provider fact): retry a failed provisioning after 15 minutes. */
 export const PARTNER_RETRY_DELAY_MS = 15 * 60_000;
 /** Back-off grows 15 min, 30 min, 1 h, ... up to this cap while a store keeps failing. */
 export const PARTNER_BACKOFF_MAX_MS = 6 * 3_600_000;
@@ -26,7 +25,6 @@ export const PARTNER_BACKOFF_MAX_MS = 6 * 3_600_000;
 export const PARTNER_CONFLICT_ROUNDS_MAX = 3;
 /** Delay before the next provisioning round after `failedRounds` consecutive failures (>= 1). */
 export const partnerRetryDelayMs = (failedRounds: number) => Math.min(PARTNER_RETRY_DELAY_MS * 2 ** Math.max(0, Math.min(failedRounds - 1, 10)), PARTNER_BACKOFF_MAX_MS);
-export const PARTNER_SWEEP_BATCH = 10;
 const TERMINAL_CODES = ["SELLER_DEACTIVATED", "API_KEY_DISABLED"] as const; // the provider ended this account for good: no retry, no recovery
 const SELLER_ENDED = "SELLER_DEACTIVATED";
 export class PartnerError extends Error {

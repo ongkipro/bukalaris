@@ -32,7 +32,12 @@ export function fakeTransport() {
   setPartnerTransport(transport);
   return { transport, client: (db: Db = platform) => new PartnerClient(db, transport) };
 }
+/** The waiting row of a store that asked for an account. Nothing makes one by itself since T-239, so the tests of the old model write it. */
+export async function partnerRow(storeId: number) {
+  await admin.execute(sql`insert into store_shipping_account (store_id, kind, status, external_user_id) values (${storeId}, 'partner_managed', 'pending', ${`store:${storeId}`}) on conflict (store_id, kind) do nothing`);
+}
 export async function provision(storeId: number, db: Db = platform) {
+  await partnerRow(storeId);
   const { client } = fakeTransport();
   return provisionShippingAccount(db, storeId, client(db));
 }

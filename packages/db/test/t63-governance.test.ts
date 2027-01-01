@@ -9,6 +9,7 @@ import { setCartLine } from "../src/storefront/storefront.ts";
 import { accountStatusEvent, accountVerification, auditLog, order, shipment, supportCase, supportCaseNote } from "../src/schema.ts";
 import { sellerContext, storefrontScope } from "../src/platform/scoped.ts";
 import { admin, buyer, db, makeOperator, makeStore, platform } from "./helpers.ts";
+import { partnerRow } from "./t48-fixtures.ts";
 import { storeShippingAccount } from "../src/shipping/schema-accounts.ts";
 import { setSubscription } from "./t50-fixtures.ts";
 
@@ -322,6 +323,7 @@ describe("SA-18 risk queue: flags derived from authoritative state, acknowledge 
     // The account the order was frozen to at checkout is switched off afterwards, while another account of the store is active: the order is
     // not moved to another account (T-48), so its shipment waits.
     const accountId = await accountOf(parked.orderId);
+    await partnerRow(parked.storeId);
     await admin.update(storeShippingAccount).set({ status: "active", mengantarSellerId: "ms-t63", sealedKey: "fixture-not-sealed", keyId: "k1", sealedAt: new Date() })
       .where(and(eq(storeShippingAccount.storeId, parked.storeId), eq(storeShippingAccount.kind, "partner_managed")));
     // The same shipment state while the order's own account stays active: the provider was down or switched off, not the account.
