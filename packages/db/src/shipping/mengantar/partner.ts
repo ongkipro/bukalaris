@@ -17,7 +17,7 @@ export const PARTNER_REGISTRATION_DAILY_BUDGET = 400;
 export const PARTNER_EMAIL_ATTEMPTS = 3;
 export const PARTNER_PAGE_LIMIT = 50;
 export const PARTNER_PROVISION_LEASE_MS = 60_000;
-/** D-22 named conservative defaults (no provider fact): retry a failed provisioning after 15 minutes, at most 10 stores per sweep. */
+/** D-22 named conservative defaults (no provider fact): retry a failed provisioning after 15 minutes. */
 export const PARTNER_RETRY_DELAY_MS = 15 * 60_000;
 /** Back-off grows 15 min, 30 min, 1 h, ... up to this cap while a store keeps failing. */
 export const PARTNER_BACKOFF_MAX_MS = 6 * 3_600_000;
