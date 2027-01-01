@@ -113,7 +113,7 @@ export async function requestMengantarAccount(scope: SellerScope, raw: unknown, 
     const [account] = await tx.select({ status: SHIP.status }).from(SHIP).where(and(eq(SHIP.storeId, scope.storeId), eq(SHIP.kind, "seller_owned")));
     if (account?.status === "active") throw new DomainError("already_connected", "Toko ini sudah terhubung ke akun kurir.");
     // The account of that address exists already: a second request would only be told so. Its key is fetched again instead.
-    if ((await ownConnected(tx, scope)).some((r) => r.environment === input.environment)) throw new DomainError("reconnect_instead", "Akun Mengantar tokomu sudah pernah dibuat. Pakai Sambungkan lagi.");
+    if ((await ownConnected(tx, scope)).some((r) => r.environment === input.environment)) throw new DomainError("reconnect_instead", "Akun kurir tokomu sudah pernah dibuat. Pakai Sambungkan lagi.");
     if (!account) await assertCutover(tx, scope.storeId, input.environment);
     const [me] = await tx.select({ email: user.email, verified: user.emailVerified }).from(user).where(eq(user.id, scope.userId));
     if (!me?.verified) throw new DomainError("email_unverified", "Verifikasi dulu email akunmu. Akun kurir hanya dibuat dengan email yang terbukti milikmu.");
@@ -186,7 +186,7 @@ export async function reconnectMengantarAccount(scope: SellerScope, raw: unknown
     if (s?.status !== "active") throw new DomainError("store_inactive", "Toko ini sedang tidak aktif.");
     if ((await openRequests(tx, scope.storeId)).length > 0) throw new DomainError("request_open", "Masih ada permintaan akun yang berjalan. Tunggu sampai selesai.");
     const mine = (await ownConnected(tx, scope)).find((r) => r.environment === input.environment);
-    if (!mine) throw new DomainError("no_account", "Tidak ada akun Mengantar yang kamu buat lewat Bukalaris dengan email masukmu sekarang. Tempel kunci dari akunmu.");
+    if (!mine) throw new DomainError("no_account", "Tidak ada akun kurir yang kamu buat lewat Bukalaris dengan email masukmu sekarang. Tempel kunci dari akunmu.");
     const [account] = await tx.select({ status: SHIP.status, via: SHIP.connectedVia, environment: SHIP.environment }).from(SHIP).where(and(eq(SHIP.storeId, scope.storeId), eq(SHIP.kind, "seller_owned"))).for("update");
     if (account?.status === "active") {
       if (account.via !== "request" || account.environment !== input.environment) throw new DomainError("own_key", "Toko ini memakai kunci lain. Hapus dulu kunci itu kalau mau memakai akun yang dibuatkan.");
