@@ -1,6 +1,6 @@
 // Demo seed (M2 wave 4 + lane DEMO): two platform operators, six launch-ready fictional merchants that differ in trade, theme, age and subscription
 // (seller-owned fake Mengantar + store bank account so COD and bank transfer both work with no
-// payment gateway configured), catalog with real WebP images (falling back to png.ts), logos,
+// payment gateway configured), catalog with real WebP images, a download in two stores (falling back to png.ts), logos,
 // collections, CMS pages, custom header/footer menus, published landing pages, vouchers, running
 // flash sales, enabled promo hubs with 3:1 banners, approved product reviews with seller replies,
 // ad destinations, orders in every status, and the months behind them (`history.ts`): orders and visit
@@ -24,7 +24,7 @@ import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { and, asc, count, countDistinct, eq, inArray, like, sql } from "drizzle-orm";
-import { addVariant, createProduct, getProduct } from "../seller/commerce/catalog.ts";
+import { addVariant, createProduct, getProduct, updateProduct } from "../seller/commerce/catalog.ts";
 import { checkoutShippingOptions, placeOrder, searchDestinationAreas } from "../seller/commerce/checkout.ts";
 import { createDb, platformDb, type Db } from "../client.ts";
 import { addProductMedia, addStoreImage, createCollection, createPage, saveStoreTheme, setStoreLogo, updateStoreProfile } from "../storefront/content.ts";
@@ -36,6 +36,7 @@ import { markCodPaidOut } from "../seller/commerce/cod-payout.ts";
 import { saveVariantCosts } from "../seller/commerce/cost.ts";
 import { listCustomers } from "../seller/commerce/customers.ts";
 import { addCustomerNote, addOrderNote } from "../seller/commerce/notes.ts";
+import { addAccessLink, saveAccessNote } from "../seller/commerce/digital.ts";
 import { checkReturn } from "../seller/commerce/order-endings.ts";
 import { adjustStock, applyProviderTransition, transitionOrder, type OrderAction } from "../seller/commerce/orders.ts";
 import { withStore } from "../platform/tenant.ts";
@@ -43,13 +44,15 @@ import { seedFakeCourierPolicy } from "../ledger/fixtures.ts";
 import { issueSellerStepUp } from "../ledger/stepup.ts";
 import { recordLogEvent } from "../ops/ops.ts";
 import { recordSessionMfa } from "../ops/capabilities-approvals.ts";
+import { createInvitation, dbMailer } from "../platform/accounts.ts";
 import { createStore } from "../platform/platform.ts";
 import { acceptSellerTerms, currentSellerTerms } from "../platform/terms.ts";
-import { addBankAccount, BANK_ACCOUNT_STEP_UP, confirmBankTransfer } from "../payments/bank-transfer.ts";
+import { addBankAccount, BANK_ACCOUNT_STEP_UP, confirmBankTransfer, rejectPaymentProof, uploadPaymentProof } from "../payments/bank-transfer.ts";
+import { unlinkProofFile, writeProofFile } from "../payments/proof-store.ts";
 import { FakeProviderCheck, PROVIDER_KEY_ACTION, saveProviderKey, setProviderCheckTransport } from "../payments/provider-accounts.ts";
 import { FAKE_AREAS, fakeProviders } from "../payments/providers.ts";
 import { saveFlashSale, savePromoHub, saveVoucher } from "../promotions/manage.ts";
-import { account, cart, membership, order, orderLine, orderStatusHistory, page as pageTable, platformOperator, landingTrafficDaily, productTrafficDaily, session, stockAdjustment, store, storeMenu, storeTrafficDaily, systemLog, user, variant, product, type OrderStatus } from "../schema.ts";
+import { account, cart, membership, order, orderLine, orderStatusHistory, productReview, page as pageTable, platformOperator, landingTrafficDaily, productTrafficDaily, session, stockAdjustment, store, storeMenu, storeTrafficDaily, systemLog, user, variant, product, type OrderStatus } from "../schema.ts";
 import { bindSession, operatorScope, sellerContext, storefrontScope, type SellerScope, type StorefrontScope } from "../platform/scoped.ts";
 import { grantAsSystem } from "../ops/capabilities-grants.ts";
 import { LOCAL_SEED_OPERATOR_CAPABILITIES } from "../ops/capabilities-bootstrap.ts";
@@ -62,11 +65,12 @@ import { bookShipment, fakeMengantarBooking, refreshTracking, setBookingAdapter 
 import { createFeedToken } from "../storefront/feeds.ts";
 import { createLandingPage, getLandingPage, newBlock, publishLandingPage, saveDraft, type LandingBlock } from "../storefront/landing.ts";
 import { saveMenu, type MenuItemInput } from "../storefront/menus.ts";
-import { answerReview, listReviews, setReviewStatus, submitReview } from "../storefront/reviews.ts";
+import { answerReview, setReviewStatus, submitReview } from "../storefront/reviews.ts";
 import { setCartLine } from "../storefront/storefront.ts";
 import { jakartaDate } from "../billing/period.ts";
 import { DEMO_AFFILIATES, demoAffiliates, demoClick, joinDemoProgramme, settleDemoCommissions } from "./affiliate.ts";
 import { demoAgeDays, demoTimeline, resetDemoConsole, seedDemoBilling, seedDemoConsole, type DemoAccount } from "./platform.ts";
+import { reviewWriter } from "./reviews.ts";
 import { pickOrigin, planHistory, planTraffic, type Origin } from "./history.ts";
 import { DEMO_ADMIN, DEMO_BUYERS, DEMO_EMAIL_DOMAIN, DEMO_FINANCE, DEMO_PASSWORD, DEMO_SLUG_PREFIX, DEMO_STORES, DEMO_VIDEO_ID, INCOMPLETE_ADDRESS_BUYER, NO_COD_AREA_INDEX, type DemoStore, type DemoProduct } from "./data.ts";
 import { initialsOf, placeholderPng } from "./png.ts";
@@ -80,7 +84,7 @@ export type SeedDemoOptions = {
   imageSize?: number;
   /** Subset of `DEMO_STORES` to seed (tests use one or two to stay fast). */
   stores?: DemoStore[];
-  /** Past orders per store besides the 16 of the plan; defaults to `DemoStore.history` (tests use fewer to stay fast). */
+  /** Past orders per store besides the 17 of the plan; defaults to `DemoStore.history` (tests use fewer to stay fast). */
   history?: number;
   /** Also the Bukalaris side (`platform.ts`): paid terms, a store past due, one in its trial, cases and approvals. On for the command line; off by default, because approvals and cases outlive the stores of a shared test database. */
   platform?: boolean;
@@ -150,7 +154,7 @@ const plusHours = (d: Date, h: number, now = Date.now()) => new Date(Math.min(d.
 type Target = OrderStatus | "rejected";
 /** A seller action, or the courier's DELIVERED or RETURNED (no seller can complete an order: ADR-0006 decision 4). */
 type DemoStep = OrderAction | "complete" | "return";
-const ORDER_PLAN: { target: Target; pay: "cod" | "transfer" | "mix"; days: [number, number] }[] = [
+const ORDER_PLAN: { target: Target; pay: "cod" | "transfer" | "mix"; days: [number, number]; proof?: boolean }[] = [
   { target: "completed", pay: "mix", days: [8, 29] },
   { target: "completed", pay: "cod", days: [8, 29] },
   { target: "completed", pay: "transfer", days: [8, 29] },
@@ -167,7 +171,10 @@ const ORDER_PLAN: { target: Target; pay: "cod" | "transfer" | "mix"; days: [numb
   { target: "rejected", pay: "cod", days: [3, 20] },
   { target: "cancelled", pay: "transfer", days: [3, 20] },
   { target: "awaiting_payment", pay: "transfer", days: [0, 1] },
+  { target: "awaiting_payment", pay: "transfer", days: [0, 0], proof: true }, // the buyer sent a picture of the transfer; the seller decides
 ];
+/** Days ago of the orders for a store's download, paid by transfer and finished by that; the last one still waits with its proof. */
+const DIGITAL_DAYS = [26, 19, 13, 8, 5, 2, 0];
 const COD_STEPS: Record<Target, DemoStep[]> = {
   awaiting_confirmation: [],
   on_hold: ["hold"],
@@ -261,6 +268,7 @@ async function resetDemo(db: Db, ownerDb: Db, storeIds: number[], mediaRoot: str
   await ownerDb.execute(sql`delete from public.store_menu where store_id in (${demoStoreGuard})`);
   await ownerDb.execute(sql`select reset_demo_affiliate(array[${ids}]::bigint[])`);
   await ownerDb.execute(sql`select reset_demo_ledger(array[${ids}]::bigint[])`);
+  for (const p of rows<{ files: { key: string }[] }>(await ownerDb.execute(sql`select files from public.payment_proof where store_id in (${demoStoreGuard})`))) for (const f of p.files) await unlinkProofFile(f.key);
   await ownerDb.execute(sql`select reset_demo_payments(array[${ids}]::bigint[])`); // owner connection only: no login role may call it (wave 2 review)
   await ownerDb.execute(sql`select reset_demo_billing(array[${ids}]::bigint[])`); // owner connection only, same pattern (T-50)
   await ownerDb.execute(sql`select reset_demo_promotions(array[${ids}]::bigint[])`); // promotion counters and redemption evidence refuse DELETE for every login role (T-46); same rule
@@ -378,6 +386,7 @@ export async function seedDemo(db: Db, opts: SeedDemoOptions = {}): Promise<Seed
     const affiliateIds = await demoAffiliates(db, appDb, stores.map((s) => s.slug), hash);
     const phoneUse = new Map<string, number>(); // checkout rate limit: 10 orders per phone per 10 minutes
     let storeIndex = 0;
+    const proofPicture = await readFile(join(DEMO_IMAGES_DIR, "proof.webp")); // says on its face that it is an example
     // The ids are made up: once the past orders have sent their simulated signals the destinations are switched off, or every storefront page would load real ad scripts that refuse them.
     const pixelsOff: (() => Promise<void>)[] = [];
     const trackTargets: { owner: SellerScope; orderId: number }[] = [];
@@ -427,6 +436,18 @@ export async function seedDemo(db: Db, opts: SeedDemoOptions = {}): Promise<Seed
       // Catalog with real product images (none for drafts; two angles for the first three active products). Lists show the newest first, so the flagship is made last.
       const catalog: { productId: number; slug: string; variantIds: number[]; prices: number[]; stocks: number[]; weightGrams: number[]; coverMediaId: number | null; active: boolean; tags: string[] }[] = [];
       const activeSlugs = s.products.filter((p) => !p.draft).map((p) => p.slug);
+      let download: (typeof catalog)[number] | undefined;
+      if (s.digital) {
+        const d = s.digital;
+        const productId = await createProduct(owner, { kind: "digital", title: d.title, slug: d.slug, description: d.description, status: "draft", variant: { title: "PDF", price: d.price } });
+        await addAccessLink(owner, productId, d.link);
+        await saveAccessNote(owner, productId, { note: d.note });
+        await updateProduct(owner, productId, { title: d.title, slug: d.slug, description: d.description, status: "active" }); // only once there is something to hand over
+        const cover = await loadDemoImage(s.slug, `${d.slug}.webp`, () => placeholderPng({ hue: s.hue + 70, initials: initialsOf(d.title), size: placeholderSize }), forcePlaceholder);
+        const coverMediaId = (await addProductMedia(owner, productId, cover, d.title, persist)).id;
+        const [v] = (await getProduct(owner, productId))!.variants;
+        download = { productId, slug: d.slug, variantIds: [v!.id], prices: [v!.price], stocks: [0], weightGrams: [0], coverMediaId, active: true, tags: [] };
+      }
       for (const [i, p] of [...s.products.entries()].reverse()) {
         const [first, ...rest] = p.variants;
         const withWeight = (v: (typeof p.variants)[number]) => ({ ...v, weightGrams: v.weightGrams ?? p.weight ?? 300 });
@@ -529,6 +550,7 @@ export async function seedDemo(db: Db, opts: SeedDemoOptions = {}): Promise<Seed
       const affiliateLinks = await joinDemoProgramme(appDb, owner, affiliateIds, s.slug, sellable[0]!.productId);
       let referred = 0; // the affiliate's links take turns
       const byAffiliate = prng(9000 + storeIndex); // apart from both others
+      const proofs = prng(7000 + storeIndex);
       const origins = prng(5000 + storeIndex); // apart from `rng`, whose sequence decides the plan below
       // Promotions: the public voucher is old enough for the past orders that used it; the running flash sale is made after the orders.
       const voucherFrom = Date.now() - opened(80) * DAY_MS;
@@ -564,7 +586,7 @@ export async function seedDemo(db: Db, opts: SeedDemoOptions = {}): Promise<Seed
 
       const placed: { orderId: number; createdAt: Date; origin: Origin; productIds: number[] }[] = [];
       let planCompleted = 0;
-      const place = async (o: { target: Target; createdAt: Date; buyer: (typeof DEMO_BUYERS)[number]; isCod: boolean; lines: { p: (typeof catalog)[number]; vi: number; quantity: number }[]; origin: Origin; mayUseVoucher?: boolean }) => {
+      const place = async (o: { target: Target; createdAt: Date; buyer: (typeof DEMO_BUYERS)[number]; isCod: boolean; lines: { p: (typeof catalog)[number]; vi: number; quantity: number }[]; origin: Origin; mayUseVoucher?: boolean; proof?: boolean }) => {
         const { buyer, isCod, createdAt } = o;
         if ((phoneUse.get(buyer.phone) ?? 0) >= 9) {
           await clearOrderCounters();
@@ -582,7 +604,8 @@ export async function seedDemo(db: Db, opts: SeedDemoOptions = {}): Promise<Seed
         }
         const area = FAKE_AREAS[buyer.areaIndex]!;
         const courier = isCod || rng() < 0.5 ? "JNE" : "SiCepat";
-        const quote = await checkoutShippingOptions(sf, area.id, { lines: o.lines.map((l) => ({ quantity: l.quantity, weightGrams: l.p.weightGrams[l.vi]! })), subtotal }, fakeProviders.shipping);
+        const isDownload = o.lines.every((l) => l.p === download);
+        const quote = isDownload ? null : await checkoutShippingOptions(sf, area.id, { lines: o.lines.map((l) => ({ quantity: l.quantity, weightGrams: l.p.weightGrams[l.vi]! })), subtotal }, fakeProviders.shipping);
         const affiliateOrder = affiliateLinks.length > 0 && createdAt.getTime() > Date.now() - 75 * DAY_MS && byAffiliate() < 0.15 + 0.05 * affiliateLinks.length;
         const viaLink = affiliateOrder ? affiliateLinks[referred++ % affiliateLinks.length] : undefined;
         const { orderId } = await placeOrder(
@@ -593,19 +616,22 @@ export async function seedDemo(db: Db, opts: SeedDemoOptions = {}): Promise<Seed
             buyerName: buyer.name,
             buyerPhone: buyer.phone,
             buyerEmail: buyer.email,
-            shippingAddress: buyer.address,
-            destinationAreaId: area.id,
-            destinationAreaLabel: area.label,
-            courier,
+            ...(quote ? { shippingAddress: buyer.address, destinationAreaId: area.id, destinationAreaLabel: area.label, courier, shippingQuote: formatShippingQuote(quote.options) } : {}),
             paymentMethod: isCod ? "cod" : "bank_transfer",
-            shippingQuote: formatShippingQuote(quote.options),
             ...(useVoucher ? { voucherCode: voucher.code } : {}),
           },
           fakeProviders,
           viaLink ? { referral: { clickIds: [await demoClick(appDb, viaLink)] } } : {},
         );
 
-        const steps = (isCod ? COD_STEPS : TRANSFER_STEPS)[o.target];
+        const steps = isDownload && o.target === "completed" ? (["pay"] as const) : (isCod ? COD_STEPS : TRANSFER_STEPS)[o.target];
+        // Six of ten who transfer send a picture of it, and the seller looks at it before confirming.
+        const sendProof = () => uploadPaymentProof(appDb, { storeId, orderId }, [proofPicture], writeProofFile);
+        let proofId = o.proof || (!isCod && steps[0] === "pay" && proofs() < 0.6) ? (await sendProof()).id : undefined;
+        if (o.proof && storeIndex % 2 === 1 && !isDownload) {
+          await rejectPaymentProof(owner, { orderId, proofId, reason: "Fotonya terpotong, nominalnya tidak kelihatan. Kirim ulang ya." });
+          proofId = (await sendProof()).id;
+        }
         let at = createdAt;
         const stepTimes: { action: DemoStep; at: Date }[] = [];
         for (const action of steps) {
@@ -619,7 +645,7 @@ export async function seedDemo(db: Db, opts: SeedDemoOptions = {}): Promise<Seed
           if (action === "complete" || action === "return") {
             const [to, note] = action === "complete" ? (["completed", "Terkirim (data demo)"] as const) : (["returned", "Paket kembali ke penjual (data demo)"] as const);
             await withStore(db, storeId, (tx) => applyProviderTransition(tx, storeId, orderId, to, { source: "provider", note }));
-          } else if (action === "pay" && !isCod) await confirmBankTransfer(owner, { orderId, reason: "Mutasi transfer masuk sesuai total pesanan (data demo)" });
+          } else if (action === "pay" && !isCod) await confirmBankTransfer(owner, { orderId, reason: "Mutasi transfer masuk sesuai total pesanan (data demo)", ...(proofId ? { proofId } : {}) });
           else await transitionOrder(actor, orderId, action, input);
           // The parcel travels for a day to three; what the seller does takes hours.
           at = plusHours(at, (action === "complete" || action === "return" ? between(rng, 24, 72) : between(rng, 1, 18)) + rng());
@@ -656,6 +682,7 @@ export async function seedDemo(db: Db, opts: SeedDemoOptions = {}): Promise<Seed
       const planned = [
         ...ORDER_PLAN.map((plan, n) => ({ plan, n, past: undefined, createdAt: wib(opened(between(rng, plan.days[0], plan.days[1])), between(rng, 8, 20), between(rng, 0, 59)) })),
         ...history.map((past) => ({ plan: undefined, n: -1, past, createdAt: past.createdAt })),
+        ...(download ? DIGITAL_DAYS.filter((d) => d < age - 1) : []).map((d, i) => ({ plan: undefined, n: i, past: undefined, createdAt: wib(d, 19, 5 + 7 * i) })),
       ].sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime());
       for (const { plan, n, past, createdAt } of planned) {
         const inFlash = hadFlash && createdAt.getTime() >= flashFrom && createdAt.getTime() < flashTo;
@@ -670,6 +697,12 @@ export async function seedDemo(db: Db, opts: SeedDemoOptions = {}): Promise<Seed
             origin: past.origin,
             mayUseVoucher: !inFlash && createdAt.getTime() > voucherFrom && origins() < 0.3,
           });
+          continue;
+        }
+        if (!plan) {
+          const withMail = DEMO_BUYERS.filter((b) => b.email); // the link goes there
+          const waits = createdAt.getTime() > Date.now() - DAY_MS;
+          await place({ target: waits ? "awaiting_payment" : "completed", createdAt, buyer: withMail[(n + storeIndex) % withMail.length]!, isCod: false, lines: [{ p: download!, vi: 0, quantity: 1 }], origin: pickOrigin(origins, s), proof: waits });
           continue;
         }
         // Buyer: the repeat buyer (index 0) on the first pending COD order and the rejected one (risk
@@ -695,12 +728,13 @@ export async function seedDemo(db: Db, opts: SeedDemoOptions = {}): Promise<Seed
           lines.push({ p, vi, quantity });
           if (--left === 0) break;
         }
-        await place({ target: plan.target, createdAt, buyer, isCod, lines, origin: pickOrigin(origins, s) });
+        await place({ target: plan.target, createdAt, buyer, isCod, lines, origin: pickOrigin(origins, s), proof: plan.proof });
         if (plan.target === "completed") planCompleted++;
       }
       if (pastFlashOpen) await pastFlashWindow(false);
       await settleDemoCommissions(opts.ownerDb ?? db, appDb, owner, affiliateIds, s.slug, s.bank);
       await seedDesk(s, storeId, owner, staff, sf);
+      await createInvitation(owner, dbMailer(appDb), { email: `staf-baru-${storeIndex}@${DEMO_EMAIL_DOMAIN}`, role: "staff" }, (token) => `${process.env.BETTER_AUTH_URL ?? "http://localhost:3000"}/invite/${token}`);
 
       // Two products nearly gone, so "stok menipis" has something to show.
       for (const p of runningLow)
@@ -714,7 +748,7 @@ export async function seedDemo(db: Db, opts: SeedDemoOptions = {}): Promise<Seed
         origins,
         s,
         placed,
-        [...selling.map((p, i) => ({ id: p.productId, interest: 1 / (i + 1.5), sells: true })), { id: unsold.productId, interest: 0.3, sells: false }],
+        [...[...selling, ...(download ? [download] : [])].map((p, i) => ({ id: p.productId, interest: 1 / (i + 1.5), sells: true })), { id: unsold.productId, interest: 0.3, sells: false }],
         age,
       );
       await withStore(appDb, storeId, async (tx) => {
@@ -737,25 +771,39 @@ export async function seedDemo(db: Db, opts: SeedDemoOptions = {}): Promise<Seed
           .orderBy(asc(order.createdAt), asc(orderLine.variantId)),
       );
       const reviewed = new Set<number>();
-      const written = new Map<string, { spec: DemoStore["reviews"][number]; doneAt: Date }>();
+      const written = new Map<number, { waiting?: boolean | undefined; reply?: string | undefined; doneAt: Date }>();
+      const write = async (line: (typeof bought)[number], spec: { rating: number; body: string; waiting?: boolean | undefined; reply?: string | undefined }) => {
+        reviewed.add(line.orderId);
+        await submitReview(appDb, { storeId, orderId: line.orderId }, { variantId: line.variantId, rating: spec.rating, body: spec.body });
+        written.set(line.orderId, { waiting: spec.waiting, reply: spec.reply, doneAt: line.doneAt });
+      };
       for (const spec of s.reviews) {
         const productId = catalog.find((c) => c.slug === spec.product)!.productId;
         const free = bought.filter((l) => l.productId === productId && !reviewed.has(l.orderId));
         const line = spec.waiting ? free.at(-1) : free[Math.floor(free.length / 2)];
-        if (!line) continue;
-        reviewed.add(line.orderId);
-        await submitReview(appDb, { storeId, orderId: line.orderId }, { variantId: line.variantId, rating: spec.rating, body: spec.body });
-        written.set(`${line.orderId}:${spec.body}`, { spec, doneAt: line.doneAt });
+        if (line) await write(line, spec);
       }
-      for (const r of (await listReviews(owner, { limit: 50 })).reviews) {
-        const w = written.get(`${r.orderId}:${r.body}`);
-        if (!w) continue;
-        if (!w.spec.waiting) await setReviewStatus(owner, r.id, "shown");
-        if (w.spec.reply) await answerReview(owner, r.id, w.spec.reply);
+      for (const spec of s.digital?.reviews ?? []) {
+        const line = bought.find((l) => l.productId === download!.productId && !reviewed.has(l.orderId));
+        if (line) await write(line, spec);
+      }
+      // And half of everybody else, on one of the things they bought; the two youngest still wait for the seller.
+      const opinions = prng(11_000 + storeIndex);
+      const nextReview = reviewWriter(opinions, s);
+      const byOrder = new Map<number, typeof bought>();
+      for (const l of bought) if (l.productId !== download?.productId && !reviewed.has(l.orderId)) byOrder.set(l.orderId, [...(byOrder.get(l.orderId) ?? []), l]);
+      const others = [...byOrder.values()].filter(() => opinions() < 0.55);
+      for (const [i, lines] of others.entries()) await write(pick(opinions, lines), { ...nextReview(), ...(i >= others.length - 2 && others.length > 4 ? { waiting: true, reply: undefined } : {}) });
+      const made = await withStore(appDb, storeId, (tx) => tx.select({ id: productReview.id, orderId: productReview.orderId }).from(productReview).where(eq(productReview.storeId, storeId)).orderBy(asc(productReview.id)));
+      for (const r of made) {
+        const w = written.get(r.orderId)!;
+        if (!w.waiting) await setReviewStatus(owner, r.id, "shown");
+        if (w.reply) await answerReview(owner, r.id, w.reply);
         const at = plusHours(w.doneAt, 20 + (r.id % 40)).toISOString();
         const answered = plusHours(w.doneAt, 26 + (r.id % 40)).toISOString();
-        await (opts.ownerDb ?? db).execute(sql`update public.product_review set created_at = ${at}::timestamptz, updated_at = ${w.spec.reply ? answered : at}::timestamptz, replied_at = case when replied_at is null then null else ${answered}::timestamptz end where id = ${r.id} and store_id = ${storeId}`);
+        await (opts.ownerDb ?? db).execute(sql`update public.product_review set created_at = ${at}::timestamptz, updated_at = ${w.reply ? answered : at}::timestamptz, replied_at = case when replied_at is null then null else ${answered}::timestamptz end where id = ${r.id} and store_id = ${storeId}`);
       }
+      await datePayments(opts.ownerDb ?? db, storeId);
 
       // Promotions beside the voucher above: one running 7-day flash sale with stock cap, and an enabled promo hub with the 3:1 banner.
       const nowMs = Date.now();
@@ -848,7 +896,7 @@ export async function seedDemo(db: Db, opts: SeedDemoOptions = {}): Promise<Seed
     for (const off of pixelsOff) await off();
     if (opts.platform) {
       // Last: a store that is past due soon refuses writes.
-      const finance = await makeOperator(DEMO_FINANCE, ["dashboard.read", "tenants.read", "audit.read", "cases.read", "cases.write", "finance.read", "billing.read", "billing.manage"]);
+      const finance = await makeOperator(DEMO_FINANCE, ["dashboard.read", "tenants.read", "audit.read", "cases.read", "cases.write", "finance.read", "billing.read", "billing.manage", "ops.issues.report"]);
       await seedDemoBilling(db, opts.ownerDb ?? db, finance, op, accounts);
       const disputing = affiliateIds.raka;
       await seedDemoConsole(finance, op, accounts, disputing ? [{ id: disputing, slug: "demo-glow-skin" }] : []);
@@ -910,6 +958,20 @@ async function backdate(db: Db, orderId: number, cartId: string, createdAt: Date
   }
   const restock = steps.find((s) => s.action === "reject" || s.action === "cancel" || s.action === "return");
   if (restock) await db.update(stockAdjustment).set({ createdAt: restock.at }).where(eq(stockAdjustment.orderId, orderId));
+}
+
+/** A proof, its decision, the confirmation and the access to a download carry the time of their order, not of the seed. Their guards refuse that to every login role, so the owner of the tables lifts them in one transaction, for this demo store only. */
+async function datePayments(ownerDb: Db, storeId: number) {
+  const mine = sql`o.store_id = ${storeId} and exists (select 1 from public.store s where s.id = o.store_id and s.slug like ${`${DEMO_SLUG_PREFIX}%`})`;
+  const TABLES = ["payment_proof", "bank_transfer_confirmation", "digital_grant"];
+  await ownerDb.transaction(async (tx) => {
+    for (const t of TABLES) await tx.execute(sql`alter table public.${sql.identifier(t)} disable trigger user`);
+    await tx.execute(sql`update public.payment_proof p set created_at = least(o.created_at + interval '35 minutes' - case when p.status = 'rejected' then interval '20 minutes' else interval '0' end, coalesce(o.paid_at, now())),
+      decided_at = case when p.decided_at is null then null when p.status = 'rejected' then o.created_at + interval '25 minutes' else o.paid_at end from public."order" o where o.id = p.order_id and o.store_id = p.store_id and ${mine}`);
+    await tx.execute(sql`update public.bank_transfer_confirmation c set created_at = o.paid_at from public."order" o where o.id = c.order_id and o.store_id = c.store_id and o.paid_at is not null and ${mine}`);
+    await tx.execute(sql`update public.digital_grant g set granted_at = o.paid_at, updated_at = o.paid_at from public."order" o where o.id = g.order_id and o.store_id = g.store_id and ${mine}`);
+    for (const t of TABLES) await tx.execute(sql`alter table public.${sql.identifier(t)} enable trigger user`);
+  });
 }
 
 /** A handful of warn/error events in the last hour so the Log System has something to show. Messages start with `demo: ` (reset marker). */

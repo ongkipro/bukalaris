@@ -14,6 +14,7 @@ import { getStorefrontStore, publishedProductImages, sniffImage } from "../src/s
 import { publishedMenus } from "../src/storefront/menus.ts";
 import { productReviews } from "../src/storefront/reviews.ts";
 import { DEMO_STORES } from "../src/demo/data.ts";
+import { reviewTexts } from "../src/demo/reviews.ts";
 import { demoAffiliatesOf } from "../src/demo/affiliate.ts";
 import { TRAFFIC_DAYS } from "../src/demo/history.ts";
 import { ensureDemoLogins } from "../src/demo/demo-login.ts";
@@ -26,7 +27,9 @@ const stores = DEMO_STORES.slice(0, 2);
 const HISTORY = 48;
 const IMAGES_DIR = fileURLToPath(new URL("../src/demo/images/", import.meta.url));
 const mediaDir = await mkdtemp(join(tmpdir(), "bukalaris-demo-"));
-afterAll(() => rm(mediaDir, { recursive: true, force: true }));
+const privateDir = await mkdtemp(join(tmpdir(), "bukalaris-demo-proof-"));
+process.env.PRIVATE_MEDIA_DIR = privateDir; // proofs of transfer, for every test of this file
+afterAll(() => Promise.all([mediaDir, privateDir].map((d) => rm(d, { recursive: true, force: true }))));
 
 describe("demo images on disk", () => {
   it("provides a valid WebP for every active product (two angles for the first three), plus 3:1 banner and logo, within size budgets", async () => {
@@ -78,6 +81,8 @@ describe("demo images on disk", () => {
 describe("demo seed", () => {
   it("runs without a payment gateway, seeds real images, logos, menus, promotions, reviews and orders, skips a second run, and cleans everything on --reset", async () => {
     vi.stubEnv("PAYMENT_GATEWAY", "");
+    const downloads = stores.filter((s) => s.digital).length;
+    const proofFiles = async () => (await readdir(privateDir, { recursive: true, withFileTypes: true })).filter((f) => f.isFile()).length;
     expect(gatewayEnabled()).toBe(false);
 
     const first = await seedDemo(platform, { mediaDir, stores, history: HISTORY, appDb: db, ownerDb: admin });
@@ -96,12 +101,12 @@ describe("demo seed", () => {
     const c = first.counts;
     const activeCount = stores.reduce((n, s) => n + s.products.filter((p) => !p.draft).length, 0);
     // Each store: active products + 3 second angles + 1 promo hub banner + 3 pictures of its landing page + one per article.
-    const expectedMedia = activeCount + 7 * stores.length + stores.reduce((n, s) => n + s.posts.length, 0);
+    const expectedMedia = downloads + activeCount + 7 * stores.length + stores.reduce((n, s) => n + s.posts.length, 0);
     expect(c.stores).toBe(stores.length);
     expect(c.users).toBe(1 + 2 * stores.length + demoAffiliatesOf(stores.map((s) => s.slug)).length); // the operator, owners and staff, the affiliates of these stores
-    expect(c.products).toBe(stores.reduce((n, s) => n + s.products.length, 0));
+    expect(c.products).toBe(stores.reduce((n, s) => n + s.products.length, downloads));
     expect(c.media).toBe(expectedMedia);
-    expect(c.orders).toBe((16 + HISTORY) * stores.length);
+    expect(c.orders).toBe((17 + HISTORY) * stores.length + 7 * downloads);
     expect([...c.statuses].sort()).toEqual([...ORDER_STATUSES].sort());
     expect(c.jobsFailed).toBe(0);
     expect(c.logos).toBe(stores.length);
@@ -112,7 +117,7 @@ describe("demo seed", () => {
     expect(c.shipments).toBe(stores.length);
     expect(c.feedTokens).toBe(stores.length);
     expect(c.menus).toBe(2 * stores.length);
-    expect(c.reviews).toBeGreaterThanOrEqual(3 * stores.length);
+    expect(c.reviews).toBeGreaterThanOrEqual(15 * stores.length);
     expect(c.reviewReplies).toBeGreaterThanOrEqual(stores.length);
 
     // Every seeded order is a real (non-test) COD or bank-transfer order.
@@ -153,7 +158,7 @@ describe("demo seed", () => {
       (select count(distinct courier_code) from "order")::int as couriers, (select count(distinct destination_area_id) from "order")::int as areas,
       (select count(distinct store_id) from discount_redemption)::int as voucher_stores,
       (select count(*) from "order" where paid_at < created_at or (status = 'completed' and paid_at is null) or paid_at > now())::int as odd_payments,
-      (select count(*) from (select v.product_id from variant v join product p on p.id = v.product_id where p.status = 'active' group by v.product_id having max(v.stock) <= 3) l)::int as low_products,
+      (select count(*) from (select v.product_id from variant v join product p on p.id = v.product_id where p.status = 'active' and p.kind = 'physical' group by v.product_id having max(v.stock) <= 3) l)::int as low_products,
       (select max(extract(day from now() - created_at)) from "order")::int as oldest`);
     expect(shape).toMatchObject({ couriers: 2, voucher_stores: stores.length, odd_payments: 0, low_products: 2 * stores.length });
     expect(Number(shape!.repeat_buyers)).toBeGreaterThanOrEqual(5);
@@ -164,6 +169,25 @@ describe("demo seed", () => {
     // Every review sits on an order that holds the product it is about, and came after the parcel; the pixels are kept but off, so a storefront loads no ad script.
     expect(await run(sql`select r.id from product_review r join "order" o on o.id = r.order_id where r.created_at < o.updated_at or r.replied_at < r.created_at`)).toEqual([]);
     expect(await run(sql`select id from signal_destination where enabled`)).toEqual([]);
+    // Words are used once per store; a bad review has words and an answer; each store has some that wait, and not only five stars.
+    expect(await run(sql`select store_id, body from product_review where body <> '' group by 1, 2 having count(*) > 1`)).toEqual([]);
+    expect(await run(sql`select id from product_review where rating <= 2 and body <> '' and reply is null and status = 'shown'`)).toEqual([]);
+    expect(await run(sql`select store_id from product_review group by 1 having count(*) filter (where status = 'waiting') < 3 or count(distinct rating) < 3`)).toEqual([]);
+    // Bank transfers: proofs waiting, refused and accepted, dated with their order; every file is there.
+    const [paid] = await run(sql`select count(distinct store_id) filter (where status = 'sent')::int as waiting_stores, count(*) filter (where status = 'rejected')::int as refused, count(*) filter (where status = 'accepted')::int as accepted,
+      count(*)::int as all from payment_proof`);
+    expect(paid).toMatchObject({ waiting_stores: stores.length });
+    expect(Number(paid!.refused)).toBeGreaterThan(0);
+    expect(Number(paid!.accepted)).toBeGreaterThan(3);
+    expect(await proofFiles()).toBe(Number(paid!.all));
+    expect(await run(sql`select p.id from payment_proof p join "order" o on o.id = p.order_id where p.created_at < o.created_at or p.created_at > coalesce(o.paid_at, now()) or p.decided_at < p.created_at`)).toEqual([]);
+    expect(await run(sql`select c.id from bank_transfer_confirmation c join "order" o on o.id = c.order_id where c.created_at is distinct from o.paid_at`)).toEqual([]);
+    // The guards the dates had to pass are back.
+    await expect(admin.execute(sql`update payment_proof set created_at = now()`)).rejects.toThrow();
+    // A download: every paid order opens it, the unpaid one does not.
+    const access = await run(sql`select o.status, count(*)::int as orders, count(g.id)::int as open from "order" o left join digital_grant g on g.order_id = o.id and g.state = 'active' where o.has_digital group by 1 order by 1`);
+    expect(access).toEqual(downloads ? [{ status: "awaiting_payment", orders: downloads, open: 0 }, { status: "completed", orders: 6 * downloads, open: 6 * downloads }] : []);
+    expect(await run(sql`select email from store_invitation where accepted_at is null and revoked_at is null`)).toHaveLength(stores.length);
     // Money and desk: costs on most sales, COD that came in and COD that still waits, notes, checkouts left half-way.
     const [desk] = await run(sql`select (select count(*) from order_line_cost)::int as costs, (select count(*) from order_cod_payout)::int as cod_in,
       (select count(*) from "order" o where o.payment_method = 'cod' and o.status = 'completed' and not exists (select 1 from order_cod_payout p where p.order_id = o.id))::int as cod_waiting,
@@ -192,7 +216,7 @@ describe("demo seed", () => {
       for (const p of activeProducts) {
         const imgs = await publishedProductImages(sf, p.id);
         expect(imgs.length, `${s.slug}/${p.slug}`).toBeGreaterThanOrEqual(1);
-        const [, , width, height] = s.products.find((x) => x.slug === p.slug)!.crop ?? [0, 0, 1000, 1000];
+        const [, , width, height] = s.products.find((x) => x.slug === p.slug)?.crop ?? [0, 0, 1000, 1000];
         expect(imgs[0], `${s.slug}/${p.slug}`).toMatchObject({ width, height });
         expect(imgs.slice(1).every((x) => x.width === x.height), "the promo banner stays out of the product's gallery").toBe(true);
       }
@@ -230,7 +254,7 @@ describe("demo seed", () => {
 
       for (const spec of s.reviews.filter((x) => !x.waiting)) {
         const about = await productReviews(sf, activeProducts.find((p) => p.slug === spec.product)!.id);
-        if (about!.reviews.length) expect(s.reviews.filter((x) => x.product === spec.product).map((x) => x.body)).toEqual(expect.arrayContaining(about!.reviews.map((x) => x.body)));
+        if (about!.reviews.length) expect([...s.reviews.filter((x) => x.product === spec.product).map((x) => x.body), ...reviewTexts(s.slug), ""]).toEqual(expect.arrayContaining(about!.reviews.map((x) => x.body)));
       }
 
       // Menus: custom header (with submenu) and footer menus are live.
@@ -297,6 +321,7 @@ describe("demo seed", () => {
     expect(third.counts.trafficDays).toBe(c.trafficDays);
     expect(third.counts.logos).toBe(c.logos);
     expect(third.counts.jobsFailed).toBe(0);
+    expect(await proofFiles()).toBe(Number(paid!.all)); // the files of the first run are gone
     for (const oldId of firstStoreIds) {
       await expect(stat(join(mediaDir, String(oldId)))).rejects.toThrow();
     }
@@ -327,6 +352,7 @@ describe("demo seed", () => {
         // Every row guard that was lifted is back.
         expect(await run(sql`select tgname from pg_trigger where tgenabled = 'D' and not tgisinternal`)).toEqual([]);
         expect((await run(sql`select status from support_case group by status order by status`)).map((x) => x.status)).toEqual(["open", "waiting"]);
+        expect(await run(sql`select status from issue_report order by id`)).toEqual([{ status: "new" }, { status: "in_progress" }, { status: "resolved" }]);
         // A store that never pays its affiliate is in arrears.
         expect(Number((await run(sql`select count(*) as n from affiliate_commission where status = 'payable' and payable_at < now() - interval '14 days'`))[0]!.n)).toBeGreaterThan(0);
         expect((await verifyLedger(platform)).violations).toEqual([]);
@@ -334,7 +360,7 @@ describe("demo seed", () => {
     } finally {
       await rm(fastDir, { recursive: true, force: true });
       // Not reached by the truncation between tests, or shared with other files.
-      await admin.execute(sql`truncate table support_case, support_case_note, approval_request, platform_notice, billing_transfer_account cascade`);
+      await admin.execute(sql`truncate table support_case, support_case_note, issue_report, issue_report_event, issue_notification, approval_request, platform_notice, billing_transfer_account cascade`);
     }
   }, 180_000);
 

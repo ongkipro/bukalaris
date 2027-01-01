@@ -12,7 +12,7 @@ const MAX = 10;
  * Reads the page again every 3 seconds, at most 10 times, while the courier's answer is on its way: the server stops rendering this, or gives another
  * `stamp`, once the answer is in. It waits while the tab is hidden or something typed is not sent yet, because an answer can take that form off the page.
  */
-export function ResultWatch({ stamp }: { stamp: string }) {
+export function ResultWatch({ stamp, waiting = "Menunggu jawaban kurir. Halaman ini diperbarui otomatis.", late = "Belum ada jawaban dari kurir." }: { stamp: string; waiting?: string; late?: string }) {
   const router = useRouter();
   const [asked] = useState(stamp);
   const [round, setRound] = useState(0);
@@ -34,11 +34,11 @@ export function ResultWatch({ stamp }: { stamp: string }) {
     <div aria-live="polite" className="flex flex-wrap items-center gap-x-3 gap-y-2 text-sm text-muted-foreground" data-testid="result-watch">
       {stopped ? (
         <>
-          Belum ada jawaban dari kurir.
+          {late}
           <Button variant="outline" size="sm" className="max-sm:h-11" onClick={() => { left.current = MAX; setRound(round + 1); setStopped(false); router.refresh(); }}>Cek lagi</Button>
         </>
-      ) : <span className="noscript:hidden">Menunggu jawaban kurir. Halaman ini diperbarui otomatis.</span>}
-      <noscript>Menunggu jawaban kurir. Muat ulang halaman ini sebentar lagi.</noscript>
+      ) : <span className="noscript:hidden">{waiting}</span>}
+      <noscript>Masih diproses. Muat ulang halaman ini sebentar lagi.</noscript>
     </div>
   );
 }

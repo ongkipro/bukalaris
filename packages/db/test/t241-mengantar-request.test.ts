@@ -1,7 +1,8 @@
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { and, eq, sql } from "drizzle-orm";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { issueSellerStepUp } from "../src/ledger/stepup.ts";
+import { decideApproval } from "../src/ops/capabilities-approvals.ts";
 import { runOnce } from "../src/ops/jobs/jobs.ts";
 import { FakeProviderCheck, openProviderKey, removeProviderKey, saveProviderKey, setProviderCheckTransport } from "../src/payments/provider-accounts.ts";
 import { bindSession, type SellerScope } from "../src/platform/scoped.ts";
@@ -9,13 +10,14 @@ import { acceptSellerTerms } from "../src/platform/terms.ts";
 import { withStore } from "../src/platform/tenant.ts";
 import { auditLog, job, mailOutbox, membership, store, user } from "../src/schema.ts";
 import { resealShippingCredentials } from "../src/shipping/accounts.ts";
-import { cancelMengantarRequest, MENGANTAR_CONSENT_VERSION, MENGANTAR_REQUEST_JOB, MENGANTAR_REQUEST_PROOF, mengantarAccountPort, mengantarAccountRequest, requestMengantarAccount, runMengantarRequest, setMengantarAccountPort } from "../src/shipping/account-request.ts";
+import { cancelMengantarRequest, MENGANTAR_CONSENT_TEXT, MENGANTAR_CONSENT_VERSION, MENGANTAR_REQUEST_JOB, MENGANTAR_REQUEST_PROOF, mengantarAccountPort, mengantarAccountRequest, reconnectMengantarAccount, requestMengantarAccount, runMengantarRequest, setMengantarAccountPort, wakeMengantarRequest, wakeOpenRequests } from "../src/shipping/account-request.ts";
 import { sealShippingKey } from "../src/shipping/credentials.ts";
 import "../src/shipping/jobs.ts"; // the worker's registrations
 import { FakeMengantarAccounts, type MengantarAccountPort } from "../src/shipping/mengantar/account-port.ts";
 import { storeMengantarConsent, storeMengantarRequest, storeShippingAccount } from "../src/shipping/schema-accounts.ts";
+import { closeMengantarAccountRequests, mengantarAccountRequestsSetting, requestMengantarAccountRequestsOn, resumeMengantarAccountRequests, runApprovedMengantarAccountRequests } from "../src/shipping/live-setting.ts";
 import { fakeSellerMengantar } from "../src/shipping/seller.ts";
-import { admin, db, makeStore, makeUser, platform, seller } from "./helpers.ts";
+import { admin, db, DEFAULT_OPERATOR_CAPABILITIES, makeOperator, makeStore, makeUser, platform, seller } from "./helpers.ts";
 import { sessionOf, withoutGuard } from "./t37-fixtures.ts";
 import { accountsOf, provision } from "./t48-fixtures.ts";
 
@@ -49,7 +51,7 @@ async function shop(slug: string): Promise<S> {
   await acceptSellerTerms(me, { version: 1, agreed: true });
   return { ...s, me, email: u!.email };
 }
-const input = (over: Record<string, unknown> = {}) => ({ environment: "sandbox", name: "Budi Pemilik", phone: "0812-3456-7890", consent: true, textVersion: MENGANTAR_CONSENT_VERSION, ...over });
+const input = (over: Record<string, unknown> = {}) => ({ environment: "sandbox", name: "Budi Pemilik", phone: "0812-3456-7890", consent: true, terms: true, textVersion: MENGANTAR_CONSENT_VERSION, ...over });
 const proof = (me: SellerScope) => issueSellerStepUp(me, MENGANTAR_REQUEST_PROOF);
 const ask = async (s: S, over: Record<string, unknown> = {}) => (await requestMengantarAccount(s.me, input(over), await proof(s.me))).id;
 const paste = async (s: S, apiKey = PASTED) => saveProviderKey(s.me, { provider: "mengantar", environment: "sandbox", apiKey, proofId: await issueSellerStepUp(s.me, { action: "integrations.provider_key", subjectId: "mengantar" }) });
@@ -92,7 +94,7 @@ describe("T-241 the request", () => {
       { action: "courier_account.request.create", reason: `environment=sandbox; consent=${MENGANTAR_CONSENT_VERSION}` },
       { action: "provider.key.connect", reason: expect.stringMatching(/^environment=sandbox; fingerprint=hmac:[0-9a-f]{16}; via=request$/) },
     ]);
-    const mails = await admin.select({ to: mailOutbox.toEmail, text: mailOutbox.textBody }).from(mailOutbox).where(eq(mailOutbox.subject, "Akun Mengantar toko Toko toko-a sudah dibuat"));
+    const mails = await admin.select({ to: mailOutbox.toEmail, text: mailOutbox.textBody }).from(mailOutbox).where(eq(mailOutbox.subject, "Akun Mengantar toko Toko toko-a sudah terhubung"));
     expect(mails).toEqual([{ to: s.email, text: expect.stringContaining(s.email) }]);
     expect(await mengantarAccountRequest(s.me)).toMatchObject({ connected: true, available: true, request: { state: "connected" } });
     expect(await code(ask(s))).toBe("already_connected");
@@ -201,9 +203,15 @@ describe("T-241 isolation and the database", () => {
     const s = await shop("toko-a");
     const id = await ask(s);
     const asApp = (q: ReturnType<typeof sql>) => code(withStore(db, s.storeId, (tx) => tx.execute(q)));
-    for (const column of ["external_id", "provider_account_id", "lease_until", "consent_id", "step_up_ref"]) expect(await asApp(sql`select ${sql.identifier(column)} from store_mengantar_request`), column).toBe("42501");
-    for (const column of ["account_email", "account_phone", "account_name"]) expect(await asApp(sql`select ${sql.identifier(column)} from store_mengantar_consent`), column).toBe("42501");
-    expect(await asApp(sql`select connected_via from store_shipping_account`)).toBe("42501");
+    for (const column of ["external_id", "provider_account_id", "lease_until", "step_up_ref"]) expect(await asApp(sql`select ${sql.identifier(column)} from store_mengantar_request`), column).toBe("42501");
+    for (const column of ["account_phone", "account_name"]) expect(await asApp(sql`select ${sql.identifier(column)} from store_mengantar_consent`), column).toBe("42501");
+    const other = await shop("toko-b");
+    await ask(other);
+    expect(await withStore(db, s.storeId, (tx) => tx.execute(sql`select store_id, account_email from store_mengantar_consent`)), "the login e-mail of the own store only").toMatchObject([{ account_email: s.email }]);
+    const second = await makeUser("owner-two");
+    await platform.insert(membership).values({ storeId: s.storeId, userId: second, role: "owner" });
+    expect((await mengantarAccountRequest(await seller(second, s.storeId))).request, "another owner does not see whose address it is").toMatchObject({ id, email: null });
+    expect((await mengantarAccountRequest(s.me)).request).toMatchObject({ id, email: s.email });
     expect(await asApp(sql`update store_mengantar_request set state = 'key_pending', generation = generation + 1 where id = ${id}`)).toBe("42501");
     expect(await asApp(sql`update store_mengantar_request set state = 'unknown' where id = ${id}`)).toBe("42501");
     expect(await asApp(sql`update store_mengantar_request set provider_account_id = 'x' where id = ${id}`)).toBe("42501");
@@ -418,8 +426,14 @@ describe("T-241 the worker", () => {
     vi.stubEnv("NODE_ENV", "production");
     await quiet("paused");
     setMengantarAccountPort(null);
-    expect(mengantarAccountPort()).toBeNull();
+    expect(await mengantarAccountPort()).toBeNull();
+    vi.stubEnv("PROVIDER_CHECK_FAKE", "1");
+    vi.stubEnv("PLATFORM_ORIGIN", "https://bukalaris.example.test");
+    expect(await mengantarAccountPort(), "the flag alone, on a public host").toBeNull();
     await expect(new FakeMengantarAccounts().find("x")).rejects.toThrow("fake_account_port_in_production");
+    vi.stubEnv("PLATFORM_ORIGIN", "http://localhost:3000");
+    expect(await mengantarAccountPort(), "the loopback harness").toBeInstanceOf(FakeMengantarAccounts);
+    vi.stubEnv("PLATFORM_ORIGIN", undefined);
     vi.stubEnv("NODE_ENV", "test");
     // The owner's next click starts the stopped request again: the same row, one new job.
     setMengantarAccountPort(port);
@@ -859,5 +873,293 @@ describe("T-241 what the review found", () => {
       await tx.execute(sql`update store_shipping_account set sealed_key = ${k.sealedKey}, key_id = ${k.keyId}, sealed_at = now(), key_fingerprint = 'hmac:p', key_hint = 'p', status = 'active', step_up_ref = ${again}::uuid where id = ${row.id}`);
     }))).toBe("ok");
     expect(await account(t.storeId)).toMatchObject({ connectedVia: "own_key", status: "active" });
+  });
+});
+
+describe("T-241 part 2: the screens", () => {
+  const KEY_PROOF = { action: "integrations.provider_key", subjectId: "mengantar" } as const;
+  const again = async (s: S, over: Record<string, unknown> = {}) => reconnectMengantarAccount(s.me, { environment: "sandbox", requestProofId: await proof(s.me), keyProofId: await issueSellerStepUp(s.me, KEY_PROOF), ...over });
+  const connected = async (slug: string) => {
+    const s = await shop(slug);
+    const id = await ask(s);
+    await runMengantarRequest(platform, id, port);
+    expect((await req(id)).state).toBe("connected");
+    return { s, id };
+  };
+  const mails = async (subject: string) => (await admin.select({ to: mailOutbox.toEmail, subject: mailOutbox.subject, text: mailOutbox.textBody }).from(mailOutbox)).filter((m) => m.subject.includes(subject));
+  const jobs = (id: number) => admin.select({ status: job.status }).from(job).where(and(eq(job.kind, MENGANTAR_REQUEST_JOB), sql`${job.payload}->>'requestId' = ${String(id)}`));
+
+  it("consent_text_is_pinned_to_its_version: both agreements are asked for, and other words need another version", async () => {
+    expect({ version: MENGANTAR_CONSENT_VERSION, sha: createHash("sha256").update(JSON.stringify(MENGANTAR_CONSENT_TEXT)).digest("hex").slice(0, 16) }).toEqual({ version: 1, sha: "03f18e3300d45531" });
+    const s = await shop("toko-a");
+    expect(await code(ask(s, { terms: false }))).not.toBe("ok");
+    expect(await code(ask(s, { consent: false }))).not.toBe("ok");
+    expect(await requests()).toEqual([]);
+  });
+
+  it("the current key is fetched again with the same account: the old key goes first, and no second account is asked for", async () => {
+    const { s, id } = await connected("toko-a");
+    const before = await req(id);
+    expect(await mengantarAccountRequest(s.me)).toMatchObject({ connected: true, viaRequest: true, reconnect: ["sandbox"], request: { email: s.email } });
+    const acc = port.accounts.get(before.externalId)!;
+    acc.apiKey = "NEW-KEY-MADE-AT-THE-PROVIDER-0123456789";
+    port.calls.length = 0;
+    await again(s);
+    expect(await account(s.storeId)).toMatchObject({ status: "needs_key", sealedKey: null });
+    expect(await req(id)).toMatchObject({ state: "key_pending", generation: before.generation + 1, connectedAt: null, externalId: before.externalId, consentId: before.consentId });
+    expect(await mengantarAccountRequest(s.me)).toMatchObject({ connected: false, reconnect: [] });
+    expect(await code(again(s)), "twice").toBe("request_open");
+    expect((await runOnce(platform, { workerId: "T241" })).filter((j) => j.kind === MENGANTAR_REQUEST_JOB && j.status === "done").length).toBeGreaterThan(0);
+    expect(port.calls.map((c) => c.call)).toEqual(["find", "currentKey"]);
+    expect(await openProviderKey(s.me, "mengantar")).toBe(acc.apiKey);
+    expect(await account(s.storeId)).toMatchObject({ connectedVia: "request", status: "active", stepUpRef: (await req(id)).stepUpRef });
+    expect((await admin.select({ a: auditLog.action }).from(auditLog).where(sql`${auditLog.action} like 'courier_account.%' or ${auditLog.action} like 'provider.key.%'`).orderBy(auditLog.id)).map((r) => r.a)).toEqual(["courier_account.request.create", "provider.key.connect", "provider.key.remove", "courier_account.request.reconnect", "provider.key.connect"]);
+  });
+
+  it("reconnect_needs_the_same_owner_and_address, two step-ups and an open switch; whatever is refused leaves the stored key in place", async () => {
+    const { s, id } = await connected("toko-a");
+    const key = await openProviderKey(s.me, "mengantar");
+    const same = async (why: string) => { expect((await req(id)).state, why).toBe("connected"); expect(await openProviderKey(s.me, "mengantar"), why).toBe(key); };
+    expect(await code(again({ ...s, me: { ...s.me, role: "staff" } as SellerScope }, { requestProofId: await proof(s.me), keyProofId: "" }))).not.toBe("ok");
+    expect(await code(again(s, { keyProofId: "" }))).toBe("reauth_required");
+    await same("without the step-up of the key");
+    expect(await code(again(s, { requestProofId: "" }))).toBe("reauth_required");
+    await same("without the step-up of the request");
+    await setting(false);
+    expect(await code(again(s))).toBe("requests_off");
+    await setting(true, true);
+    expect(await code(again(s))).toBe("requests_off");
+    await same("closed");
+    await setting(true);
+    expect(await code(again(s, { environment: "production" }))).toBe("no_account");
+    vi.stubEnv("MENGANTAR_SANDBOX_ORIGIN", undefined);
+    vi.stubEnv("NODE_ENV", "production");
+    expect(await code(again(s))).toBe("provider_unavailable");
+    vi.stubEnv("NODE_ENV", "test");
+    await same("no courier connection");
+    const second = await makeUser("owner-two");
+    await platform.insert(membership).values({ storeId: s.storeId, userId: second, role: "owner" });
+    const other = bindSession(await seller(second, s.storeId), await sessionOf(second));
+    expect((await mengantarAccountRequest(other)).reconnect).toEqual([]);
+    expect(await code(again({ ...s, me: other }))).toBe("no_account");
+    await admin.update(user).set({ email: "baru@test.local" }).where(eq(user.id, s.ownerId));
+    expect(await code(again(s))).toBe("no_account");
+    await admin.update(user).set({ email: s.email, emailVerified: false }).where(eq(user.id, s.ownerId));
+    expect(await code(again(s))).toBe("no_account");
+    await same("another person or address");
+  });
+
+  it("a pasted key is never given up for a requested one, and a removed requested key comes back only through its own account", async () => {
+    const { s, id } = await connected("toko-a");
+    await paste(s);
+    expect((await mengantarAccountRequest(s.me))).toMatchObject({ viaRequest: false, reconnect: [] });
+    expect(await code(again(s))).toBe("own_key");
+    expect(await openProviderKey(s.me, "mengantar")).toBe(PASTED);
+    await removeProviderKey(s.me, { provider: "mengantar", proofId: await issueSellerStepUp(s.me, KEY_PROOF) });
+    expect(await code(ask(s)), "a second account for the same address").toBe("reconnect_instead");
+    expect(await mengantarAccountRequest(s.me)).toMatchObject({ connected: false, reconnect: ["sandbox"] });
+    await again(s, { keyProofId: "" }); // nothing stored, nothing to give up
+    await runMengantarRequest(platform, id, port);
+    expect(await account(s.storeId)).toMatchObject({ connectedVia: "request", status: "active" });
+  });
+
+  it("reconnect_rule_holds_in_the_database: no login opens a connected request again without the owner's step-up, with a stored key, or with anything else changed", async () => {
+    const { s, id } = await connected("toko-a");
+    const raw = (o: { consume?: string; clear?: boolean; ref?: string; extra?: string; db?: typeof db } = {}) => async () => withStore(o.db ?? db, s.storeId, async (tx) => {
+      const [k, r] = [await issueInside(), o.ref ?? (await proof(s.me))];
+      if (o.clear !== false) {
+        await tx.execute(sql`update store_step_up_proof set consumed_at = now() where id = ${k}`);
+        await tx.execute(sql`update store_shipping_account set sealed_key = null, key_id = null, sealed_at = null, key_fingerprint = null, key_hint = null, status = 'needs_key', last_checked_at = null, last_result = null, step_up_ref = ${k}::uuid where kind = 'seller_owned'`);
+      }
+      if (o.consume !== "no") await tx.execute(sql`update store_step_up_proof set consumed_at = now() where id = ${r}`);
+      await tx.execute(sql`update store_mengantar_request set state = 'key_pending', generation = generation + ${o.extra === "generation" ? 2 : 1}, step_up_ref = ${r}::uuid where id = ${id}`);
+      throw new Error("would_work");
+    });
+    const issueInside = () => issueSellerStepUp(s.me, KEY_PROOF);
+    const result = (f: () => Promise<unknown>) => f().then(() => "ok", (e: Error & { cause?: { code?: string } }) => e.cause?.code ?? e.message);
+    expect(await result(raw()), "the allowed way").toBe("would_work");
+    expect(await result(raw({ consume: "no" }))).toBe("42501");
+    expect(await result(raw({ clear: false })), "a key is still stored").toBe("42501");
+    expect(await result(raw({ extra: "generation" }))).toBe("42501");
+    expect(await result(raw({ ref: await issueSellerStepUp(s.me, KEY_PROOF) })), "the step-up of the key is not the one of the request").toBe("42501");
+    for (const state of ["queued", "unknown", "restricted", "closed"]) expect(await code(admin.execute(sql`update store_mengantar_request set state = ${state}, generation = generation + 1 where id = ${id}`)), state).toBe("42501");
+    expect(await code(platform.execute(sql`update store_mengantar_request set state = 'key_pending', generation = generation + 1 where id = ${id}`)), "the worker by itself").toBe("42501");
+    expect((await req(id)).state).toBe("connected");
+  });
+
+  it("an owner who is gone by the time the key arrives gets nothing back", async () => {
+    const { s, id } = await connected("toko-a");
+    await again(s);
+    await admin.update(user).set({ email: "baru@test.local" }).where(eq(user.id, s.ownerId));
+    expect(await runMengantarRequest(platform, id, port)).toEqual({ state: "restricted" });
+    expect(await account(s.storeId)).toMatchObject({ status: "needs_key", sealedKey: null });
+    expect(await mails("belum terhubung")).toMatchObject([{ to: "baru@test.local" }]);
+  });
+
+  it("the owner is told when a request ends without an account, once, without an id or a key", async () => {
+    for (const [slug, answer, words] of [["toko-a", { outcome: "email_taken" }, "sudah terdaftar di Mengantar"], ["toko-b", { outcome: "needs_input", field: "phone" }, "ditolak Mengantar"], ["toko-c", { outcome: "restricted" }, "perlu dicek"]] as const) {
+      const s = await shop(slug);
+      const id = await ask(s);
+      port.next.open.push(answer);
+      await runMengantarRequest(platform, id, port);
+      await runMengantarRequest(platform, id, port);
+      const mine = (await mails("belum terhubung")).filter((m) => m.to === s.email);
+      expect(mine).toMatchObject([{ text: expect.stringContaining(words) }]);
+      expect(mine[0]!.text).not.toContain((await req(id)).externalId);
+    }
+    const s = await shop("toko-d");
+    await ask(s);
+    await paste(s); // the owner did this, so there is nothing to tell
+    expect((await mails("belum terhubung")).filter((m) => m.to === s.email)).toEqual([]);
+  });
+
+  it("'Cek lagi' starts a request that has no job left, adds none beside a live one and keeps the wait", async () => {
+    const s = await shop("toko-a");
+    const id = await ask(s);
+    await wakeMengantarRequest(s.me);
+    expect(await jobs(id)).toEqual([{ status: "pending" }]);
+    await admin.update(job).set({ status: "done" }).where(eq(job.kind, MENGANTAR_REQUEST_JOB));
+    expect(await code(wakeMengantarRequest({ ...s.me, role: "staff" } as SellerScope))).toBe("forbidden");
+    await wakeMengantarRequest(s.me);
+    expect((await jobs(id)).map((j) => j.status).sort()).toEqual(["done", "pending"]);
+    await setting(false);
+    expect(await code(wakeMengantarRequest(s.me))).toBe("requests_off");
+  });
+
+  it("no_wake_up_is_lost: a round that is stopping does not count as work, and a claim beside the switch waits for it", async () => {
+    const running = () => admin.update(job).set({ status: "running", lockedBy: "T241", lockedUntil: new Date(Date.now() + 60_000) }).where(eq(job.kind, MENGANTAR_REQUEST_JOB));
+    const { s, id } = await connected("toko-a");
+    await running(); // the round that connected it has not ended yet
+    await again(s);
+    expect((await jobs(id)).map((j) => j.status).sort(), "connecting again").toEqual(["pending", "running"]);
+    await running();
+    await wakeMengantarRequest(s.me);
+    expect((await jobs(id)).map((j) => j.status).sort(), "Cek lagi").toEqual(["pending", "running", "running"]);
+
+    await setting(false);
+    await running();
+    let round: Promise<unknown> = Promise.resolve();
+    await platform.transaction(async (tx) => {
+      await tx.execute(sql`update provider_live_setting set account_requests_open = true where provider = 'mengantar'`);
+      await wakeOpenRequests(tx);
+      round = runMengantarRequest(platform, id, port); // the last running job looks at the switch now
+      await new Promise((r) => setTimeout(r, 300));
+    });
+    expect(await round).toEqual({ state: "connected" });
+    expect((await jobs(id)).filter((j) => j.status === "pending")).toHaveLength(1);
+  });
+
+  it("one_account_per_address: a request that was closed after its account was opened is connected again, never doubled", async () => {
+    const { s, id } = await connected("toko-a");
+    const removeKey = async () => removeProviderKey(s.me, { provider: "mengantar", proofId: await issueSellerStepUp(s.me, KEY_PROOF) });
+    await again(s);
+    await paste(s);
+    expect(await req(id)).toMatchObject({ state: "closed", hasAccount: true });
+    await removeKey();
+    expect(await code(ask(s))).toBe("reconnect_instead");
+    const phone = (await admin.select().from(storeMengantarConsent))[0]!.accountPhone;
+    const second = async () => withStore(db, s.storeId, async (tx) => {
+      const p = await proof(s.me);
+      await tx.execute(sql`update store_step_up_proof set consumed_at = now() where id = ${p}`);
+      const [c] = await tx.execute<{ id: string }>(sql`insert into store_mengantar_consent (store_id, user_id, text_version, account_name, account_email, account_phone) values (${s.storeId}, ${s.ownerId}, 1, 'Budi Pemilik', ${s.email}, ${phone}) returning id`);
+      await tx.execute(sql`insert into store_mengantar_request (store_id, environment, consent_id, step_up_ref) values (${s.storeId}, 'sandbox', ${c!.id}::bigint, ${p}::uuid)`);
+    });
+    expect(await code(second()), "the database, for the seller login").toBe("42501");
+    expect((await mengantarAccountRequest(s.me)).reconnect).toEqual(["sandbox"]);
+    await again(s, { keyProofId: "" });
+    expect(await runMengantarRequest(platform, id, port)).toEqual({ state: "connected" });
+    expect([(await requests()).length, count("open"), (await account(s.storeId))!.connectedVia]).toEqual([1, 1, "request"]);
+
+    // The same after the owner's address changed for a while, and nothing for a request that never had an account.
+    await again(s);
+    await admin.update(user).set({ email: "baru@test.local" }).where(eq(user.id, s.ownerId));
+    expect(await runMengantarRequest(platform, id, port)).toEqual({ state: "restricted" });
+    await paste(s);
+    await removeKey();
+    await admin.update(user).set({ email: s.email }).where(eq(user.id, s.ownerId));
+    expect(await code(ask(s))).toBe("reconnect_instead");
+    const t = await shop("toko-b");
+    await ask(t);
+    await paste(t);
+    await removeProviderKey(t.me, { provider: "mengantar", proofId: await issueSellerStepUp(t.me, KEY_PROOF) });
+    expect((await mengantarAccountRequest(t.me)).reconnect).toEqual([]);
+    expect(await code(again(t, { keyProofId: "" }))).toBe("no_account");
+    expect(await code(ask(t))).toBe("ok");
+  });
+
+  it("a round that ends while the owner's screen is read never shows as ended without an account", async () => {
+    const { s, id } = await connected("toko-a");
+    await again(s);
+    let view: ReturnType<typeof mengantarAccountRequest> | undefined;
+    await admin.transaction(async (tx) => {
+      await tx.execute(sql`set local session_replication_role = replica`);
+      await tx.execute(sql`lock table store_mengantar_request in access exclusive mode`);
+      view = mengantarAccountRequest(s.me);
+      await new Promise((r) => setTimeout(r, 300)); // it waits at the request now
+      await tx.execute(sql`update store_mengantar_request set state = 'connected', connected_at = now() where id = ${id}`);
+      await tx.execute(sql`update store_shipping_account set sealed_key = 'x', key_id = 'x', sealed_at = now(), key_fingerprint = repeat('0', 64), key_hint = '0000', status = 'active' where store_id = ${s.storeId} and kind = 'seller_owned'`);
+    });
+    expect(await view).toMatchObject({ connected: true, request: { state: "connected" } });
+  });
+
+  it("a key pasted at the same moment is seen by the database before a request is opened again", async () => {
+    const { s, id } = await connected("toko-a");
+    const sealed = (await account(s.storeId))!;
+    await removeProviderKey(s.me, { provider: "mengantar", proofId: await issueSellerStepUp(s.me, KEY_PROOF) });
+    const p = await proof(s.me);
+    let reopened: Promise<string> = Promise.resolve("");
+    await admin.transaction(async (tx) => {
+      await tx.execute(sql`set local session_replication_role = replica`);
+      await tx.update(storeShippingAccount).set({ sealedKey: sealed.sealedKey, keyId: sealed.keyId, sealedAt: sealed.sealedAt, keyFingerprint: sealed.keyFingerprint, keyHint: sealed.keyHint, status: "active" }).where(own(s.storeId));
+      reopened = code(withStore(db, s.storeId, async (q) => {
+        await q.execute(sql`update store_step_up_proof set consumed_at = now() where id = ${p}`);
+        await q.execute(sql`update store_mengantar_request set state = 'key_pending', generation = generation + 1, step_up_ref = ${p}::uuid where id = ${id}`);
+      }));
+      await new Promise((r) => setTimeout(r, 300));
+    });
+    expect(await reopened).toBe("42501");
+    expect((await req(id)).state).toBe("connected");
+  });
+
+  it("account_requests_need_two_operators: one cannot open it alone, a later change voids the approval, closing is immediate and opening takes up what waited", async () => {
+    await setting(false);
+    const op = await makeOperator([...DEFAULT_OPERATOR_CAPABILITIES, "providers.manage"]);
+    const second = await makeOperator([...DEFAULT_OPERATOR_CAPABILITIES, "providers.manage"]);
+    const plain = await makeOperator(DEFAULT_OPERATOR_CAPABILITIES.filter((c) => c !== "providers.manage"));
+    const why = "Uji coba dimulai";
+    const now = async () => mengantarAccountRequestsSetting(op);
+    const { revision } = await now();
+    expect(await code(requestMengantarAccountRequestsOn(plain, { revision, reason: why }))).not.toBe("ok");
+    const { approvalId } = await requestMengantarAccountRequestsOn(op, { revision, reason: why });
+    expect(await code(runApprovedMengantarAccountRequests(op, approvalId)), "not approved yet").not.toBe("ok");
+    expect(await code(decideApproval(op, approvalId, "approve"))).toBe("self_approval");
+    await decideApproval(second, approvalId, "approve");
+    expect(await code(runApprovedMengantarAccountRequests(second, approvalId)), "only who asked").not.toBe("ok");
+    await closeMengantarAccountRequests(op, { revision, reason: "Ditahan dulu" });
+    expect(await code(runApprovedMengantarAccountRequests(op, approvalId)), "the row changed since").toBe("conflict");
+    expect((await now()).open).toBe(false);
+
+    await setting(true);
+    const s = await shop("toko-a");
+    const id = await ask(s);
+    await setting(false);
+    await runOnce(platform, { workerId: "T241" });
+    expect((await jobs(id)).map((j) => j.status)).toEqual(["done"]);
+    expect(await now()).toMatchObject({ open: false, waitingTotal: 1, waiting: [{ id, storeId: s.storeId, state: "queued", resultCode: "paused" }] });
+    const fresh = await requestMengantarAccountRequestsOn(op, { revision: revision + 1, reason: why });
+    await decideApproval(second, fresh.approvalId, "approve");
+    await runApprovedMengantarAccountRequests(op, fresh.approvalId);
+    expect(await now()).toMatchObject({ open: true, revision: revision + 2 });
+    expect(await code(runApprovedMengantarAccountRequests(op, fresh.approvalId)), "used once").not.toBe("ok");
+    expect((await jobs(id)).map((j) => j.status).sort()).toEqual(["done", "pending"]);
+
+    // Mengantar refuses Bukalaris itself: resuming clears the stop and opens nothing by itself.
+    await setting(false, true);
+    await admin.update(job).set({ status: "done" }).where(eq(job.kind, MENGANTAR_REQUEST_JOB));
+    await resumeMengantarAccountRequests(op, { revision: revision + 2, reason: "Sudah beres dengan Mengantar" });
+    expect(await now()).toMatchObject({ open: false, blockedAt: null });
+    expect((await jobs(id)).every((j) => j.status === "done"), "nothing to start while the switch is closed").toBe(true);
+    expect((await platform.select({ a: auditLog.action }).from(auditLog).where(sql`${auditLog.action} like 'provider.account_requests.%'`).orderBy(auditLog.id)).map((r) => r.a)).toEqual(["provider.account_requests.off", "provider.account_requests.on", "provider.account_requests.resume"]);
+    expect(JSON.stringify(await now())).not.toContain(s.email);
   });
 });

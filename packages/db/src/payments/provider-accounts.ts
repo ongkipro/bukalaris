@@ -333,8 +333,8 @@ async function auditAndNotify(tx: Tx, scope: Pick<SellerScope, "storeId" | "stor
     // T-241: the owner signs in at Mengantar with that address; Bukalaris never has a password, and the mail carries no key.
     if (opened) await dbMailer(tx).send({
       to,
-      subject: `Akun Mengantar toko ${scope.storeName} sudah dibuat`,
-      text: `Akun Mengantar toko ${scope.storeName} sudah dibuat atas permintaan ${me?.email ?? "pemilik toko"} dan terhubung ke Bukalaris (lingkungan: ${ENV_LABEL[environment]}). Akun itu terdaftar dengan email ${opened.email}. Untuk masuk pertama kali, buat kata sandi lewat pilihan lupa kata sandi di halaman masuk Mengantar, dengan email tersebut. Uang COD dan saldo ada di akun itu.\n\nBukan kamu? Segera ganti kata sandi akunmu, lalu cek Akun & rekening: ${surfaceOriginsFromEnv(process.env).appOrigin}/account/security`,
+      subject: `Akun Mengantar toko ${scope.storeName} sudah terhubung`,
+      text: `Akun Mengantar toko ${scope.storeName} sudah terhubung ke Bukalaris atas permintaan ${me?.email ?? "pemilik toko"} (lingkungan: ${ENV_LABEL[environment]}). Akun itu terdaftar dengan email ${opened.email}. Belum pernah masuk ke Mengantar? Buat kata sandi lewat pilihan lupa kata sandi di halaman masuk Mengantar, dengan email tersebut. Uang COD dan saldo ada di akun itu.\n\nBukan kamu? Segera ganti kata sandi akunmu, lalu cek Akun & rekening: ${surfaceOriginsFromEnv(process.env).appOrigin}/account/security`,
     });
     else await dbMailer(tx).send({
       to,
@@ -438,17 +438,20 @@ export async function removeProviderKey(scope: SellerScope, raw: unknown): Promi
   requireCap(scope, "integrations.manage");
   const { provider, proofId } = removeInput.parse(raw);
   if (provider === "autolaris" && !gatewayEnabled()) throw new DomainError("gateway_disabled", "Gateway pembayaran sedang tidak aktif.");
-  return withStore(scope.exec, scope.storeId, async (tx) => {
-    await consumeSellerStepUp(tx, scope, proofId, { action: PROVIDER_KEY_ACTION, subjectId: provider });
-    const row = await readAccount(tx, scope.storeId, provider, true);
-    if (row?.status !== "active") throw new DomainError("not_connected", `Belum ada kunci ${PROVIDER_NAME[provider]} tersimpan.`);
-    const set = { sealedKey: null, keyId: null, sealedAt: null, keyFingerprint: null, keyHint: null, status: "needs_key" as const, lastCheckedAt: null, lastResult: null, stepUpRef: proofId, revision: sql`revision + 1` as unknown as number, updatedAt: sql`now()` as unknown as Date };
-    const [saved] = provider === "mengantar"
-      ? await tx.update(SHIP).set({ ...set, pickupRegisteredAt: null }).where(and(eq(SHIP.storeId, scope.storeId), eq(SHIP.id, row.id))).returning(SHIP_COLUMNS)
-      : await tx.update(PAY).set(set).where(and(eq(PAY.storeId, scope.storeId), eq(PAY.id, row.id))).returning(PAY_COLUMNS);
-    await auditAndNotify(tx, scope, provider, "remove", row.environment!, row.keyFingerprint!);
-    return view(provider, saved);
-  });
+  return withStore(scope.exec, scope.storeId, (tx) => removeStoredKey(tx, scope, provider, proofId));
+}
+/** The removal itself, in the caller's transaction (T-241: an owner who fetches the current key of a requested account gives up the old one first). */
+export async function removeStoredKey(tx: Tx, scope: SellerScope, provider: Provider, proofId: string): Promise<ProviderAccountView> {
+  requireCap(scope, "integrations.manage");
+  await consumeSellerStepUp(tx, scope, proofId, { action: PROVIDER_KEY_ACTION, subjectId: provider });
+  const row = await readAccount(tx, scope.storeId, provider, true);
+  if (row?.status !== "active") throw new DomainError("not_connected", `Belum ada kunci ${PROVIDER_NAME[provider]} tersimpan.`);
+  const set = { sealedKey: null, keyId: null, sealedAt: null, keyFingerprint: null, keyHint: null, status: "needs_key" as const, lastCheckedAt: null, lastResult: null, stepUpRef: proofId, revision: sql`revision + 1` as unknown as number, updatedAt: sql`now()` as unknown as Date };
+  const [saved] = provider === "mengantar"
+    ? await tx.update(SHIP).set({ ...set, pickupRegisteredAt: null }).where(and(eq(SHIP.storeId, scope.storeId), eq(SHIP.id, row.id))).returning(SHIP_COLUMNS)
+    : await tx.update(PAY).set(set).where(and(eq(PAY.storeId, scope.storeId), eq(PAY.id, row.id))).returning(PAY_COLUMNS);
+  await auditAndNotify(tx, scope, provider, "remove", row.environment!, row.keyFingerprint!);
+  return view(provider, saved);
 }
 
 /** "Check now" on the stored key: records the time and result only. A failed check keeps the key (and the store is not ready until it passes). */

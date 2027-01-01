@@ -3644,9 +3644,45 @@ the one failure was the sign-in limit above. Screens were read at 320 px and des
 - Test `scripts/staging-gateway.test.mjs` (7, part of `pnpm ops:check`). Broken once on purpose, each time it failed: no signature check, no expiry, any key accepted, the empty key not switching it off, the cookie passed to the app, no `HttpOnly`, the address logged.
 - No independent review was run.
 
+## 2027-01-01 — T-241 part 2: the seller screen, connecting again and the switch
+
+- Migration `0078`, the request on `/seller/payments`, `reconnectMengantarAccount`, the switch for opening accounts in `/admin/shipping`, and a mail when a request ends without an account (D-135). Against the fake only: no call left this machine.
+- `t241-mengantar-request.test.ts`: 54 passed. 18 rules taken out one at a time, and each time a test failed: a reconnect without its step-up, with a step-up of another subject, with a key still stored, with the generation not raised, by another owner, after the login e-mail changed, or while the switch is off; a pasted key given up; a second account for one address; the terms not ticked; the words of the consent changed without a new version; the switch turned on without the approval, or over a change of another operator; the waiting requests not taken up; the fake in production by its flag alone; the owner not told; the e-mail shown to another owner; a second job by "Cek lagi".
+- Independent review of part 2 (`ai-ask review claude`, one pass over the migration, the services and the server actions, 2027-01-01): changes required. Repaired; the first three have a test that failed when the rule was taken out (8 rules), the last is checked by the browser test only:
+  - a job that was about to stop counted as work, so a request could be left without one after the switch went on or after connecting again; only a waiting job counts now, and the wake-up and the claim take the same row lock;
+  - a request that was closed after its account was opened (a key pasted meanwhile, or a change of owner) was forgotten, and the same address could get a second account; it is connected again now, and the database refuses a second request;
+  - the database did not see a key that was being pasted at the same moment;
+  - connecting again without a stored key left one unused step-up behind.
+  Also: resuming while the switch is closed starts nothing, the operator action refuses an unknown choice, and the removal of a key asks for the capability itself.
+- Not changed: a form that is refused after its code was right has used that code and leaves its step-up until it expires, as on every other form of this page. It belongs to the same session, and every new form makes its own.
+- Answered from the code outside the packet: the fake runs in production only with its flag and on loopback addresses (`fakeCheckAllowed`), and only an owner holds `integrations.manage`.
+- Browser: `t241-mengantar-account.spec.ts` at desktop and 320 px, 6 passed; t48, t105, shipping, t113, t116 at 320 px and t104, passed. The first run found a copy button of 24 px on a phone and a folding arrow that stood above a long title; both repaired (`disclosure.tsx` is shared).
+- Full database suite: 3,261 tests, 2 failed in `t48-copy-guard`: six new sentences outside the account screen named the courier provider. They say "akun kurir" now, as the others do; the guard is unchanged and passes.
+- The first CI run of #112 failed in `t241-mengantar-account` at 320 px, and it was right: the screen read the account before the request. A round that ended between the two reads showed "Belum terhubung" and the page stopped asking, although the store was connected. The request is read first now, in the service and on the page. The new database test holds the request table while the round ends, and failed with the old order; the order on the page itself has no test of its own.
+
+## 2027-01-01 — #112 merged, and staging without a password
+
+- #112 (`12d1ccfa`) merged with all eight checks green; the owner agreed to merge without a second review.
+- Owner request: no user name and password on staging. `scripts/staging-gateway.mjs` lets everybody in. The Owner console and the local mailbox answer 403 without the secret link of #111, because the demo passwords stand in this public repository and the operators on staging have no second factor yet.
+- `scripts/staging-gateway.test.mjs`: 8 passed. Broken on purpose, each time it failed: no private part at all, an unreadable path let through, dots and doubled slashes not undone, escapes undone only once.
+- Known limit: the two parts are closed by their address. The rest is demo data that any visitor can read and change.
+- No independent review was run.
+
+## 2027-01-01 — T-242: a complete demo for staging
+
+- Owner request: staging with demo data only, complete (sales, users, transactions, ratings), so that the live site stays clean.
+- The live database was counted in a read-only transaction: 0 stores, 0 orders, 0 products, 0 reviews, 1 user who is the operator. Nothing had to be removed.
+- The demo seed writes 217 reviews instead of 37 (words per trade in `demo/reviews.ts`, each once per store), 134 proofs of transfer (8 waiting, 3 refused, 123 accepted), two downloads with 9 opened links, 6 staff invitations and 3 reported console problems. Proofs, confirmations and links carry the date of their order; `--reset` removes the private files too.
+- Full run on an empty database with the three real roles: 6 stores, 547 orders, 100 seconds, no store outside `demo-*`, no row guard left off. The order mails failed in that run because the link secret was not set there.
+- `demo.test.ts` 5 passed, `w2-owner-console.test.ts` 16 passed (the figures with and without `DEMO_IN_FIGURES`).
+- The database test files that touch the changed figures, the demo, proofs, downloads and reported problems: 45 files, 746 tests passed.
+- No independent review was run (R2).
+- Found on staging after the reset: half of the opened product pages showed "Terjadi gangguan" in the browser while the server answered 200 (54 of 108 loads; always the same products). Cause: `scripts/staging-gateway.mjs` replaced `http://localhost:3630` inside a long text row of React (the product JSON-LD, over 1,024 bytes once a product has reviews with words) and left the stated byte length as it was, so the browser lost the next row. Only staging has this gateway; the live site does not. The gateway now reads the rows and counts the length again; the new test in `staging-gateway.test.mjs` fails with the old behaviour (9 passed). `staging.sh up` now also recreates the gateway: its script is a mounted file, and compose left the old one running after an update.
+
 ## 2027-01-01 — T-216 and T-235: sticky store header and small findings
 
 - The store header gets lower with a smaller logo once it sticks (owner's phone test; the list is closed, later findings get their own PR).
 - `/admin/stores/new` says "Alamat link"; the page of an invalid order link has a way on and no icon disc; the review form keeps what was typed when refused; a name of 188 characters without a space no longer widens the product page (was 2,272 px too wide at 320), the menu editor or a landing page.
 - The stale "dan kodenya" of the affiliate page was already gone on `main`.
 - Checked: the new and touched browser specs on desktop and 320 px; screenshots at 320, 390 and 1366. No independent review was run.
+||||||| 22fff8b2

@@ -14,13 +14,14 @@ if [ ! -s "$STAGING_ENV_FILE" ]; then
     done) > "$STAGING_ENV_FILE"
   chmod 600 "$STAGING_ENV_FILE"
 fi
-grep -q '^STAGING_PASSWORD=' "$STAGING_ENV_FILE" || echo "STAGING_PASSWORD=$(openssl rand -hex 12)" >> "$STAGING_ENV_FILE"
 grep -q '^STAGING_LINK_KEY=' "$STAGING_ENV_FILE" || echo "STAGING_LINK_KEY=$(openssl rand -hex 32)" >> "$STAGING_ENV_FILE"
-# STAGING_HOST=<name> opens it behind a password through the proxy; without it the stack stays on 127.0.0.1:3630.
+# STAGING_HOST=<name> opens it to everybody through the proxy, the Owner console and the mailbox only with the link; without it the stack stays on 127.0.0.1:3630.
 public=(); [ -z "${STAGING_HOST:-}" ] || public=(--profile public)
 dc() { docker compose -f docker-compose.staging.yml "${public[@]}" "$@"; }
 case "${1:-}" in
-  up) dc build migrate; dc build web; dc build seed; dc up -d --wait web worker cleanup ${STAGING_HOST:+gateway} ;;
+  up) dc build migrate; dc build web; dc build seed; dc up -d --wait web worker cleanup
+    # Its script is a mounted file: compose does not see that it changed and would leave the old one running.
+    [ -z "${STAGING_HOST:-}" ] || dc up -d --wait --no-deps --force-recreate gateway ;;
   reset) docker compose -f docker-compose.staging.yml --profile public down -v; exec "$0" up ;;
   down) docker compose -f docker-compose.staging.yml --profile public down ;;
   link) echo "https://${STAGING_HOST:?set STAGING_HOST to the public name}/?masuk=$(sed -n 's/^STAGING_LINK_KEY=//p' "$STAGING_ENV_FILE")" ;;

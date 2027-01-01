@@ -21,7 +21,10 @@ export interface MengantarAccountPort {
 }
 
 type Call = "open" | "find" | "currentKey";
-/** Memory only, no network. Refuses to run in production, so a production store can never get an account that does not exist. */
+/**
+ * Memory only, no network: a restarted worker has forgotten the accounts it made. Refuses to run where the other fakes may not (`fakeCheckAllowed`),
+ * so a production store can never get an account that does not exist.
+ */
 export class FakeMengantarAccounts implements MengantarAccountPort {
   readonly mode = "fake" as const;
   accounts = new Map<string, { accountId: string; email: string; apiKey: string }>();
@@ -31,8 +34,9 @@ export class FakeMengantarAccounts implements MengantarAccountPort {
   /** The next `open` makes the account and then loses its answer. */
   loseAnswer = false;
 
-  #enter(call: Call, arg: AccountIdentity | string) {
-    if (process.env.NODE_ENV === "production") throw new Error("fake_account_port_in_production");
+  async #enter(call: Call, arg: AccountIdentity | string) {
+    const { fakeCheckAllowed } = await import("../../payments/provider-accounts.ts"); // on use: that module leads back here
+    if (!fakeCheckAllowed(null)) throw new Error("fake_account_port_in_production");
     if (this.calls.length >= 100) this.calls.shift(); // bounded: the module-level instance lives as long as the worker
     this.calls.push({ call, arg });
   }
@@ -42,7 +46,7 @@ export class FakeMengantarAccounts implements MengantarAccountPort {
     return r;
   }
   async open(identity: AccountIdentity): Promise<OpenResult> {
-    this.#enter("open", identity);
+    await this.#enter("open", identity);
     const scripted = this.#scripted(this.next.open);
     if (scripted) return scripted;
     let account = this.accounts.get(identity.externalId);
@@ -58,14 +62,14 @@ export class FakeMengantarAccounts implements MengantarAccountPort {
     return { outcome: "opened", accountId: account.accountId };
   }
   async find(externalId: string): Promise<FindResult> {
-    this.#enter("find", externalId);
+    await this.#enter("find", externalId);
     const scripted = this.#scripted(this.next.find);
     if (scripted) return scripted;
     const account = this.accounts.get(externalId);
     return account ? { outcome: "found", accountId: account.accountId } : { outcome: "none" };
   }
   async currentKey(accountId: string): Promise<KeyResult> {
-    this.#enter("currentKey", accountId);
+    await this.#enter("currentKey", accountId);
     const scripted = this.#scripted(this.next.currentKey);
     if (scripted) return scripted;
     const account = [...this.accounts.values()].find((a) => a.accountId === accountId);

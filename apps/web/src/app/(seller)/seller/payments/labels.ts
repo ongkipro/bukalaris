@@ -1,4 +1,4 @@
-import type { Provider, ReadinessGap } from "@bukalaris/db";
+import type { MengantarRequestStatus, Provider, ReadinessGap } from "@bukalaris/db";
 
 // One Indonesian label per value of the provider-account screen (SC-32). The screen names Mengantar and AutoLaris on purpose: the seller
 // connects their OWN accounts (ADR-0013 section 8).
@@ -24,7 +24,24 @@ export const gapLabel: Record<ReadinessGap, string> = {
 };
 /** The screen that settles a gap (N-08); a gap without one is settled in the same step of this page. */
 export const gapHref: Partial<Record<ReadinessGap, string>> = { dedicated: "/seller/shipping/account", pickup_area: "/seller/shipping#pickup", pickup_registered: "/seller/shipping#pickup" };
+/** T-241: a request for a Mengantar account, in the owner's words. */
+export const requestStateText: Partial<Record<MengantarRequestStatus["state"], string>> = {
+  queued: "Permintaanmu masuk antrean. Biasanya selesai dalam beberapa menit.",
+  unknown: "Permintaan sudah dikirim. Kami memastikan dulu hasilnya ke Mengantar supaya tidak ada akun ganda.",
+  key_pending: "Akunmu sudah ada. Kami sedang mengambil kuncinya.",
+  restricted: "Permintaan ini perlu dicek tim Bukalaris. Hubungi kami, atau tempel kunci dari akun Mengantar milikmu.",
+};
+export const requestStopText: Record<string, string> = {
+  store_inactive: "Tokomu sedang tidak aktif. Permintaan dilanjutkan setelah toko aktif lagi.",
+  busy: "Mengantar sedang sibuk. Kami coba lagi otomatis.",
+  owner_changed: "Pemilik toko atau email masuknya berubah, jadi permintaan akun dihentikan.",
+};
+export const requestFieldLabel = { name: "nama", email: "email", phone: "nomor HP" } as const;
 export const savedLabel: Record<string, string> = {
+  requested: "Permintaan terkirim. Kami kirim email kalau akunnya sudah terhubung.",
+  request_cancelled: "Permintaan dibatalkan. Tidak ada data yang dikirim ke Mengantar.",
+  request_woken: "Kami cek lagi sekarang.",
+  reconnecting: "Kunci terbaru sedang diambil.",
   key: "Kunci lolos pengecekan dan tersimpan. Semua pemilik toko diberi tahu lewat email.",
   removed: "Kunci dihapus. Semua pemilik toko diberi tahu lewat email.",
   check: "Pengecekan berhasil: kunci tersimpan bisa dipakai.",

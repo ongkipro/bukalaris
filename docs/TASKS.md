@@ -4006,14 +4006,24 @@ Source: [ADR-0013](adr/ADR-0013-seller-owned-shipping-and-payment-accounts.md), 
 - Done when: `node scripts/check-partner-exposure.mjs` passes, `t48-*` and `t239` pass, and the browser test `t48` passes at both widths.
 - Follow-up outside this repository: the same clean-up for TokoPhi, whose repository is public too. Only recorded here; nothing is changed there without the owner.
 
+### T-242 — Staging shows a complete demo, and only that
+- Status: Built 2027-01-01 (owner request: "staging isi demo aja", with sales, users, transactions and ratings, so that the live site stays clean)
+- Primary requirement: PR-27
+- Risk Level: R2
+- Scope: `packages/db/src/demo` gets reviews on about half of the finished orders, proofs of transfer in every state, a download in two stores, an open staff invitation per store and three reported console problems. Staging no longer runs `seed.ts` (`toko-a`, `toko-b`), and its Owner console counts the demo stores (D-136).
+- Not in it: buyer accounts (the platform has no buyer login), faktur and NPWP (they need real numbers), a VIP or suspended store.
+- Done when: `packages/db/test/demo.test.ts` passes; staging was reset and holds only `demo-*` stores; the live database holds no store.
+
 ### T-241 — A store asks Bukalaris to open its Mengantar account
-- Status: In progress (2027-01-01, ADR-0018), against a fake only. Part 1 (database, services, worker) is built and had three independent passes (the third over the repairs of the guard and the service); each asked for changes, all are repaired; the repairs of the third were not reviewed, and the owner decided to merge without a fourth pass (2027-01-01); part 2 (seller screen, refresh and disconnect, the owner's switch) is not started
+- Status: In progress (2027-01-01, ADR-0018), against a fake only. Part 1 (database, services, worker) is built and had three independent passes (the third over the repairs of the guard and the service); each asked for changes, all are repaired; the repairs of the third were not reviewed, and the owner decided to merge without a fourth pass (2027-01-01); part 2 (the consent screen, connecting again, disconnect, the owner's switch; D-135) is built and had its one independent pass: changes required, repaired, and the repairs were not reviewed again
 - Primary requirement: PR-27
 - Risk Level: R4
 - Scope: request and consent tables with their database guards, the worker that carries a request out, the seller screen, refresh and disconnect, the owner's switch. Each change to the database or a credential gets one independent review before it is merged.
 - Done when: the tests of ADR-0018 decisions 1, 4, 5, 7, 8 and 10 each failed once when the rule was broken on purpose; the seller screen works at 320 px, with the keyboard and without JavaScript.
 - Part 1, built 2027-01-01: migration `0077` (consent, request, `connected_via`, the switch, the guards), `shipping/account-request.ts`, `shipping/mengantar/account-port.ts` with its fake, JOB-48, and the rule of the paste path in `payments/provider-accounts.ts`. Test `packages/db/test/t241-mengantar-request.test.ts`; the rules broken on purpose are in BUILD-LOG 2027-01-01.
-- Open for part 2 or later: nothing starts the stopped requests again when the switch goes back on, except the owner's next click; a job that used its ten attempts needs that click or a requeue; a shared budget for calls; the consent text itself (only its version is stored); how long a consent is kept (Q-11); connecting an account again after its key was removed; a mail when a request ends without an account.
+- Part 2, built 2027-01-01: migration `0078`, the request on `/seller/payments` (`mengantar-account.tsx`), `reconnectMengantarAccount`, the switch in `/admin/shipping#akun-toko` (four-eyes `providers.account_requests_on`; off needs one person and a reason). Turning it on takes up the requests that waited, the owner's "Cek lagi" starts a stopped round, and the owner gets a mail when a request ends without an account. Tests: the same file and `apps/web/e2e/t241-mengantar-account.spec.ts`.
+- Open: the Webhook of the partner, the private transport, a shared budget for calls, how long a consent is kept (Q-11), what happens to the account when a store closes.
+- Known limit of the fake: it lives in the memory of the worker. After a restart it has forgotten its accounts, so connecting one again keeps waiting on staging.
 - Before a live partner transport is installed: one full independent review of this task is repeated, over the whole feature and not only a delta (owner decision, 2027-01-01).
 - Waits for the owner: the conditions of ADR-0018 before the first call.
 

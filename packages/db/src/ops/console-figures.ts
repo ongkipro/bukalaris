@@ -15,7 +15,9 @@ import { isReplaced } from "../seller/commerce/order-replace.ts";
  * lazy: a seller could claim a `demo-` name and be left out too; reserve the prefix in `platform/host.ts` when that matters.
  */
 export const DEMO_STORE_SLUGS = "demo-%";
-const realStore = sql`s.slug not like ${DEMO_STORE_SLUGS}`;
+/** What the figures leave out: the demo stores, or nothing on a staging that holds only those (`DEMO_IN_FIGURES=1` in `docker-compose.staging.yml`). Mails and alerts never go to a demo store. */
+export const leftOutOfFigures = () => (process.env.DEMO_IN_FIGURES === "1" ? "" : DEMO_STORE_SLUGS);
+const realStore = () => sql`s.slug not like ${leftOutOfFigures()}`;
 /** Stores created since this moment are "new", here and in the store list's `new` group. */
 export const newStoresSince = (now = new Date()) => wibWindow(30, now).from;
 
@@ -60,7 +62,7 @@ export async function consoleOrders(op: OperatorScope, days: OrderDays = 7, now 
       from "order" o
       join store s on s.id = o.store_id
       left join order_financials f on f.store_id = o.store_id and f.order_id = o.id
-      where not o.test_order and not ${isReplaced()} and ${realStore} and o.created_at >= ${at(before)} and o.created_at < ${at(to)}
+      where not o.test_order and not ${isReplaced()} and ${realStore()} and o.created_at >= ${at(before)} and o.created_at < ${at(to)}
     )
     select current, day, store_id, name,
       count(*) filter (where status <> 'cancelled')::int as orders,

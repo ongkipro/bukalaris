@@ -39,6 +39,7 @@ async function currentValues(exec: Executor, r: Pick<typeof approvalRequest.$inf
   if (r.actionKey === "billing.plan_price") return one(exec.select({ monthlyDppIdr: subscriptionPlan.monthlyDppIdr, dpp3mIdr: subscriptionPlan.dpp3mIdr, dpp6mIdr: subscriptionPlan.dpp6mIdr, dpp12mIdr: subscriptionPlan.dpp12mIdr }).from(subscriptionPlan).orderBy(desc(subscriptionPlan.version)).limit(1)); // a waiting price is no version yet; the request itself names it (`replacesStart`)
   if (r.actionKey === "billing.transfer_account") return one(exec.select({ bank: billingTransferAccount.bank, bankAccountNumber: billingTransferAccount.accountNumber, bankAccountHolder: billingTransferAccount.holder }).from(billingTransferAccount).orderBy(desc(billingTransferAccount.id)).limit(1));
   if (r.actionKey === "providers.production_on") return r.targetId === "mengantar" ? one(exec.select({ enabled: providerLiveSetting.productionEnabled }).from(providerLiveSetting).where(eq(providerLiveSetting.provider, "mengantar"))) : one(exec.select({ enabled: paymentProductionSwitch.enabled }).from(paymentProductionSwitch).where(eq(paymentProductionSwitch.provider, "autolaris")));
+  if (r.actionKey === "providers.account_requests_on") return one(exec.select({ accountRequestsOpen: providerLiveSetting.accountRequestsOpen }).from(providerLiveSetting).where(eq(providerLiveSetting.provider, "mengantar")));
   return null;
 }
 const storeIdOf = (canonical: string) => z.object({ storeId: z.number() }).safeParse(JSON.parse(canonical)).data?.storeId ?? null;
