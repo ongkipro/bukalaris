@@ -3678,3 +3678,8 @@ the one failure was the sign-in limit above. Screens were read at 320 px and des
 - The database test files that touch the changed figures, the demo, proofs, downloads and reported problems: 45 files, 746 tests passed.
 - No independent review was run (R2).
 - Found on staging after the reset: half of the opened product pages showed "Terjadi gangguan" in the browser while the server answered 200 (54 of 108 loads; always the same products). Cause: `scripts/staging-gateway.mjs` replaced `http://localhost:3630` inside a long text row of React (the product JSON-LD, over 1,024 bytes once a product has reviews with words) and left the stated byte length as it was, so the browser lost the next row. Only staging has this gateway; the live site does not. The gateway now reads the rows and counts the length again; the new test in `staging-gateway.test.mjs` fails with the old behaviour (9 passed). `staging.sh up` now also recreates the gateway: its script is a mounted file, and compose left the old one running after an update.
+
+## 2027-01-02 — T-243: public site polish (built by AGY, reviewed here)
+
+- Seven public pages: calmer hero, animated order and money diagrams, two-tone inline SVG icons with hover, focus and tap states, character sheets for the cast and six new illustrations. No new dependency, no style attribute, motion off under reduced motion.
+- Review: copy checked for new claims; "Uang langsung cair" and "Tanpa biaya tersembunyi" were replaced. `public-site.spec.ts` passed on desktop and 320 px; full-page captures at 390 and 1366 looked at. The builder reports typecheck, lint, contrast, map and codemap checks passed. No independent review was run.

@@ -16,8 +16,8 @@ const COMPANY_LINKS = [
 
 export function SiteFooter({ loginUrl, affiliateUrl }: { loginUrl: string; affiliateUrl: string }) {
   return (
-    <footer className="mt-auto border-t border-border bg-white py-10 sm:py-12">
-      <div className="mx-auto grid w-full max-w-6xl gap-8 px-4 sm:px-8 md:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)_minmax(0,1fr)]">
+    <footer className="mt-auto border-t border-border bg-white py-8 sm:py-12">
+      <div className="mx-auto grid w-full max-w-6xl gap-7 px-4 sm:px-8 md:grid-cols-[minmax(0,1.4fr)_minmax(0,1.8fr)]">
         <div className="grid content-start gap-2">
           <Logo className="h-6 text-primary" />
           <p className="text-base font-semibold text-foreground">{SITE.slogan}</p>
@@ -27,7 +27,7 @@ export function SiteFooter({ loginUrl, affiliateUrl }: { loginUrl: string; affil
               href={SITE.company.url}
               target="_blank"
               rel="noopener noreferrer"
-              className="inline-block py-1 font-medium text-foreground underline decoration-border underline-offset-4 hover:text-primary hover:decoration-primary"
+              className="inline-block py-0.5 font-medium text-foreground underline decoration-border underline-offset-4 hover:text-primary hover:decoration-primary"
             >
               {SITE.company.brand}
             </a>{" "}
@@ -35,52 +35,55 @@ export function SiteFooter({ loginUrl, affiliateUrl }: { loginUrl: string; affil
           </p>
         </div>
 
-        <nav aria-label="Tautan produk" className="grid content-start gap-1">
-          <p className="mb-1 text-xs font-semibold text-muted-foreground">Produk</p>
-          {PRODUCT_LINKS.map((item) => (
-            <Link
-              key={item.href}
-              href={item.href}
+        {/* Two compact columns even on phones so the footer stays short and scannable */}
+        <div className="grid grid-cols-2 gap-6 sm:gap-8">
+          <nav aria-label="Tautan produk" className="grid content-start gap-0.5">
+            <p className="mb-1 text-xs font-semibold text-muted-foreground">Produk</p>
+            {PRODUCT_LINKS.map((item) => (
+              <Link
+                key={item.href}
+                href={item.href}
+                className="inline-flex min-h-9 w-fit items-center text-sm text-foreground transition-colors hover:text-primary"
+              >
+                {item.label}
+              </Link>
+            ))}
+            <a
+              href={loginUrl}
               className="inline-flex min-h-9 w-fit items-center text-sm text-foreground transition-colors hover:text-primary"
             >
-              {item.label}
-            </Link>
-          ))}
-          <a
-            href={loginUrl}
-            className="inline-flex min-h-9 w-fit items-center text-sm text-foreground transition-colors hover:text-primary"
-          >
-            Masuk penjual
-          </a>
-          <a
-            href={affiliateUrl}
-            className="inline-flex min-h-9 w-fit items-center text-sm text-foreground transition-colors hover:text-primary"
-          >
-            Masuk afiliator
-          </a>
-        </nav>
+              Masuk penjual
+            </a>
+            <a
+              href={affiliateUrl}
+              className="inline-flex min-h-9 w-fit items-center text-sm text-foreground transition-colors hover:text-primary"
+            >
+              Masuk afiliator
+            </a>
+          </nav>
 
-        <nav aria-label="Perusahaan dan ketentuan" className="grid content-start gap-1">
-          <p className="mb-1 text-xs font-semibold text-muted-foreground">Perusahaan &amp; Legal</p>
-          {COMPANY_LINKS.map((item) => (
-            <Link
-              key={item.href}
-              href={item.href}
-              className="inline-flex min-h-9 w-fit items-center text-sm text-foreground transition-colors hover:text-primary"
-            >
-              {item.label}
-            </Link>
-          ))}
-          {LEGAL_NAV.map((item) => (
-            <Link
-              key={item.href}
-              href={item.href}
-              className="inline-flex min-h-9 w-fit items-center text-sm text-foreground transition-colors hover:text-primary"
-            >
-              {item.label}
-            </Link>
-          ))}
-        </nav>
+          <nav aria-label="Perusahaan dan ketentuan" className="grid content-start gap-0.5">
+            <p className="mb-1 text-xs font-semibold text-muted-foreground">Perusahaan &amp; Legal</p>
+            {COMPANY_LINKS.map((item) => (
+              <Link
+                key={item.href}
+                href={item.href}
+                className="inline-flex min-h-9 w-fit items-center text-sm text-foreground transition-colors hover:text-primary"
+              >
+                {item.label}
+              </Link>
+            ))}
+            {LEGAL_NAV.map((item) => (
+              <Link
+                key={item.href}
+                href={item.href}
+                className="inline-flex min-h-9 w-fit items-center text-sm text-foreground transition-colors hover:text-primary"
+              >
+                {item.label}
+              </Link>
+            ))}
+          </nav>
+        </div>
       </div>
     </footer>
   );

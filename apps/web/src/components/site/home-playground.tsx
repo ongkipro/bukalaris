@@ -18,8 +18,34 @@ import {
 import homeBuyer from "./home-buyer.webp";
 import homeCourier from "./home-courier.webp";
 import homeOwner from "./home-owner.webp";
-import { ArrowRightIcon, ChatIcon } from "./icons";
-import { formatIdr } from "./plan";
+import {
+  ArrowRightIcon,
+  ChatIcon,
+  CodCheckIcon,
+  CodTruckIcon,
+  DirectMoneyIcon,
+  FashionIcon,
+  FoodIcon,
+  LabelPrintIcon,
+  LayoutGridIcon,
+  SkincareIcon,
+  StoreIcon,
+} from "./icons";
+import { formatIdr, PLAN_TRIAL_DAYS } from "./plan";
+
+const CATEGORY_ICONS = {
+  fashion: FashionIcon,
+  makanan: FoodIcon,
+  skincare: SkincareIcon,
+} as const;
+
+const STEP_ICONS = [
+  StoreIcon,
+  CodCheckIcon,
+  LabelPrintIcon,
+  CodTruckIcon,
+  DirectMoneyIcon,
+] as const;
 
 function MiniSearchIcon({ className = "size-3.5" }: { className?: string }) {
   return (
@@ -39,25 +65,96 @@ function MiniBagIcon({ className = "size-3.5" }: { className?: string }) {
   );
 }
 
-function MoveArrow({ dir }: { dir: "left" | "right" }) {
+/** Directional animated bridge arrow between buyer phone and Seller Admin; re-plays one-shot on each step change. */
+function MoveArrow({ dir, stepKey }: { dir: "left" | "right"; stepKey: number }) {
   return (
     <svg
-      viewBox="0 0 28 16"
+      key={stepKey}
+      viewBox="0 0 56 20"
       aria-hidden="true"
       className={cn(
-        "h-4 w-7 shrink-0 text-primary transition-transform duration-200",
+        "h-5 w-12 shrink-0 text-primary transition-transform duration-200 sm:w-14",
         dir === "left" ? "-rotate-90 lg:rotate-180" : "rotate-90 lg:rotate-0",
       )}
     >
+      <path d="M4 10h42" fill="none" stroke="currentColor" strokeOpacity="0.24" strokeWidth="2.5" strokeLinecap="round" />
       <path
-        d="M2 8h22m-5.5-5.5L24 8l-5.5 5.5"
+        d="M4 10h42"
         fill="none"
         stroke="currentColor"
-        strokeWidth="2.4"
+        strokeWidth="2.5"
+        strokeLinecap="round"
+        className="site-flow-dash site-flow-dash-run"
+      />
+      <path
+        d="m40 4.5 6.5 5.5-6.5 5.5"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="2.5"
         strokeLinecap="round"
         strokeLinejoin="round"
       />
+      <circle cx="8" cy="10" r="3.4" fill="currentColor" className="site-flow-pulse-sm" />
     </svg>
+  );
+}
+
+/** Compact visual COD journey track above the dual simulation stage, showing the active actor/channel. */
+function CodProgressRail({ activeIndex }: { activeIndex: number }) {
+  const stops = [
+    { x: 100, actor: "HP Pembeli" },
+    { x: 300, actor: "Seller Admin" },
+    { x: 500, actor: "Label Resi" },
+    { x: 700, actor: "Kurir Dito" },
+    { x: 900, actor: "Dana Penjual" },
+  ] as const;
+  const activeX = stops[activeIndex]?.x ?? stops[0].x;
+
+  return (
+    <div aria-hidden="true" className="hidden rounded-xl bg-white/90 px-4 py-3 shadow-2xs md:block">
+      <svg viewBox="0 0 1000 28" className="block h-7 w-full text-primary">
+        <line x1="100" y1="14" x2="900" y2="14" stroke="currentColor" strokeOpacity="0.18" strokeWidth="3" strokeLinecap="round" />
+        <line
+          x1="100"
+          y1="14"
+          x2={activeX}
+          y2="14"
+          stroke="currentColor"
+          strokeWidth="3.5"
+          strokeLinecap="round"
+          className="transition-all duration-300"
+        />
+        {stops.map((st, idx) => {
+          const passed = idx <= activeIndex;
+          const isCurrent = idx === activeIndex;
+          return (
+            <g key={st.x}>
+              <circle
+                cx={st.x}
+                cy="14"
+                r={isCurrent ? 8 : 5.5}
+                fill={passed ? "currentColor" : "#ffffff"}
+                stroke="currentColor"
+                strokeWidth={isCurrent ? 2.5 : 2}
+              />
+              {isCurrent && <circle cx={st.x} cy="14" r="3" fill="#ffffff" />}
+            </g>
+          );
+        })}
+      </svg>
+      <div className="mt-0.5 grid grid-cols-5 text-center text-xs font-medium">
+        {stops.map((st, idx) => (
+          <span
+            key={st.actor}
+            className={cn(
+              idx === activeIndex ? "font-bold text-primary" : idx < activeIndex ? "text-foreground" : "text-muted-foreground",
+            )}
+          >
+            {st.actor}
+          </span>
+        ))}
+      </div>
+    </div>
   );
 }
 
@@ -70,7 +167,6 @@ function ThermalPrinterWithLabel({
   itemTitle: string;
   codTotal: number;
 }) {
-  // Build deterministic barcode bars and center the entire sequence mathematically on x = 150.
   const widths = [3, 2, 5, 2, 4, 2, 3, 2, 5, 2, 3, 3, 4, 2, 2, 4, 3, 2, 5, 2, 3, 2, 4, 2, 3];
   const gap = 2.6;
   const bars: { x: number; w: number; dark: boolean }[] = [];
@@ -83,13 +179,8 @@ function ThermalPrinterWithLabel({
   const startX = (300 - totalW) / 2;
 
   return (
-    <div className="mx-auto grid w-full max-w-[21rem] justify-items-center">
-      {/* Printer body */}
-      <svg
-        viewBox="0 0 320 68"
-        aria-hidden="true"
-        className="relative z-10 block h-auto w-full"
-      >
+    <div className="mx-auto grid w-full max-w-[20rem] justify-items-center">
+      <svg viewBox="0 0 320 68" aria-hidden="true" className="relative z-10 block h-auto w-full">
         <rect x="18" y="4" width="284" height="54" rx="14" fill="#1e293b" />
         <rect x="30" y="12" width="260" height="22" rx="6" fill="#334155" />
         <circle cx="272" cy="23" r="4" fill="#22c55e" />
@@ -98,7 +189,6 @@ function ThermalPrinterWithLabel({
         <rect x="44" y="52" width="232" height="5" rx="2" fill="#020617" />
       </svg>
 
-      {/* Sliding thermal label — monospace lives ONLY on this label */}
       <svg
         viewBox="0 0 300 182"
         role="img"
@@ -128,17 +218,9 @@ function ThermalPrinterWithLabel({
           {formatIdr(codTotal)}
         </text>
 
-        {/* Mathematically centered barcode */}
         {bars.map((bar, idx) =>
           bar.dark ? (
-            <rect
-              key={idx}
-              x={startX + bar.x}
-              y="48"
-              width={bar.w}
-              height="38"
-              fill="#0f172a"
-            />
+            <rect key={idx} x={startX + bar.x} y="48" width={bar.w} height="38" fill="#0f172a" />
           ) : null,
         )}
         <text
@@ -214,75 +296,83 @@ export function HomePlayground({
       <section
         id="beranda"
         data-home-cat={catId}
-        className="mx-auto grid w-full max-w-6xl grid-cols-1 items-center gap-6 px-4 pt-5 pb-8 sm:px-8 sm:pt-8 sm:pb-12 lg:grid-cols-[minmax(0,4.5fr)_minmax(0,7.5fr)] lg:gap-10"
+        className="mx-auto grid w-full max-w-6xl grid-cols-1 items-center gap-6 px-4 pt-5 pb-7 sm:px-8 sm:pt-8 sm:pb-12 lg:grid-cols-[minmax(0,4.8fr)_minmax(0,7.2fr)] lg:gap-10"
       >
+        {/* Left column: tight, balanced copy + shop simulator controls + grounded 3-fact bar */}
         <div className="grid min-w-0 grid-cols-1 gap-4">
-          <h1 className="text-[2rem] leading-[1.1] font-bold tracking-tight text-balance sm:text-5xl">
-            Buka toko langsung laris
-          </h1>
-          <p className="max-w-prose text-base leading-relaxed text-pretty text-muted-foreground">
-            Ketik nama tokomu, pilih jualannya, lalu tekan papan &quot;Buka toko&quot;.
-          </p>
-
-          <div className="grid gap-1.5">
-            <Label htmlFor="home-shop-name" className="text-sm font-semibold text-foreground">
-              Nama toko
-            </Label>
-            <Input
-              id="home-shop-name"
-              type="text"
-              value={rawName}
-              maxLength={30}
-              onChange={(e) => setRawName(e.target.value.slice(0, 30))}
-              placeholder={`Misal: ${cat.defaultShop}`}
-              autoComplete="off"
-              className="h-11 bg-white text-base shadow-xs"
-            />
-            <p className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5 text-sm text-muted-foreground">
-              <span className="font-semibold text-primary break-all">
-                {slug}.bukalaris.id
-              </span>
-              <span>Contoh alamat</span>
+          <div className="grid gap-2">
+            <h1 className="text-[2rem] leading-[1.08] font-bold tracking-tight text-balance sm:text-[2.75rem] lg:text-[3rem]">
+              Buka toko langsung laris
+            </h1>
+            <p className="max-w-prose text-base leading-relaxed text-pretty text-muted-foreground">
+              Ketik nama tokomu, pilih jualannya, lalu tekan papan &quot;Buka toko&quot; untuk melihat etalase hidup.
             </p>
           </div>
 
-          <div
-            role="group"
-            aria-label="Pilih kategori toko"
-            className="flex flex-wrap gap-2 [@media(scripting:none)]:hidden"
-          >
-            {HOME_CATEGORIES.map((c) => {
-              const selected = c.id === catId;
-              return (
-                <button
-                  key={c.id}
-                  type="button"
-                  aria-pressed={selected}
-                  onClick={() => setCatId(c.id)}
-                  className={cn(
-                    "inline-flex min-h-11 items-center rounded-lg border px-4 text-sm font-semibold transition-colors",
-                    selected
-                      ? "border-primary bg-primary text-primary-foreground"
-                      : "border-border bg-white text-foreground hover:bg-(--accent)",
-                  )}
-                >
-                  {c.label}
-                </button>
-              );
-            })}
+          <div className="grid gap-2 rounded-2xl bg-white p-4 shadow-xs sm:p-5">
+            <div className="grid gap-1.5">
+              <div className="flex flex-wrap items-baseline justify-between gap-2">
+                <Label htmlFor="home-shop-name" className="text-sm font-semibold text-foreground">
+                  Nama toko
+                </Label>
+                <span className="text-xs text-muted-foreground">Contoh alamat</span>
+              </div>
+              <Input
+                id="home-shop-name"
+                type="text"
+                value={rawName}
+                maxLength={30}
+                onChange={(e) => setRawName(e.target.value.slice(0, 30))}
+                placeholder={`Misal: ${cat.defaultShop}`}
+                autoComplete="off"
+                className="h-11 bg-white text-base"
+              />
+              <p className="truncate rounded-lg bg-(--accent)/65 px-3 py-1.5 text-sm font-semibold text-primary">
+                {slug}.bukalaris.id
+              </p>
+            </div>
+
+            <div
+              role="group"
+              aria-label="Pilih kategori toko"
+              className="flex flex-wrap gap-1.5 pt-1 sm:gap-2 [@media(scripting:none)]:hidden"
+            >
+              {HOME_CATEGORIES.map((c) => {
+                const selected = c.id === catId;
+                const CatIcon = CATEGORY_ICONS[c.id];
+                return (
+                  <button
+                    key={c.id}
+                    type="button"
+                    aria-pressed={selected}
+                    onClick={() => setCatId(c.id)}
+                    className={cn(
+                      "site-icon-host inline-flex min-h-11 items-center gap-1.5 rounded-lg border px-3 text-xs font-semibold transition-colors sm:px-3.5 sm:text-sm",
+                      selected
+                        ? "border-primary bg-primary text-primary-foreground"
+                        : "border-border bg-white text-foreground hover:bg-(--accent)",
+                    )}
+                  >
+                    <CatIcon className="size-3.5 sm:size-4" />
+                    <span>{c.label}</span>
+                  </button>
+                );
+              })}
+            </div>
           </div>
+
           <p aria-live="polite" className="sr-only">
             Kategori {cat.label} dipilih. Toko {shopOpen ? "buka dengan satu pesanan baru" : "siap dibuka"}.
           </p>
 
-          <div className="flex flex-wrap items-center gap-x-4 gap-y-2 pt-0.5">
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
             <a
               href={inviteHref}
               target="_blank"
               rel="noopener noreferrer"
               className={cn(
                 buttonVariants({ size: "lg" }),
-                "h-auto min-h-11 w-full px-4 py-2.5 text-center text-sm font-semibold whitespace-normal sm:w-auto sm:px-5 sm:text-base",
+                "site-icon-host h-auto min-h-11 w-full px-4 py-2.5 text-center text-sm font-semibold whitespace-normal sm:w-auto sm:px-5 sm:text-base",
               )}
             >
               <ChatIcon className="size-4" />
@@ -296,28 +386,51 @@ export function HomePlayground({
               Sudah punya akun? Masuk
             </a>
           </div>
+
+          {/* Grounded real-fact bar anchoring the left column */}
+          <dl className="grid grid-cols-3 gap-2 border-t border-border/90 pt-3.5 text-xs sm:text-sm">
+            <div className="grid gap-0.5">
+              <dt className="font-bold text-foreground">Potongan 0%</dt>
+              <dd className="text-muted-foreground">Uang ke kamu</dd>
+            </div>
+            <div className="grid gap-0.5">
+              <dt className="font-bold text-foreground">Coba {PLAN_TRIAL_DAYS} hari</dt>
+              <dd className="text-muted-foreground">Semua fitur</dd>
+            </div>
+            <div className="grid gap-0.5">
+              <dt className="font-bold text-foreground">Transfer &amp; COD</dt>
+              <dd className="text-muted-foreground">Akun sendiri</dd>
+            </div>
+          </dl>
         </div>
 
-        {/* Cohesive Hero Shopfront Scene: fascia sign, scalloped awning, shelves, pendant lamps, interactive "Buka toko" hanging sign, grounded Rani, foreground smartphone */}
+        {/* Right column: Uncluttered shopfront stage where Rani stands unobstructed beside the live storefront phone */}
         <div
           className="relative min-w-0 overflow-hidden rounded-[1.5rem] bg-(--home-wall) shadow-lg"
           data-shop-open={shopOpen ? "true" : "false"}
         >
           {/* Fascia sign board above the awning */}
-          <div className="relative bg-(--home-awning) px-4 pt-4 pb-3 text-center text-white transition-colors duration-200 sm:px-6 sm:pt-5">
+          <div className="relative bg-(--home-awning) px-4 pt-3.5 pb-2.5 text-center text-white transition-colors duration-200 sm:px-6 sm:pt-4 sm:pb-3">
             <div className="flex flex-wrap items-center justify-between gap-2 pb-2">
-              <span className="text-sm font-semibold text-white/90">
-                {cat.label}
+              <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-white/95 sm:text-sm">
+                <span
+                  aria-hidden="true"
+                  className={cn(
+                    "size-2 rounded-full transition-colors",
+                    shopOpen ? "bg-emerald-300" : "bg-white/60",
+                  )}
+                />
+                {cat.label} · {shopOpen ? "Toko buka" : "Siap dibuka"}
               </span>
-              <span className="rounded-full bg-white/95 px-2.5 py-0.5 text-sm font-semibold text-slate-900">
+              <span className="rounded-full bg-white/95 px-2.5 py-0.5 text-xs font-semibold text-slate-900 sm:text-sm">
                 Data contoh
               </span>
             </div>
-            <div className="mx-auto max-w-md rounded-xl bg-white px-4 py-2.5 shadow-sm">
-              <p className="truncate text-xl font-bold tracking-tight text-slate-900 sm:text-[1.65rem]">
+            <div className="mx-auto max-w-md rounded-xl bg-white px-4 py-2 shadow-sm">
+              <p className="truncate text-lg font-bold tracking-tight text-slate-900 sm:text-2xl">
                 {displayShop}
               </p>
-              <p className="truncate text-sm font-medium text-(--home-accent)">
+              <p className="truncate text-xs font-semibold text-(--home-accent) sm:text-sm">
                 {slug}.bukalaris.id
               </p>
             </div>
@@ -326,9 +439,9 @@ export function HomePlayground({
           {/* Signature scalloped Bukalaris awning */}
           <div aria-hidden="true" className="home-hero-awning transition-colors duration-200" />
 
-          {/* Shop interior room */}
-          <div className="relative grid grid-cols-1 gap-4 px-3 pt-4 pb-0 sm:grid-cols-[minmax(0,1fr)_14.25rem] sm:items-end sm:gap-3 sm:px-5 sm:pt-5">
-            {/* Warm lamp light wash when shop is toggled open */}
+          {/* Shop interior room: uncluttered, Rani fully visible (never sliced by a counter), compact on phones */}
+          <div className="relative grid grid-cols-1 gap-3 px-3.5 pt-3 pb-0 sm:grid-cols-[minmax(0,1fr)_14.25rem] sm:items-end sm:gap-4 sm:px-5 sm:pt-4">
+            {/* Warm lamp glow when toggled open */}
             <div
               aria-hidden="true"
               className={cn(
@@ -337,17 +450,20 @@ export function HomePlayground({
               )}
             />
 
-            {/* Hanging pendant lamps positioned cleanly above shelves & counter (clear of the hanging sign) */}
-            <div aria-hidden="true" className="pointer-events-none absolute inset-x-0 top-0 z-0 flex justify-center gap-24 pl-16 sm:gap-32 sm:pl-20">
+            {/* Two clean pendant lights sitting cleanly in the ceiling zone above the sign and shelf */}
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-x-0 top-0 z-0 hidden justify-start gap-28 pl-16 sm:flex"
+            >
               {[0, 1].map((lampIdx) => (
                 <div key={lampIdx} className="flex flex-col items-center">
-                  <span className="block h-3.5 w-0.5 bg-slate-500/70" />
-                  <span className="block h-2.5 w-6 rounded-t-full bg-slate-700" />
+                  <span className="block h-1.5 w-0.5 bg-slate-500/65" />
+                  <span className="block h-2 w-5 rounded-t-full bg-slate-700" />
                   <span
                     className={cn(
-                      "block size-3.5 -mt-1 rounded-full transition-colors duration-200",
+                      "block size-2.5 -mt-0.5 rounded-full transition-colors duration-200",
                       shopOpen
-                        ? "bg-amber-300 shadow-[0_6px_18px_rgba(251,191,36,0.9)]"
+                        ? "bg-amber-300 shadow-[0_6px_18px_rgba(251,191,36,0.95)]"
                         : "bg-slate-200",
                     )}
                   />
@@ -355,32 +471,36 @@ export function HomePlayground({
               ))}
             </div>
 
-            {/* Left side: interactive hanging "Buka toko" sign + category shelves + grounded Rani behind counter */}
-            <div className="relative z-10 flex min-w-0 flex-col justify-end pt-7 sm:pt-8">
-              {/* Top interactive hanging sign & category shelves */}
-              <div className="relative grid grid-cols-[auto_minmax(0,1fr)] items-start gap-3 pb-2">
+            {/* Shopkeeper & hanging interactive sign column */}
+            <div className="relative z-10 flex min-w-0 flex-col justify-between gap-2.5 sm:pt-7">
+              {/* Top row: hanging sign toggle + subtle open-status spark (and desktop shelf) */}
+              <div className="flex flex-wrap items-center justify-between gap-2 sm:items-start">
                 <button
                   type="button"
                   aria-pressed={shopOpen}
                   onClick={() => setShopOpen((prev) => !prev)}
                   className={cn(
-                    "group relative mt-1 inline-flex min-h-11 flex-col items-center rounded-xl px-3.5 py-2 text-sm font-bold shadow-md transition-colors [@media(scripting:none)]:hidden",
+                    "site-icon-host relative inline-flex min-h-11 items-center gap-2 rounded-xl px-3.5 py-2 text-sm font-bold shadow-md transition-colors [@media(scripting:none)]:hidden",
                     shopOpen
                       ? "home-sign-swing bg-emerald-700 text-white hover:bg-emerald-800"
                       : "bg-amber-900 text-amber-50 hover:bg-amber-950",
                   )}
                 >
-                  <span aria-hidden="true" className="absolute -top-3 h-3 w-0.5 bg-slate-700/80" />
+                  <span aria-hidden="true" className="hidden sm:block sm:absolute sm:-top-3 sm:left-1/2 sm:h-3 sm:w-0.5 sm:-translate-x-1/2 sm:bg-slate-700/75" />
+                  <span
+                    aria-hidden="true"
+                    className={cn("size-2.5 rounded-full", shopOpen ? "bg-emerald-200" : "bg-amber-300")}
+                  />
                   <span className="whitespace-nowrap">{shopOpen ? "Toko buka" : "Buka toko"}</span>
                 </button>
 
-                {/* Category wall shelves displaying all 3 real product photos */}
-                <div className="grid min-w-0 gap-1.5 self-end">
-                  <div className="grid grid-cols-3 gap-1.5 px-1">
+                {/* Desktop wall shelf with 3 product thumbnails (hidden on small phones to keep hero tight) */}
+                <div className="hidden min-w-0 flex-1 flex-col gap-1 sm:flex">
+                  <div className="grid grid-cols-3 gap-1.5">
                     {cat.products.map((prod) => (
                       <div
                         key={prod.title}
-                        className="overflow-hidden rounded-lg bg-white/85 p-0.5 shadow-xs"
+                        className="overflow-hidden rounded-lg bg-white/90 p-0.5 shadow-2xs"
                       >
                         {/* eslint-disable-next-line @next/next/no-img-element -- local static WebP */}
                         <img
@@ -393,48 +513,62 @@ export function HomePlayground({
                       </div>
                     ))}
                   </div>
-                  <div aria-hidden="true" className="h-2.5 w-full rounded-full bg-amber-800/75 shadow-sm" />
+                  <div aria-hidden="true" className="h-1.5 w-full rounded-full bg-amber-800/65" />
                 </div>
               </div>
 
-              {/* Rani grounded behind shopfront counter */}
-              <div className="relative flex items-end justify-center pt-1">
+              {/* Rani standing unobstructed — cleanly grounded on the bottom frame, never cut by a counter */}
+              <div className="relative flex items-end justify-between gap-2 sm:justify-center">
+                {/* Mobile-only compact status bubble beside Rani */}
+                <div className="grid gap-1 pb-3 sm:hidden">
+                  <span className="text-xs font-bold text-slate-900">
+                    {shopOpen ? "Etalase aktif" : "Tekan papan untuk buka"}
+                  </span>
+                  <span className="text-xs leading-snug text-slate-600">
+                    {shopOpen ? "1 pesanan contoh masuk di HP." : "Rani siap menerima pesanan."}
+                  </span>
+                </div>
+
+                {/* Shop-open celebratory SVG sparkle behind Rani on desktop */}
+                {shopOpen && (
+                  <svg
+                    key="spark"
+                    viewBox="0 0 64 64"
+                    aria-hidden="true"
+                    className="home-open-spark pointer-events-none absolute top-1 right-2 hidden size-10 text-amber-500 sm:block"
+                  >
+                    <path
+                      d="M32 6v10M32 48v10M6 32h10M48 32h10M14 14l7 7M43 43l7 7M50 14l-7 7M21 43l-7 7"
+                      stroke="currentColor"
+                      strokeWidth="3"
+                      strokeLinecap="round"
+                    />
+                  </svg>
+                )}
+
                 {/* eslint-disable-next-line @next/next/no-img-element -- local static WebP cutout */}
                 <img
                   src={homeOwner.src}
                   width={homeOwner.width}
                   height={homeOwner.height}
-                  alt="Rani, pemilik toko online Bukalaris, berdiri di balik meja etalase"
-                  className="relative z-10 -mb-2 h-40 w-auto object-contain object-bottom sm:h-52"
+                  alt="Rani, pemilik toko online Bukalaris, menyambut pembeli dengan ramah"
+                  className="relative z-10 block h-32 w-auto shrink-0 object-contain object-bottom sm:h-56"
                 />
-                {/* Foreground wooden shop counter (Rani stands behind it, never floating in mid-air) */}
-                <div
-                  aria-hidden="true"
-                  className="absolute inset-x-0 bottom-0 z-20 flex h-9 items-center justify-between rounded-t-xl bg-amber-800 px-3 shadow-inner"
-                >
-                  <span className="h-2 w-12 rounded-full bg-amber-700/90" />
-                  <span className="text-sm font-semibold tracking-wide text-amber-100">
-                    Siap kirim
-                  </span>
-                </div>
               </div>
-              <div aria-hidden="true" className="relative z-20 h-4 bg-amber-950/90" />
             </div>
 
-            {/* Right side: Foreground realistic smartphone displaying the live storefront */}
-            <div className="relative z-20 mx-auto w-full max-w-[14.25rem] pb-4 sm:mx-0 sm:pb-5">
+            {/* Right side: Realistic smartphone preview displaying live storefront */}
+            <div className="relative z-20 mx-auto w-full max-w-[16rem] pb-3.5 sm:mx-0 sm:max-w-[14.25rem] sm:pb-5">
               <div
                 aria-label={`Pratinjau toko ${displayShop} di layar HP`}
-                className="overflow-hidden rounded-[1.6rem] border-[5px] border-[#1e293b] bg-white shadow-xl"
+                className="overflow-hidden rounded-[1.5rem] border-[5px] border-[#1e293b] bg-white shadow-xl"
               >
-                {/* Phone notch / status bar (12px allowed inside phone) */}
                 <div className="flex items-center justify-between bg-[#1e293b] px-3 py-1 text-[11px] font-medium text-slate-200">
                   <span>9:41</span>
                   <span aria-hidden="true" className="h-2 w-10 rounded-full bg-slate-700" />
                   <span>4G</span>
                 </div>
 
-                {/* Storefront header inside phone */}
                 <div className="flex items-center justify-between gap-2 border-b border-slate-100 px-2.5 py-2">
                   <div className="flex min-w-0 items-center gap-1.5">
                     <span
@@ -450,28 +584,25 @@ export function HomePlayground({
                   <div className="relative shrink-0 text-slate-700">
                     <MiniBagIcon className="size-4" />
                     {shopOpen && (
-                      <span className="absolute -top-1.5 -right-1.5 grid size-3.5 place-items-center rounded-full bg-rose-600 text-[9px] font-bold text-white tabular-nums">
+                      <span className="home-open-spark absolute -top-1.5 -right-1.5 grid size-3.5 place-items-center rounded-full bg-rose-600 text-[9px] font-bold text-white tabular-nums">
                         1
                       </span>
                     )}
                   </div>
                 </div>
 
-                {/* Order toast when user toggles "Buka toko" */}
                 {shopOpen && (
-                  <p className="bg-emerald-50 px-2.5 py-1 text-[11px] font-semibold text-emerald-800">
+                  <p className="home-open-spark bg-emerald-50 px-2.5 py-1 text-[11px] font-semibold text-emerald-800">
                     Toko buka · 1 pesanan baru
                   </p>
                 )}
 
-                {/* Promo banner inside phone */}
-                <div className="mx-2 mt-2 rounded-lg bg-(--home-accent) px-2.5 py-2 text-white">
+                <div className="mx-2 mt-2 rounded-lg bg-(--home-accent) px-2.5 py-1.5 text-white">
                   <p className="text-xs leading-tight font-bold">
                     {cat.promoLabel}
                   </p>
                 </div>
 
-                {/* 2-column grid of distinct real product photos inside phone */}
                 <div className="grid grid-cols-2 gap-2 p-2 pb-2.5">
                   {cat.products.slice(0, 2).map((prod) => (
                     <div key={prod.title} className="grid min-w-0 gap-1">
@@ -505,7 +636,7 @@ export function HomePlayground({
         id="simulasi-cod"
         data-home-cat={catId}
         aria-labelledby="sim-cod-heading"
-        className="mx-auto grid w-full max-w-6xl grid-cols-1 gap-5 px-4 py-10 sm:px-8 sm:py-14"
+        className="mx-auto grid w-full max-w-6xl grid-cols-1 gap-4 px-4 py-8 sm:gap-5 sm:px-8 sm:py-12"
       >
         <div className="flex flex-wrap items-end justify-between gap-3">
           <div className="grid min-w-0 gap-1.5">
@@ -528,6 +659,7 @@ export function HomePlayground({
         >
           {COD_STEPS.map((s, idx) => {
             const active = step === idx;
+            const StepIcon = STEP_ICONS[idx] ?? StoreIcon;
             return (
               <button
                 key={s.id}
@@ -536,40 +668,33 @@ export function HomePlayground({
                 aria-pressed={active}
                 onClick={() => setStep(idx)}
                 className={cn(
-                  "inline-flex min-h-11 items-center gap-2 rounded-lg border px-3.5 text-sm font-semibold transition-colors sm:px-4",
+                  "site-icon-host inline-flex min-h-11 items-center gap-2 rounded-lg border px-3 text-sm font-semibold transition-colors sm:px-3.5",
                   active
                     ? "border-primary bg-primary text-primary-foreground"
                     : "border-border bg-white text-foreground hover:bg-(--accent)",
                 )}
               >
-                <span
-                  aria-hidden="true"
-                  className={cn(
-                    "grid size-5 shrink-0 place-items-center rounded-full text-xs tabular-nums",
-                    active ? "bg-white text-primary" : "bg-(--accent) text-primary",
-                  )}
-                >
-                  {idx + 1}
-                </span>
-                {s.short}
+                <StepIcon className="size-4" />
+                <span className="tabular-nums">{idx + 1}.</span>
+                <span>{s.short}</span>
               </button>
             );
           })}
         </div>
 
-        {/* Dual stage: Buyer Phone | Movement Bridge | Faithful Seller Admin /seller/orders */}
-        <div className="grid min-w-0 grid-cols-1 items-center gap-4 lg:grid-cols-[minmax(0,21.5rem)_minmax(0,8rem)_minmax(0,1fr)]">
+        <CodProgressRail activeIndex={step} />
+
+        {/* Dual stage: Buyer Phone | Animated Movement Bridge | Faithful Seller Admin /seller/orders */}
+        <div className="grid min-w-0 grid-cols-1 items-center gap-3.5 lg:grid-cols-[minmax(0,21rem)_minmax(0,8.5rem)_minmax(0,1fr)]">
           {/* Buyer Smartphone Frame */}
-          <article className="mx-auto flex w-full max-w-[21.5rem] min-w-0 flex-col overflow-hidden rounded-[2rem] border-[6px] border-[#1e293b] bg-white shadow-xl lg:h-[26.5rem]">
-            {/* Phone status bar */}
+          <article className="mx-auto flex w-full max-w-[21rem] min-w-0 flex-col overflow-hidden rounded-[1.85rem] border-[6px] border-[#1e293b] bg-white shadow-xl lg:h-[25.5rem]">
             <div className="flex items-center justify-between bg-[#1e293b] px-4 py-1.5 text-xs font-medium text-slate-200">
               <span>9:41</span>
               <span aria-hidden="true" className="h-2.5 w-14 rounded-full bg-slate-700" />
               <span>COD</span>
             </div>
 
-            {/* Storefront header inside phone */}
-            <header className="flex items-center justify-between gap-2 border-b border-slate-100 px-4 py-2.5">
+            <header className="flex items-center justify-between gap-2 border-b border-slate-100 px-4 py-2">
               <div className="min-w-0">
                 <p className="truncate text-xs font-bold text-slate-900">{displayShop}</p>
                 <p className="truncate text-xs text-primary">{slug}.bukalaris.id</p>
@@ -577,12 +702,12 @@ export function HomePlayground({
               <span className="shrink-0 text-xs font-semibold text-slate-500">Pembeli</span>
             </header>
 
-            <div className="home-step-panel flex flex-1 flex-col justify-between gap-3 p-4">
+            <div className="home-step-panel flex flex-1 flex-col justify-between gap-3 p-3.5 sm:p-4">
               {step === 0 && (
                 <>
-                  <div className="grid gap-3">
+                  <div className="grid gap-2.5">
                     <p className="text-xs font-bold text-slate-900">Ringkasan checkout</p>
-                    <div className="flex min-w-0 items-center gap-2.5 rounded-xl bg-(--home-wall) p-2.5">
+                    <div className="flex min-w-0 items-center gap-2.5 rounded-xl bg-(--home-wall) p-2">
                       {/* eslint-disable-next-line @next/next/no-img-element -- local static WebP */}
                       <img
                         src={featured.image.src}
@@ -590,7 +715,7 @@ export function HomePlayground({
                         height={featured.image.height}
                         alt={featured.alt}
                         loading="lazy"
-                        className="size-14 shrink-0 rounded-lg object-cover"
+                        className="size-12 shrink-0 rounded-lg object-cover"
                       />
                       <div className="min-w-0 flex-1">
                         <p className="truncate text-xs font-bold text-slate-900">{featured.title}</p>
@@ -603,10 +728,10 @@ export function HomePlayground({
                       <dd className="text-right">{formatIdr(cat.shippingExampleIdr)}</dd>
                       <dt>Biaya COD kurir</dt>
                       <dd className="text-right">{formatIdr(cat.codFeeExampleIdr)}</dd>
-                      <dt className="border-t border-slate-200 pt-2 text-sm font-bold text-slate-900">
+                      <dt className="border-t border-slate-200 pt-1.5 text-sm font-bold text-slate-900">
                         Dibayar ke kurir
                       </dt>
-                      <dd className="border-t border-slate-200 pt-2 text-right text-sm font-bold text-slate-900">
+                      <dd className="border-t border-slate-200 pt-1.5 text-right text-sm font-bold text-slate-900">
                         {formatIdr(codBill)}
                       </dd>
                     </dl>
@@ -619,11 +744,11 @@ export function HomePlayground({
 
               {step === 1 && (
                 <>
-                  <div className="grid gap-3">
+                  <div className="grid gap-2.5">
                     <p className="rounded-lg bg-(--accent) px-3 py-2 text-xs font-semibold text-(--accent-foreground)">
                       Status: Dikonfirmasi penjual
                     </p>
-                    <div className="grid gap-1 rounded-xl bg-amber-50 p-4 text-amber-950">
+                    <div className="grid gap-1 rounded-xl bg-amber-50 p-3.5 text-amber-950">
                       <span className="text-xs font-medium text-amber-900">Siapkan uang tunai pas</span>
                       <span className="text-2xl font-bold tabular-nums">{formatIdr(codBill)}</span>
                       <span className="text-xs leading-relaxed text-amber-900">
@@ -654,11 +779,11 @@ export function HomePlayground({
 
               {step === 2 && (
                 <>
-                  <div className="grid gap-3">
+                  <div className="grid gap-2.5">
                     <p className="rounded-lg bg-(--accent) px-3 py-2 text-xs font-semibold text-(--accent-foreground)">
                       Status: Sedang disiapkan
                     </p>
-                    <div className="grid gap-1 rounded-xl bg-(--home-wall) p-4">
+                    <div className="grid gap-1 rounded-xl bg-(--home-wall) p-3.5">
                       <span className="text-xs text-slate-600">Nomor resi</span>
                       <span className="text-lg font-bold tracking-tight text-slate-900">
                         CONTOH-8421
@@ -667,7 +792,7 @@ export function HomePlayground({
                         Pakai nomor ini untuk melacak paket.
                       </span>
                     </div>
-                    <div className="flex items-center gap-2.5 border-t border-slate-100 pt-3">
+                    <div className="flex items-center gap-2.5 border-t border-slate-100 pt-2.5">
                       {/* eslint-disable-next-line @next/next/no-img-element -- local static WebP */}
                       <img
                         src={featured.image.src}
@@ -675,7 +800,7 @@ export function HomePlayground({
                         height={featured.image.height}
                         alt={featured.alt}
                         loading="lazy"
-                        className="size-12 shrink-0 rounded-lg object-cover"
+                        className="size-11 shrink-0 rounded-lg object-cover"
                       />
                       <div className="min-w-0 text-xs">
                         <p className="truncate font-semibold text-slate-900">{featured.title}</p>
@@ -691,7 +816,7 @@ export function HomePlayground({
 
               {step === 3 && (
                 <>
-                  <div className="flex flex-1 flex-col justify-between gap-2.5">
+                  <div className="flex flex-1 flex-col justify-between gap-2">
                     <div className="grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-end gap-1 rounded-xl bg-(--home-wall) px-2 pt-3">
                       {/* eslint-disable-next-line @next/next/no-img-element -- local static WebP */}
                       <img
@@ -700,11 +825,11 @@ export function HomePlayground({
                         height={homeCourier.height}
                         alt="Dito, kurir, menyerahkan paket kardus polos"
                         loading="lazy"
-                        className="mx-auto h-36 w-auto object-contain object-bottom"
+                        className="mx-auto h-32 w-auto object-contain object-bottom"
                       />
                       <span
                         aria-hidden="true"
-                        className="mb-12 rounded-full bg-primary px-2 py-0.5 text-[11px] font-bold text-white"
+                        className="mb-10 rounded-full bg-primary px-2 py-0.5 text-[11px] font-bold text-white"
                       >
                         COD
                       </span>
@@ -715,7 +840,7 @@ export function HomePlayground({
                         height={homeBuyer.height}
                         alt="Sinta, pembeli, menerima paket pesanan"
                         loading="lazy"
-                        className="mx-auto h-36 w-auto object-contain object-bottom"
+                        className="mx-auto h-32 w-auto object-contain object-bottom"
                       />
                     </div>
                     <p className="text-xs text-slate-700">
@@ -730,14 +855,14 @@ export function HomePlayground({
 
               {step === 4 && (
                 <>
-                  <div className="grid gap-3">
-                    <div className="flex items-center gap-2 rounded-lg bg-emerald-50 px-3 py-2.5 text-emerald-800">
-                      <span aria-hidden="true" className="grid size-6 shrink-0 place-items-center rounded-full bg-emerald-700 text-xs font-bold text-white">
+                  <div className="grid gap-2.5">
+                    <div className="flex items-center gap-2 rounded-lg bg-emerald-50 px-3 py-2 text-emerald-800">
+                      <span aria-hidden="true" className="grid size-5 shrink-0 place-items-center rounded-full bg-emerald-700 text-xs font-bold text-white">
                         ✓
                       </span>
                       <span className="text-xs font-bold">Status: Pesanan selesai</span>
                     </div>
-                    <div className="flex items-center gap-2.5 rounded-xl bg-(--home-wall) p-3">
+                    <div className="flex items-center gap-2.5 rounded-xl bg-(--home-wall) p-2.5">
                       {/* eslint-disable-next-line @next/next/no-img-element -- local static WebP */}
                       <img
                         src={featured.image.src}
@@ -745,7 +870,7 @@ export function HomePlayground({
                         height={featured.image.height}
                         alt={featured.alt}
                         loading="lazy"
-                        className="size-12 shrink-0 rounded-lg object-cover"
+                        className="size-11 shrink-0 rounded-lg object-cover"
                       />
                       <div className="min-w-0 text-xs">
                         <p className="truncate font-bold text-slate-900">{featured.title}</p>
@@ -765,17 +890,16 @@ export function HomePlayground({
             </div>
           </article>
 
-          {/* Visible movement bridge between buyer phone and Seller Admin */}
+          {/* Animated movement bridge */}
           <div className="flex flex-row items-center justify-center gap-2 lg:flex-col lg:text-center">
-            <MoveArrow dir={activeStep.moveDir} />
-            <span className="rounded-full bg-white px-3 py-1.5 text-sm font-semibold text-primary shadow-sm">
+            <MoveArrow dir={activeStep.moveDir} stepKey={step} />
+            <span className="rounded-full bg-white px-3 py-1.5 text-xs font-semibold text-primary shadow-sm sm:text-sm">
               {activeStep.moveLabel}
             </span>
           </div>
 
           {/* Faithful Seller Admin /seller/orders mockup */}
-          <article className="flex min-w-0 flex-col overflow-hidden rounded-2xl bg-white shadow-xl lg:h-[26.5rem]">
-            {/* Brand blue Seller Admin top bar */}
+          <article className="flex min-w-0 flex-col overflow-hidden rounded-2xl bg-white shadow-xl lg:h-[25.5rem]">
             <div className="flex flex-wrap items-center justify-between gap-2 bg-(--shell) px-4 py-2.5 text-white">
               <div className="flex min-w-0 items-center gap-2">
                 <span className="shrink-0 text-sm font-bold tracking-tight">Bukalaris Seller</span>
@@ -787,10 +911,9 @@ export function HomePlayground({
               <span className="text-sm font-medium text-white/90 max-sm:hidden">Pesanan</span>
             </div>
 
-            {/* Real /seller/orders tab bar */}
             <div
               aria-hidden="true"
-              className="flex flex-wrap items-center gap-1 border-b border-border bg-slate-50 px-3 py-2 text-sm"
+              className="flex flex-wrap items-center gap-1 border-b border-border bg-slate-50 px-3 py-2 text-xs sm:text-sm"
             >
               {[
                 { label: "Perlu konfirmasi", active: step === 0, count: step === 0 ? "1" : "0" },
@@ -801,7 +924,7 @@ export function HomePlayground({
                 <span
                   key={tab.label}
                   className={cn(
-                    "inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1 font-medium whitespace-nowrap",
+                    "inline-flex items-center gap-1.5 rounded-lg px-2 py-1 font-medium whitespace-nowrap sm:px-2.5",
                     tab.active
                       ? "bg-white font-semibold text-foreground shadow-xs"
                       : "text-muted-foreground",
@@ -815,12 +938,11 @@ export function HomePlayground({
               ))}
             </div>
 
-            {/* Tab panel content */}
-            <div className="home-step-panel flex flex-1 flex-col justify-between gap-4 p-4 sm:p-5">
+            <div className="home-step-panel flex flex-1 flex-col justify-between gap-3.5 p-4 sm:p-5">
               {step === 0 && (
                 <>
                   <div className="grid gap-3">
-                    <div className="flex flex-wrap items-start justify-between gap-3 border-b border-border pb-4">
+                    <div className="flex flex-wrap items-start justify-between gap-3 border-b border-border pb-3.5">
                       <div className="flex min-w-0 items-center gap-3">
                         {/* eslint-disable-next-line @next/next/no-img-element -- local static WebP */}
                         <img
@@ -840,7 +962,7 @@ export function HomePlayground({
                           </p>
                         </div>
                       </div>
-                      <div className="grid gap-1 text-sm tabular-nums sm:justify-items-end sm:text-right">
+                      <div className="grid gap-0.5 text-sm tabular-nums sm:justify-items-end sm:text-right">
                         <span className="font-bold text-foreground">{formatIdr(codBill)}</span>
                         <span className="text-muted-foreground">COD · bayar saat terima</span>
                       </div>
@@ -869,7 +991,7 @@ export function HomePlayground({
                       height={homeOwner.height}
                       alt="Rani memeriksa antrean konfirmasi COD di Seller Admin"
                       loading="lazy"
-                      className="h-28 w-auto shrink-0 object-contain object-bottom"
+                      className="h-24 w-auto shrink-0 object-contain object-bottom sm:h-28"
                     />
                     <p className="pb-3 text-sm leading-relaxed text-slate-700">
                       Tanya pembelinya dulu, baru panggil kurir.
@@ -881,7 +1003,7 @@ export function HomePlayground({
               {step === 1 && (
                 <>
                   <div className="grid gap-3">
-                    <div className="flex flex-wrap items-start justify-between gap-3 border-b border-border pb-4">
+                    <div className="flex flex-wrap items-start justify-between gap-3 border-b border-border pb-3.5">
                       <div className="flex min-w-0 items-center gap-3">
                         {/* eslint-disable-next-line @next/next/no-img-element -- local static WebP */}
                         <img
@@ -901,7 +1023,7 @@ export function HomePlayground({
                           </p>
                         </div>
                       </div>
-                      <div className="grid gap-1 text-sm tabular-nums sm:justify-items-end sm:text-right">
+                      <div className="grid gap-0.5 text-sm tabular-nums sm:justify-items-end sm:text-right">
                         <span className="font-bold text-foreground">{formatIdr(codBill)}</span>
                         <span className="text-muted-foreground">COD · bayar saat terima</span>
                       </div>
@@ -934,7 +1056,7 @@ export function HomePlayground({
               )}
 
               {step === 2 && (
-                <div className="flex flex-1 flex-col items-center justify-center gap-3">
+                <div className="flex flex-1 flex-col items-center justify-center gap-2.5">
                   <ThermalPrinterWithLabel
                     shopName={displayShop}
                     itemTitle={featured.title}
@@ -959,7 +1081,7 @@ export function HomePlayground({
                       </span>
                     </div>
 
-                    <ol className="grid gap-3 border-l-2 border-primary/30 pl-4 text-sm">
+                    <ol className="grid gap-2.5 border-l-2 border-primary/30 pl-4 text-sm">
                       <li className="font-semibold text-foreground">
                         Kurir menuju alamat Sinta di Bandung
                       </li>
@@ -984,7 +1106,7 @@ export function HomePlayground({
                       height={homeCourier.height}
                       alt="Dito mengantarkan paket pesanan"
                       loading="lazy"
-                      className="h-28 w-auto shrink-0 object-contain object-bottom"
+                      className="h-24 w-auto shrink-0 object-contain object-bottom sm:h-28"
                     />
                   </div>
                 </>
@@ -1002,17 +1124,17 @@ export function HomePlayground({
                     </span>
                   </div>
 
-                  <dl className="grid grid-cols-[1fr_auto] gap-y-2.5 text-sm tabular-nums">
+                  <dl className="grid grid-cols-[1fr_auto] gap-y-2 text-sm tabular-nums">
                     <dt className="text-muted-foreground">Harga barang</dt>
                     <dd className="text-right font-semibold text-foreground">{formatIdr(orderSubtotal)}</dd>
                     <dt className="text-muted-foreground">Ongkir &amp; biaya COD kurir</dt>
                     <dd className="text-right text-muted-foreground">
                       {formatIdr(cat.shippingExampleIdr + cat.codFeeExampleIdr)}
                     </dd>
-                    <dt className="border-t border-border pt-2.5 text-base font-bold text-foreground">
+                    <dt className="border-t border-border pt-2 text-base font-bold text-foreground">
                       Potongan Bukalaris
                     </dt>
-                    <dd className="border-t border-border pt-2.5 text-right text-base font-bold text-(--success)">
+                    <dd className="border-t border-border pt-2 text-right text-base font-bold text-(--success)">
                       Rp0 (0%)
                     </dd>
                   </dl>
@@ -1051,10 +1173,11 @@ export function HomePlayground({
               onClick={() => setStep((s) => (s === COD_STEPS.length - 1 ? 0 : s + 1))}
               className={cn(
                 buttonVariants({ variant: "default" }),
-                "min-h-11 px-5 text-sm font-semibold",
+                "site-icon-host min-h-11 px-5 text-sm font-semibold",
               )}
             >
               {step === COD_STEPS.length - 1 ? "Ulangi simulasi" : "Tahap berikutnya"}
+              <ArrowRightIcon className="size-4" />
             </button>
           </div>
         </div>
@@ -1068,7 +1191,7 @@ export function HomePlayground({
         id="tiga-tema"
         data-home-cat={catId}
         aria-labelledby="themes-heading"
-        className="mx-auto grid w-full max-w-6xl grid-cols-1 gap-5 px-4 py-10 sm:px-8 sm:py-14"
+        className="mx-auto grid w-full max-w-6xl grid-cols-1 gap-4 px-4 py-8 sm:gap-5 sm:px-8 sm:py-12"
       >
         <div className="flex flex-wrap items-end justify-between gap-4">
           <div className="grid min-w-0 gap-1.5">
@@ -1080,7 +1203,7 @@ export function HomePlayground({
             </p>
           </div>
 
-          <div className="flex flex-wrap items-center gap-3">
+          <div className="flex flex-wrap items-center gap-2.5">
             <span className="rounded-full bg-(--accent) px-3 py-1 text-sm font-semibold text-primary">
               Data contoh
             </span>
@@ -1098,12 +1221,13 @@ export function HomePlayground({
                     aria-pressed={selected}
                     onClick={() => setTheme(t.id)}
                     className={cn(
-                      "inline-flex min-h-11 items-center rounded-lg border px-4 text-sm font-semibold transition-colors",
+                      "site-icon-host inline-flex min-h-11 items-center gap-1.5 rounded-lg border px-3.5 text-sm font-semibold transition-colors",
                       selected
                         ? "border-primary bg-primary text-primary-foreground"
                         : "border-border bg-white text-foreground hover:bg-(--accent)",
                     )}
                   >
+                    <LayoutGridIcon className="size-4" />
                     {t.name}
                   </button>
                 );
@@ -1129,13 +1253,13 @@ export function HomePlayground({
                 {slug}.bukalaris.id
               </span>
             </div>
-            <span className="text-sm font-medium text-muted-foreground">
+            <span className="text-xs font-medium text-muted-foreground sm:text-sm">
               {activeTheme.name} — {activeTheme.desc}
             </span>
           </div>
 
-          <div className="overflow-hidden md:h-[33rem]">
-            {/* Theme 1: Etalase (matches Mode Harian live demo: left logo + inline nav + search pill + bag, split banner directly below, voucher hairline, 3-col Flash sale row) */}
+          <div className="overflow-hidden md:h-[31rem]">
+            {/* Theme 1: Etalase */}
             {theme === "etalase" && (
               <div className="flex h-full flex-col">
                 <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 px-4 py-3 sm:px-6">
@@ -1168,16 +1292,15 @@ export function HomePlayground({
                   </div>
                 </div>
 
-                {/* Split hero banner flush below header (zero gap hole) */}
-                <div className="grid grid-cols-1 items-center gap-4 bg-white px-4 pt-5 pb-4 sm:grid-cols-[minmax(0,1fr)_auto] sm:px-6">
-                  <div className="grid gap-2">
-                    <h3 className="text-xl font-bold tracking-tight text-slate-900 sm:text-2xl">
+                <div className="grid grid-cols-1 items-center gap-3 bg-white px-4 pt-4 pb-3.5 sm:grid-cols-[minmax(0,1fr)_auto] sm:px-6">
+                  <div className="grid gap-1.5">
+                    <h3 className="text-lg font-bold tracking-tight text-slate-900 sm:text-2xl">
                       Promo {displayShop}
                     </h3>
                     <p className="max-w-md text-sm leading-relaxed text-slate-600">
                       {cat.promoSub}
                     </p>
-                    <span className="mt-1 inline-flex w-fit items-center rounded-lg bg-(--home-accent) px-4 py-1.5 text-sm font-semibold text-white">
+                    <span className="mt-1 inline-flex w-fit items-center rounded-lg bg-(--home-accent) px-3.5 py-1.5 text-sm font-semibold text-white">
                       Lihat semua produk
                     </span>
                   </div>
@@ -1189,26 +1312,24 @@ export function HomePlayground({
                       height={cat.products[0].image.height}
                       alt={cat.products[0].alt}
                       loading="lazy"
-                      className="size-36 object-cover"
+                      className="size-32 object-cover"
                     />
                   </div>
                 </div>
 
-                {/* Hairline voucher strip */}
-                <div className="border-y border-slate-100 bg-slate-50/70 px-4 py-2.5 text-sm font-medium text-slate-800 sm:px-6">
+                <div className="border-y border-slate-100 bg-slate-50/70 px-4 py-2 text-sm font-medium text-slate-800 sm:px-6">
                   Voucher toko: <strong className="font-bold text-slate-900">{cat.promoLabel}</strong>
                 </div>
 
-                {/* Tight 3-col product row with crisp uncropped square photos */}
-                <div className="grid flex-1 content-start gap-4 px-4 py-5 sm:px-6">
+                <div className="grid flex-1 content-start gap-3 px-4 py-4 sm:px-6">
                   <div className="flex items-baseline justify-between gap-2">
                     <span className="text-base font-bold text-slate-900">Pilihan hari ini</span>
                     <span className="text-sm font-medium text-slate-600">Lihat semua</span>
                   </div>
-                  <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-3 sm:gap-4">
                     {cat.products.map((prod) => (
-                      <div key={prod.title} className="flex items-center gap-3.5">
-                        <div className="size-24 shrink-0 overflow-hidden rounded-xl">
+                      <div key={prod.title} className="flex items-center gap-3">
+                        <div className="size-16 shrink-0 overflow-hidden rounded-xl sm:size-24">
                           {/* eslint-disable-next-line @next/next/no-img-element -- local static WebP */}
                           <img
                             src={prod.image.src}
@@ -1221,7 +1342,7 @@ export function HomePlayground({
                         </div>
                         <div className="min-w-0 text-sm">
                           <p className="line-clamp-2 font-semibold text-slate-900">{prod.title}</p>
-                          <p className="text-slate-600">{prod.variant}</p>
+                          <p className="text-xs text-slate-600 sm:text-sm">{prod.variant}</p>
                           <p className="mt-0.5 font-bold text-(--home-accent) tabular-nums">{formatIdr(prod.priceIdr)}</p>
                         </div>
                       </div>
@@ -1231,7 +1352,7 @@ export function HomePlayground({
               </div>
             )}
 
-            {/* Theme 2: Minimalis (matches Glow Skin Lokal live demo: centered logo with search/bag icons only, centered underlined nav, full-bleed banner w/ floating white box on left, airy Koleksi 3-col grid) */}
+            {/* Theme 2: Minimalis */}
             {theme === "minimalis" && (
               <div className="flex h-full flex-col">
                 <div className="grid grid-cols-[2rem_minmax(0,1fr)_auto] items-center gap-2 px-4 pt-3 pb-1.5 sm:px-6">
@@ -1256,8 +1377,7 @@ export function HomePlayground({
                   <span className="text-slate-600">Promo</span>
                 </nav>
 
-                {/* Full-bleed editorial banner with floating left white card */}
-                <div className="relative grid min-h-[12.5rem] items-center overflow-hidden bg-(--home-wall) px-4 py-4 sm:px-8">
+                <div className="relative grid min-h-[11rem] items-center overflow-hidden bg-(--home-wall) px-4 py-4 sm:px-8">
                   {/* eslint-disable-next-line @next/next/no-img-element -- local static WebP editorial backdrop */}
                   <img
                     src={cat.products[1].image.src}
@@ -1265,28 +1385,27 @@ export function HomePlayground({
                     height={cat.products[1].image.height}
                     alt={cat.products[1].alt}
                     loading="lazy"
-                    className="pointer-events-none absolute top-0 right-4 hidden h-full w-52 object-cover sm:block md:right-12"
+                    className="pointer-events-none absolute top-0 right-4 hidden h-full w-48 object-cover sm:block md:right-12"
                   />
-                  <div className="relative z-10 max-w-xs rounded-md bg-white px-5 py-4 shadow-sm">
-                    <h3 className="text-xl font-normal tracking-tight text-slate-900">
+                  <div className="relative z-10 max-w-xs rounded-md bg-white px-5 py-3.5 shadow-sm">
+                    <h3 className="text-lg font-normal tracking-tight text-slate-900 sm:text-xl">
                       Promo {displayShop}
                     </h3>
                     <p className="mt-1 text-sm text-slate-600">
                       {cat.promoLabel}. {cat.promoSub}
                     </p>
-                    <span className="mt-3 inline-flex items-center rounded-sm bg-(--home-accent) px-4 py-1.5 text-sm font-medium text-white">
+                    <span className="mt-2.5 inline-flex items-center rounded-sm bg-(--home-accent) px-4 py-1.5 text-sm font-medium text-white">
                       Lihat koleksi
                     </span>
                   </div>
                 </div>
 
-                {/* Airy Koleksi 3-col grid with crisp square photos */}
                 <div className="grid flex-1 content-start gap-3 px-4 py-4 sm:px-8">
                   <p className="text-base font-medium text-slate-900">Koleksi</p>
-                  <div className="grid grid-cols-1 gap-4 sm:grid-cols-3 sm:gap-6">
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-3 sm:gap-6">
                     {cat.products.map((prod) => (
                       <div key={prod.title} className="flex items-center gap-3 sm:flex-col sm:items-start sm:gap-2">
-                        <div className="size-20 shrink-0 overflow-hidden sm:size-36">
+                        <div className="size-16 shrink-0 overflow-hidden sm:size-32">
                           {/* eslint-disable-next-line @next/next/no-img-element -- local static WebP */}
                           <img
                             src={prod.image.src}
@@ -1308,7 +1427,7 @@ export function HomePlayground({
               </div>
             )}
 
-            {/* Theme 3: Galeri (matches Gadget Hub live demo: left logo + wide pill search bar spanning center + bag icon, solid dark Semua chip + muted pills, tight photo wall with quiet title + bold price) */}
+            {/* Theme 3: Galeri */}
             {theme === "galeri" && (
               <div className="flex h-full flex-col">
                 <div className="flex items-center gap-3 border-b border-slate-100 px-4 py-3 sm:px-6">
@@ -1330,25 +1449,23 @@ export function HomePlayground({
                   <MiniBagIcon className="ml-auto size-5 shrink-0 text-slate-900 sm:ml-0" />
                 </div>
 
-                {/* Solid dark Semua chip + muted rounded pills */}
-                <div className="flex flex-wrap items-center gap-2 px-4 pt-4 pb-3 sm:px-6">
-                  <span className="rounded-full bg-slate-900 px-4 py-1.5 text-sm font-semibold text-white">
+                <div className="flex flex-wrap items-center gap-2 px-4 pt-3.5 pb-3 sm:px-6">
+                  <span className="rounded-full bg-slate-900 px-3.5 py-1 text-xs font-semibold text-white sm:text-sm">
                     Semua
                   </span>
                   {cat.filterChips.map((chip) => (
                     <span
                       key={chip}
-                      className="rounded-full bg-slate-100 px-4 py-1.5 text-sm font-medium text-slate-700"
+                      className="rounded-full bg-slate-100 px-3.5 py-1 text-xs font-medium text-slate-700 sm:text-sm"
                     >
                       {chip}
                     </span>
                   ))}
                 </div>
 
-                {/* Tight photo wall */}
-                <div className="grid flex-1 grid-cols-1 gap-3 px-4 pb-5 sm:grid-cols-3 sm:px-6">
+                <div className="grid flex-1 grid-cols-3 gap-2.5 px-4 pb-4 sm:gap-3 sm:px-6">
                   {cat.products.map((prod) => (
-                    <figure key={prod.title} className="grid content-start gap-2">
+                    <figure key={prod.title} className="grid content-start gap-1.5">
                       <div className="overflow-hidden rounded-xl bg-(--home-wall)">
                         {/* eslint-disable-next-line @next/next/no-img-element -- local static WebP */}
                         <img
@@ -1357,10 +1474,10 @@ export function HomePlayground({
                           height={prod.image.height}
                           alt={prod.alt}
                           loading="lazy"
-                          className="h-44 w-full object-cover sm:h-80"
+                          className="aspect-square w-full object-cover sm:h-72 sm:aspect-auto"
                         />
                       </div>
-                      <figcaption className="min-w-0 text-sm">
+                      <figcaption className="min-w-0 text-xs sm:text-sm">
                         <span className="block truncate font-normal text-slate-800">{prod.title}</span>
                         <span className="block font-bold text-slate-900 tabular-nums">{formatIdr(prod.priceIdr)}</span>
                       </figcaption>

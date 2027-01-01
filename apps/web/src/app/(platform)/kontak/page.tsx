@@ -1,4 +1,5 @@
-import { ArrowRightIcon, ChatIcon, MailIcon } from "@/components/site/icons";
+import castContactWave from "@/components/site/cast-contact-wave.webp";
+import { ArrowRightIcon, ChatIcon, CheckIcon, MailIcon, StoreIcon } from "@/components/site/icons";
 import { sellerLoginUrl, SITE, siteMetadata } from "@/components/site/site-config";
 import { buttonVariants } from "@/components/ui/button";
 import { cn } from "cn";
@@ -12,24 +13,52 @@ export function generateMetadata(): Metadata {
   });
 }
 
+const MESSAGE_TIPS = [
+  "Nama toko yang ingin kamu pakai",
+  "Jenis produk yang dijual (fisik atau digital)",
+  "Kebutuhan pengiriman (transfer bank saja atau juga COD)",
+] as const;
+
 export default function KontakPage() {
   const loginUrl = sellerLoginUrl();
 
   return (
-    <div className="flex flex-col gap-12 pt-10 pb-16 sm:gap-14 sm:pt-14 sm:pb-20">
-      <section className="mx-auto grid w-full max-w-6xl gap-4 px-4 sm:px-8">
-        <h1 className="max-w-3xl text-3xl leading-tight font-bold tracking-tight text-balance sm:text-5xl">
-          Hubungi tim Bukalaris
-        </h1>
-        <p className="max-w-2xl text-base leading-relaxed text-pretty text-muted-foreground sm:text-lg">
-          Pembukaan toko baru saat ini dilakukan lewat undangan. Kirim pesan lewat WhatsApp atau email, lalu sebutkan
-          nama toko dan jenis barang yang kamu jual.
-        </p>
+    <div className="flex flex-col gap-10 pt-8 pb-12 sm:gap-12 sm:pt-12 sm:pb-16">
+      {/* Split hero with Rani welcoming new sellers + quick checklist of what to mention */}
+      <section className="mx-auto grid w-full max-w-6xl items-center gap-6 px-4 sm:px-8 lg:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)] lg:gap-10">
+        <div className="grid gap-4">
+          <h1 className="text-3xl leading-tight font-bold tracking-tight text-balance sm:text-5xl">
+            Hubungi tim Bukalaris
+          </h1>
+          <p className="max-w-xl text-base leading-relaxed text-pretty text-muted-foreground sm:text-lg">
+            Pembukaan toko baru saat ini dilakukan lewat undangan. Kirim pesan lewat WhatsApp atau email, lalu sebutkan
+            nama toko dan jenis barang yang kamu jual.
+          </p>
+          <ul className="grid gap-2 border-t border-border pt-3.5 text-sm text-foreground">
+            {MESSAGE_TIPS.map((tip) => (
+              <li key={tip} className="site-icon-host flex items-center gap-2">
+                <CheckIcon className="size-4.5 shrink-0 text-primary" />
+                <span>{tip}</span>
+              </li>
+            ))}
+          </ul>
+        </div>
+
+        <div className="overflow-hidden rounded-2xl bg-white shadow-xs">
+          {/* eslint-disable-next-line @next/next/no-img-element -- local static WebP import */}
+          <img
+            src={castContactWave.src}
+            width={castContactWave.width}
+            height={castContactWave.height}
+            alt="Rani melambaikan tangan dengan ramah sambil memegang ponsel"
+            className="block aspect-4/3 h-auto w-full object-cover"
+          />
+        </div>
       </section>
 
       <section aria-label="Saluran kontak" className="mx-auto grid w-full max-w-6xl gap-4 px-4 sm:px-8 md:grid-cols-2">
-        <article className="grid content-between gap-6 rounded-xl bg-white p-6 shadow-xs sm:p-8">
-          <div className="grid gap-3">
+        <article className="site-icon-host grid content-between gap-5 rounded-2xl bg-white p-5 shadow-xs sm:p-7">
+          <div className="grid gap-2.5">
             <div className="inline-flex size-11 items-center justify-center rounded-lg bg-(--accent) text-primary">
               <ChatIcon className="size-5" />
             </div>
@@ -44,7 +73,7 @@ export default function KontakPage() {
               href={SITE.contact.whatsappHref}
               target="_blank"
               rel="noopener noreferrer"
-              className={cn(buttonVariants({ size: "lg" }), "min-h-11 px-5 text-sm font-semibold")}
+              className={cn(buttonVariants({ size: "lg" }), "site-icon-host min-h-11 px-5 text-sm font-semibold")}
             >
               Chat lewat WhatsApp
               <ArrowRightIcon className="size-4" />
@@ -52,8 +81,8 @@ export default function KontakPage() {
           </div>
         </article>
 
-        <article className="grid content-between gap-6 rounded-xl bg-white p-6 shadow-xs sm:p-8">
-          <div className="grid gap-3">
+        <article className="site-icon-host grid content-between gap-5 rounded-2xl bg-white p-5 shadow-xs sm:p-7">
+          <div className="grid gap-2.5">
             <div className="inline-flex size-11 items-center justify-center rounded-lg bg-(--accent) text-primary">
               <MailIcon className="size-5" />
             </div>
@@ -66,7 +95,10 @@ export default function KontakPage() {
           <div>
             <a
               href={SITE.contact.emailHref}
-              className={cn(buttonVariants({ variant: "outline", size: "lg" }), "min-h-11 px-5 text-sm font-semibold whitespace-normal text-center")}
+              className={cn(
+                buttonVariants({ variant: "outline", size: "lg" }),
+                "site-icon-host min-h-11 px-5 text-center text-sm font-semibold whitespace-normal",
+              )}
             >
               Kirim email
               <ArrowRightIcon className="size-4" />
@@ -76,11 +108,14 @@ export default function KontakPage() {
       </section>
 
       <section aria-labelledby="info-tambahan" className="mx-auto w-full max-w-6xl px-4 sm:px-8">
-        <div className="grid gap-6 rounded-xl bg-white p-6 shadow-xs sm:p-8 md:grid-cols-2 md:gap-8">
-          <div className="grid content-start gap-2">
-            <h2 id="info-tambahan" className="text-lg font-bold tracking-tight">
-              Sudah punya akun penjual?
-            </h2>
+        <div className="grid gap-5 rounded-2xl bg-white p-5 shadow-xs sm:p-8 md:grid-cols-2 md:gap-8">
+          <div className="site-icon-host grid content-start gap-2">
+            <div className="flex items-center gap-2 text-primary">
+              <StoreIcon className="size-5" />
+              <h2 id="info-tambahan" className="text-lg font-bold tracking-tight text-foreground">
+                Sudah punya akun penjual?
+              </h2>
+            </div>
             <p className="text-sm leading-relaxed text-muted-foreground sm:text-base">
               Jika tokomu sudah aktif, kamu bisa langsung masuk ke Seller Admin untuk mengelola produk, pesanan, dan
               pengiriman.
@@ -88,7 +123,10 @@ export default function KontakPage() {
             <div className="pt-2">
               <a
                 href={loginUrl}
-                className={cn(buttonVariants({ variant: "outline", size: "lg" }), "min-h-11 px-5 text-sm font-semibold whitespace-normal text-center")}
+                className={cn(
+                  buttonVariants({ variant: "outline", size: "lg" }),
+                  "site-icon-host min-h-11 px-5 text-center text-sm font-semibold whitespace-normal",
+                )}
               >
                 Masuk ke Seller Admin
                 <ArrowRightIcon className="size-4" />
@@ -96,7 +134,7 @@ export default function KontakPage() {
             </div>
           </div>
 
-          <div className="grid content-start gap-2 border-t border-border pt-6 md:border-t-0 md:border-l md:pt-0 md:pl-8">
+          <div className="grid content-start gap-2 border-t border-border pt-5 md:border-t-0 md:border-l md:pt-0 md:pl-8">
             <h2 className="text-lg font-bold tracking-tight">Pengelola</h2>
             <p className="text-sm leading-relaxed text-muted-foreground sm:text-base">
               {SITE.name} dikembangkan dan dijalankan oleh{" "}

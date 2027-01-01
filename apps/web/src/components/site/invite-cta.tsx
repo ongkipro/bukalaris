@@ -15,19 +15,22 @@ export function InviteCta({
   showHowLink?: boolean;
 }) {
   return (
-    <section className="mx-auto w-full max-w-6xl px-4 pb-16 sm:px-8 sm:pb-20">
-      <div className="rounded-xl bg-white p-6 shadow-xs sm:p-10">
-        <div className="grid items-center gap-6 lg:grid-cols-[minmax(0,1fr)_auto]">
-          <div className="grid gap-2">
-            <h2 className="text-2xl font-bold tracking-tight text-balance sm:text-3xl">{title}</h2>
-            <p className="max-w-2xl text-base leading-relaxed text-pretty text-muted-foreground">{body}</p>
+    <section className="mx-auto w-full max-w-6xl px-4 pb-12 sm:px-8 sm:pb-16">
+      <div className="rounded-2xl bg-white p-5 shadow-xs sm:p-8">
+        <div className="grid items-center gap-5 lg:grid-cols-[minmax(0,1fr)_auto]">
+          <div className="grid gap-1.5">
+            <h2 className="text-xl font-bold tracking-tight text-balance sm:text-2xl">{title}</h2>
+            <p className="max-w-2xl text-sm leading-relaxed text-pretty text-muted-foreground sm:text-base">{body}</p>
           </div>
-          <div className="flex flex-wrap items-center gap-3">
+          <div className="flex flex-wrap items-center gap-2.5 sm:gap-3">
             <a
               href={SITE.contact.whatsappHref}
               target="_blank"
               rel="noopener noreferrer"
-              className={cn(buttonVariants({ size: "lg" }), "min-h-11 px-5 text-sm font-semibold whitespace-normal text-center")}
+              className={cn(
+                buttonVariants({ size: "lg" }),
+                "site-icon-host min-h-11 px-5 text-center text-sm font-semibold whitespace-normal",
+              )}
             >
               <ChatIcon className="size-4" />
               Chat WhatsApp
@@ -35,7 +38,10 @@ export function InviteCta({
             {showHowLink ? (
               <Link
                 href="/cara-mulai"
-                className={cn(buttonVariants({ variant: "outline", size: "lg" }), "min-h-11 px-5 text-sm font-semibold whitespace-normal text-center")}
+                className={cn(
+                  buttonVariants({ variant: "outline", size: "lg" }),
+                  "site-icon-host min-h-11 px-5 text-center text-sm font-semibold whitespace-normal",
+                )}
               >
                 Lihat cara mulai
                 <ArrowRightIcon className="size-4" />
@@ -43,7 +49,10 @@ export function InviteCta({
             ) : (
               <a
                 href={SITE.contact.emailHref}
-                className={cn(buttonVariants({ variant: "outline", size: "lg" }), "min-h-11 px-5 text-sm font-semibold whitespace-normal text-center")}
+                className={cn(
+                  buttonVariants({ variant: "outline", size: "lg" }),
+                  "site-icon-host min-h-11 px-5 text-center text-sm font-semibold whitespace-normal",
+                )}
               >
                 <MailIcon className="size-4" />
                 Kirim email

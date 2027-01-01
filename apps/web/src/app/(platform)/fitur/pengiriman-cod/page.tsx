@@ -1,3 +1,4 @@
+import castCodHandover from "@/components/site/cast-cod-handover.webp";
 import {
   BoxParcelIcon,
   CheckIcon,
@@ -6,8 +7,8 @@ import {
   DirectMoneyIcon,
 } from "@/components/site/icons";
 import { InviteCta } from "@/components/site/invite-cta";
-import sceneCodParcel from "@/components/site/scene-cod-parcel.webp";
 import { siteMetadata } from "@/components/site/site-config";
+import { CodLifecycleTrack } from "@/components/site/site-diagrams";
 import type { Metadata } from "next";
 import Link from "next/link";
 
@@ -58,12 +59,12 @@ const CONTROLS = [
 
 export default function PengirimanCodPage() {
   return (
-    <div className="flex flex-col gap-14 pt-8 sm:gap-16 sm:pt-12">
-      <section className="mx-auto grid w-full max-w-6xl items-center gap-8 px-4 sm:px-8 lg:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)] lg:gap-12">
-        <div className="grid gap-4">
+    <div className="flex flex-col gap-10 pt-7 sm:gap-14 sm:pt-11">
+      <section className="mx-auto grid w-full max-w-6xl items-center gap-6 px-4 sm:px-8 lg:grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)] lg:gap-10">
+        <div className="grid gap-3.5">
           <Link
             href="/fitur"
-            className="inline-flex min-h-9 w-fit items-center text-sm font-medium text-primary hover:text-(--primary-hover)"
+            className="inline-flex min-h-10 w-fit items-center text-sm font-medium text-primary hover:text-(--primary-hover)"
           >
             &larr; Kembali ke semua fitur
           </Link>
@@ -76,32 +77,35 @@ export default function PengirimanCodPage() {
           </p>
         </div>
 
-        <div className="overflow-hidden rounded-xl shadow-xs">
+        <div className="overflow-hidden rounded-2xl bg-white shadow-xs">
           {/* eslint-disable-next-line @next/next/no-img-element -- local static WebP import */}
           <img
-            src={sceneCodParcel.src}
-            width={sceneCodParcel.width}
-            height={sceneCodParcel.height}
-            alt="Ilustrasi kurir menyerahkan paket COD kepada pembeli yang membayar di tempat"
+            src={castCodHandover.src}
+            width={castCodHandover.width}
+            height={castCodHandover.height}
+            alt="Dito, kurir, menyerahkan paket kardus polos kepada Sinta yang membayar tunai di depan rumah"
             className="block aspect-4/3 h-auto w-full object-cover"
           />
         </div>
       </section>
 
-      <section aria-labelledby="alur-cod" className="mx-auto grid w-full max-w-6xl gap-6 px-4 sm:px-8">
+      <section aria-labelledby="alur-cod" className="mx-auto grid w-full max-w-6xl gap-4 px-4 sm:gap-5 sm:px-8">
         <h2 id="alur-cod" className="text-2xl font-bold tracking-tight sm:text-3xl">
           Alur pengiriman dari checkout sampai paket tiba
         </h2>
-        <div className="grid gap-4 md:grid-cols-2">
+
+        <CodLifecycleTrack />
+
+        <div className="grid gap-3.5 md:grid-cols-2">
           {FLOW.map((item) => {
             const Icon = item.icon;
             return (
-              <article key={item.step} className="grid content-start gap-3 rounded-xl bg-white p-6 shadow-xs">
+              <article key={item.step} className="site-icon-host grid content-start gap-2.5 rounded-2xl bg-white p-5 shadow-xs sm:p-6">
                 <div className="flex items-center justify-between">
                   <div className="inline-flex size-10 items-center justify-center rounded-lg bg-(--accent) text-primary">
                     <Icon className="size-5" />
                   </div>
-                  <span className="text-sm font-semibold text-muted-foreground tabular-nums">{item.step}</span>
+                  <span className="text-sm font-bold text-primary tabular-nums">{item.step}</span>
                 </div>
                 <h3 className="text-lg font-semibold tracking-tight text-foreground">{item.title}</h3>
                 <p className="text-sm leading-relaxed text-muted-foreground sm:text-base">{item.body}</p>
@@ -112,9 +116,9 @@ export default function PengirimanCodPage() {
       </section>
 
       <section aria-labelledby="kendali-penjual" className="mx-auto w-full max-w-6xl px-4 sm:px-8">
-        <div className="grid gap-5 rounded-xl bg-white p-6 shadow-xs sm:p-8">
+        <div className="grid gap-4 rounded-2xl bg-white p-5 shadow-xs sm:p-8">
           <div className="grid gap-1">
-            <h2 id="kendali-penjual" className="text-2xl font-bold tracking-tight">
+            <h2 id="kendali-penjual" className="text-xl font-bold tracking-tight sm:text-2xl">
               Kendali yang tetap ada di pihak penjual
             </h2>
             <p className="max-w-2xl text-sm text-muted-foreground sm:text-base">
@@ -122,9 +126,9 @@ export default function PengirimanCodPage() {
               tokomu.
             </p>
           </div>
-          <ul className="grid gap-3 md:grid-cols-2 md:gap-x-8">
+          <ul className="grid gap-2.5 md:grid-cols-2 md:gap-x-8">
             {CONTROLS.map((item) => (
-              <li key={item} className="flex items-start gap-3 text-sm leading-relaxed text-foreground sm:text-base">
+              <li key={item} className="site-icon-host flex items-start gap-2.5 text-sm leading-relaxed text-foreground sm:text-base">
                 <CheckIcon className="mt-0.5 size-5 shrink-0 text-primary" />
                 <span>{item}</span>
               </li>

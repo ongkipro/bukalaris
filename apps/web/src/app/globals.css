@@ -482,10 +482,128 @@
 .home-lamp-glow {
   background: radial-gradient(ellipse 68% 58% at 50% 16%, rgb(255 232 154 / 0.62) 0%, rgb(255 232 154 / 0) 76%);
 }
+
+/* Public site interactive inline SVG icons (hover, focus-visible, and active tap states; all one-shot, end at rest). */
+[data-site-icon] :not([transform]) {
+  transform-box: fill-box;
+  transform-origin: 50% 50%;
+}
+[data-site-icon] .site-ico-awning { transform-origin: 50% 0%; }
+[data-site-icon] .site-ico-door { transform-origin: 0% 50%; }
+[data-site-icon] .site-ico-bar { transform-origin: 50% 100%; }
+[data-site-icon] .site-ico-swing { transform-origin: 25% 25%; }
+[data-site-icon] .site-ico-flap { transform-origin: 50% 0%; }
+[data-site-icon] .site-ico-draw { stroke-dasharray: 100; }
+
+/* Public site narrative flows (finite <= 3.6 s play, replayable on hover/focus/active; zero infinite loops > 5 s). */
+.site-flow-dash {
+  stroke-dasharray: 6 6;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  :is(.site-icon-host, a, button):is(:hover, :focus-visible, :active, :has(:focus-visible)) {
+    .site-ico-awning { animation: site-ico-sway 380ms ease-out; }
+    .site-ico-door { animation: micon-door 360ms ease-out; }
+    .site-ico-coin { animation: micon-drop 380ms ease-out; }
+    .site-ico-drive { animation: site-ico-drive 420ms ease-out; }
+    .site-ico-draw { animation: micon-draw 340ms ease-out backwards; }
+    .site-ico-lift { animation: micon-lid 340ms ease-out; }
+    .site-ico-swing { animation: site-ico-swing 420ms ease-out; }
+    .site-ico-enter { animation: micon-enter 340ms ease-out; }
+    .site-ico-bar { animation: micon-grow 300ms ease-out backwards; }
+    .site-ico-nudge { animation: site-ico-nudge 320ms ease-out; }
+    .site-ico-flap { animation: site-ico-flap 360ms ease-out; }
+    .site-ico-d2 { animation-delay: 80ms; }
+    .site-ico-d3 { animation-delay: 160ms; }
+  }
+
+  .site-flow-pulse-sm {
+    animation: site-flow-travel-sm 1.7s ease-in-out 2 forwards;
+  }
+  .site-flow-host:is(:hover, :focus-within, :active) .site-flow-pulse-sm {
+    animation: site-flow-travel-sm-replay 1.3s ease-in-out 1 forwards;
+  }
+  .site-flow-pulse-lg {
+    animation: site-flow-travel-lg 2s ease-in-out 2 forwards;
+  }
+  .site-flow-host:is(:hover, :focus-within, :active) .site-flow-pulse-lg {
+    animation: site-flow-travel-lg-replay 1.6s ease-in-out 1 forwards;
+  }
+  .site-flow-dash-run {
+    animation: site-dash-move 1.6s linear 2 forwards;
+  }
+  .site-flow-host:is(:hover, :focus-within, :active) .site-flow-dash-run {
+    animation: site-dash-move-replay 1.4s linear 1 forwards;
+  }
+  .home-open-spark {
+    animation: home-spark-pop 650ms ease-out 1 forwards;
+  }
+}
+
+@keyframes site-ico-sway {
+  32% { transform: rotate(4.5deg); }
+  68% { transform: rotate(-3deg); }
+}
+@keyframes site-ico-drive {
+  35% { transform: translateX(2.6px); }
+  75% { transform: translateX(-0.6px); }
+}
+@keyframes site-ico-swing {
+  30% { transform: rotate(-10deg); }
+  65% { transform: rotate(6deg); }
+}
+@keyframes site-ico-nudge {
+  45% { transform: translateX(2.5px); }
+}
+@keyframes site-ico-flap {
+  45% { transform: scaleY(0.65); }
+}
+@keyframes site-flow-travel-sm {
+  0% { transform: translateX(0); opacity: 0.25; }
+  15% { opacity: 1; }
+  85% { opacity: 1; }
+  100% { transform: translateX(30px); opacity: 0.9; }
+}
+@keyframes site-flow-travel-sm-replay {
+  0% { transform: translateX(0); opacity: 0.25; }
+  15% { opacity: 1; }
+  85% { opacity: 1; }
+  100% { transform: translateX(30px); opacity: 0.9; }
+}
+@keyframes site-flow-travel-lg {
+  0% { transform: translateX(0); opacity: 0.25; }
+  10% { opacity: 1; }
+  90% { opacity: 1; }
+  100% { transform: translateX(750px); opacity: 0.95; }
+}
+@keyframes site-flow-travel-lg-replay {
+  0% { transform: translateX(0); opacity: 0.25; }
+  10% { opacity: 1; }
+  90% { opacity: 1; }
+  100% { transform: translateX(750px); opacity: 0.95; }
+}
+@keyframes site-dash-move {
+  from { stroke-dashoffset: 36; }
+  to { stroke-dashoffset: 0; }
+}
+@keyframes site-dash-move-replay {
+  from { stroke-dashoffset: 36; }
+  to { stroke-dashoffset: 0; }
+}
+@keyframes home-spark-pop {
+  0% { transform: scale(0.75); opacity: 0; }
+  45% { transform: scale(1.06); opacity: 1; }
+  100% { transform: scale(1); opacity: 1; }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .home-step-panel > *,
   .home-label-slide,
-  .home-sign-swing {
+  .home-sign-swing,
+  .site-flow-pulse-sm,
+  .site-flow-pulse-lg,
+  .site-flow-dash-run,
+  .home-open-spark {
     animation: none;
   }
 }
