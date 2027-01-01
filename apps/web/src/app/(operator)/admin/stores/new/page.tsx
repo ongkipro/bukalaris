@@ -35,7 +35,7 @@ export default async function NewStorePage() {
             <Input id="name" name="name" required maxLength={200} />
           </div>
           <div className="grid gap-2">
-            <Label htmlFor="slug">Slug</Label>
+            <Label htmlFor="slug">Alamat link</Label>
             <Input id="slug" name="slug" required maxLength={60} pattern="[a-z0-9]+(-[a-z0-9]+)*" aria-describedby="slug-help" placeholder="toko-c" />
             <p id="slug-help" className="text-xs text-muted-foreground">Jadi alamat toko di internet: huruf kecil, angka, dan tanda hubung.</p>
           </div>

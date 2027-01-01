@@ -60,7 +60,7 @@ export const minimalis: StoreTheme = {
           {p.breadcrumb}
           <PhotoSwipe {...p} />
         </div>
-        <div className="grid gap-6 @max-3xl:contents @3xl:sticky @3xl:top-[calc(var(--sf-head)+1.5rem)] @3xl:mt-8">
+        <div className="grid gap-6 @max-3xl:contents @3xl:sticky @3xl:top-[calc(var(--sf-under)+1.5rem)] @3xl:mt-8">
           <ProductHead {...p} className="sf-buy-head @max-3xl:-mb-3" />
           {p.soldOut || (
             <BuyForm {...p} className="contents">

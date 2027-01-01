@@ -30,7 +30,7 @@ export const etalase: StoreTheme = {
           <PhotoSwipe {...p} />
         </div>
         {/* Buy column beside the photo on tablet and desktop, aligned with the photo's top edge. */}
-        <div className="grid gap-5 @max-3xl:contents @3xl:sticky @3xl:top-[calc(var(--sf-head)+1rem)] @3xl:col-start-2 @3xl:row-start-1 @3xl:-mx-1 @3xl:mt-8 @3xl:max-h-[calc(100dvh-var(--sf-head)-2rem)] @3xl:self-start @3xl:overflow-y-auto @3xl:p-1">
+        <div className="grid gap-5 @max-3xl:contents @3xl:sticky @3xl:top-[calc(var(--sf-under)+1rem)] @3xl:col-start-2 @3xl:row-start-1 @3xl:-mx-1 @3xl:mt-8 @3xl:max-h-[calc(100dvh-var(--sf-under)-2rem)] @3xl:self-start @3xl:overflow-y-auto @3xl:p-1">
           <ProductHead {...p} className="@max-3xl:-mb-3" />
           {p.soldOut || (
             <BuyForm {...p} className="contents">

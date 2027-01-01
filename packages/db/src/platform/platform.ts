@@ -179,7 +179,7 @@ export async function createStore(op: OperatorScope, input: { slug: string; name
   await requirePlatformCap(op, "tenants.manage");
   const normalizedSlug = input.slug.trim().toLowerCase();
   if (isReservedHostLabel(normalizedSlug) || !validClaimableLabel(normalizedSlug)) {
-    throw new DomainError("slug_reserved", "Slug toko ini dicadangkan oleh platform.");
+    throw new DomainError("slug_reserved", "Alamat link toko ini dicadangkan oleh platform.");
   }
   return op.exec.transaction(async (tx) => {
     const [s] = await tx.insert(store).values({ slug: normalizedSlug, name: input.name }).returning({ id: store.id });

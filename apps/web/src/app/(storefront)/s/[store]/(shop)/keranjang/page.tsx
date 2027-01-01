@@ -133,7 +133,7 @@ export default async function CartPage({ params, searchParams }: PageProps<"/s/[
             </div>
           </div>
           {/* `top` clears the sticky store header with its navigation row. */}
-          <section aria-labelledby="ringkasan" data-bottom-bar className="sticky bottom-0 z-10 -mx-(--sf-gutter) grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-2 border-t bg-background px-(--sf-gutter) pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] shadow-[0_-4px_16px_rgb(0_0_0/0.06)] @max-3xl:-mb-(--sf-section) @3xl:top-[calc(var(--sf-head)+1rem)] @3xl:bottom-auto @3xl:mx-0 @3xl:grid-cols-1 @3xl:gap-4 @3xl:rounded-lg @3xl:border @3xl:border-border @3xl:bg-background @3xl:p-5 @3xl:shadow-none @5xl:p-6">
+          <section aria-labelledby="ringkasan" data-bottom-bar className="sticky bottom-0 z-10 -mx-(--sf-gutter) grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-2 border-t bg-background px-(--sf-gutter) pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] shadow-[0_-4px_16px_rgb(0_0_0/0.06)] @max-3xl:-mb-(--sf-section) @3xl:top-[calc(var(--sf-under)+1rem)] @3xl:bottom-auto @3xl:mx-0 @3xl:grid-cols-1 @3xl:gap-4 @3xl:rounded-lg @3xl:border @3xl:border-border @3xl:bg-background @3xl:p-5 @3xl:shadow-none @5xl:p-6">
             <h2 id="ringkasan" className="text-base font-semibold @max-3xl:sr-only">Ringkasan belanja</h2>
             <p className="grid gap-0.5 @3xl:flex @3xl:flex-wrap @3xl:items-baseline @3xl:justify-between @3xl:gap-x-2 @3xl:gap-y-1 @3xl:border-b @3xl:border-border @3xl:pb-4">
               <span className="text-sm text-muted-foreground">Subtotal ({count} barang)</span>

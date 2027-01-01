@@ -70,7 +70,7 @@ export function FlashStrip({ base, items, covers, all = false, imageBase }: {
     <section aria-labelledby="flash" data-testid="flash-strip" className="sf-band grid grid-cols-[minmax(0,1fr)] gap-4 py-4 @3xl:gap-5 @3xl:py-7">
       <div className="flex items-start justify-between gap-4 @2xl:items-baseline">
         <div className="grid gap-0.5 @2xl:flex @2xl:items-baseline @2xl:gap-4">
-          <h2 id="flash" className="sf-part-title scroll-mt-[calc(var(--sf-head)+1rem)] text-lg font-semibold tracking-tight @3xl:text-xl">Flash sale</h2>
+          <h2 id="flash" className="sf-part-title scroll-mt-[calc(var(--sf-under)+1rem)] text-lg font-semibold tracking-tight @3xl:text-xl">Flash sale</h2>
           {/* One countdown stands for all only when all end together; otherwise the first end is named. The date gives way to it once it runs. */}
           <p className="group text-sm tabular-nums text-muted-foreground">
             {oneEnd ? "Berakhir " : "Mulai berakhir "}

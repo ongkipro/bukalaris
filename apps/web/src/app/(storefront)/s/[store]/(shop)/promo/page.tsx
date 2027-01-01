@@ -59,7 +59,7 @@ export default async function PromoPage({ params }: PageProps<"/s/[store]/promo"
       action={<Link href={base || "/"} className={buttonVariants({ variant: "outline", className: "h-11 px-5" })}>Lihat semua produk</Link>}
     />
   );
-  const h2 = "sf-part-title scroll-mt-[calc(var(--sf-head)+1rem)] text-lg font-semibold tracking-tight @3xl:text-xl";
+  const h2 = "sf-part-title scroll-mt-[calc(var(--sf-under)+1rem)] text-lg font-semibold tracking-tight @3xl:text-xl";
   // A voucher for the whole store names no products of its own: whole rows of what the flash sale above does not show already, and the way to the rest.
   const others = promo.products.filter((p) => !promo.flashes.some((f) => f.productId === p.id));
   const row = fullRow(profile.look);

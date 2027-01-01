@@ -1,5 +1,6 @@
 "use server";
 
+import type { KeepFormState } from "@/components/keep-form";
 import { cancelByBuyer, db, defaultProviders, DomainError, getOrderForLink, PROOF_MAX_BYTES, PROOF_MAX_FILES, requestPaymentCheck, resolveBuyerOrder, retryOrderPayment, submitRefundDestination, submitReview, unlinkProofFile, uploadPaymentProof, writeProofFile } from "@bukalaris/db";
 import { savedAt, userError, withError } from "@/lib/errors";
 import { clientIp, servesStore } from "@/lib/storefront";
@@ -27,8 +28,11 @@ export async function submitRefundDestinationAction(token: string, f: FormData) 
 
 /** One buyer action on the signed one-order page. The verified link is the only authority (as for the refund destination). `done` and `failed`: where on the page the answer shows. */
 async function byLink(token: string, op: (ref: { storeId: number; orderId: number }, ip: string | undefined) => Promise<unknown>, done: () => string, failed = "") {
-  const back = `/o/${token}`;
-  let error: string | undefined;
+  const error = await refusal(token, op);
+  redirect(error ? withError(`/o/${token}${failed}`, error) : done());
+}
+/** The same action without the redirect: what it refused with, for a form that keeps what was typed. */
+async function refusal(token: string, op: (ref: { storeId: number; orderId: number }, ip: string | undefined) => Promise<unknown>) {
   try {
     // A store host accepts only its own store's link (T-103), with the same answer as an invalid link.
     const o = await getOrderForLink(db(), token);
@@ -36,9 +40,8 @@ async function byLink(token: string, op: (ref: { storeId: number; orderId: numbe
     if (!ref) throw new DomainError("not_found", "Tautan tidak valid atau sudah kedaluwarsa.");
     await op(ref, await clientIp());
   } catch (err) {
-    error = userError(err);
+    return userError(err);
   }
-  redirect(error ? withError(`${back}${failed}`, error) : done());
 }
 /**
  * T-106: "check now" and "new instruction". The services re-check the order state, RL-PAY-RECHECK and the method rules, and never call the
@@ -57,8 +60,10 @@ export async function cancelByLinkAction(token: string, f: FormData) {
 }
 
 /** T-170: the buyer's review of one line. The service checks RL-REVIEW, that the order is completed and real, and that the line belongs to it. */
-export async function reviewByLinkAction(token: string, variantId: number, f: FormData) {
-  await byLink(token, (ref, ip) => submitReview(db(), ref, { variantId, rating: f.get("rating"), body: text(f, "body") }, { clientIp: ip }), () => savedAt(`/o/${token}`, "ulasan").replace("?", "?untuk=ulasan&"), "?untuk=ulasan#ulasan");
+export async function reviewByLinkAction(token: string, variantId: number, _prev: KeepFormState, f: FormData): Promise<KeepFormState> {
+  const error = await refusal(token, (ref, ip) => submitReview(db(), ref, { variantId, rating: f.get("rating"), body: text(f, "body") }, { clientIp: ip }));
+  if (error) return { error };
+  redirect(savedAt(`/o/${token}`, "ulasan").replace("?", "?untuk=ulasan&"));
 }
 
 /**

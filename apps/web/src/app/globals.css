@@ -1155,7 +1155,8 @@ div.sf-card-img {
   --sf-gap-x: 1rem;
   --sf-gap-y: 1.5rem;
   --sf-card-gap: 0.5rem;
-  --sf-head: 3.75rem; /* the sticky header's height on one line: what sticks under it starts here */
+  --sf-head: 3.75rem; /* the header's height on one line, at the top of the page */
+  --sf-cut: 0px; /* how much of it leaves with the page (below) */
   --sf-main-pt: 1.25rem;
   --sale: var(--destructive); /* prices of a sale and the ground under it */
 }
@@ -1189,6 +1190,70 @@ div.sf-card-img {
 }
 .sf [aria-label="Jalur halaman"] svg {
   margin-left: -0.375rem; /* the arrow, not its box, stands on the margin */
+}
+.sf-shell > * {
+  --sf-under: calc(var(--sf-head) - var(--sf-cut)); /* where the stuck header ends: what sticks under it starts here */
+}
+
+/* Once the page moves, the header is lower and the logo smaller. The header sticks with its upper edge outside the page, so its box never changes and
+   nothing under it moves; what is in it sinks back to the middle and the logo shrinks with the first 1.5rem of scrolling. No script. Without scroll
+   timelines (Firefox, older Safari) the header stays as tall as at the top. */
+@supports (animation-timeline: scroll()) and (timeline-scope: --a) {
+  .sf-shell {
+    --sf-cut: 0.75rem;
+    --sf-sink: 0.375rem;
+    --sf-logo: 0.75;
+    timeline-scope: --sf-announce;
+  }
+  .sf .sf-header {
+    top: calc(var(--sf-cut) * -1);
+  }
+  .sf-announce {
+    view-timeline: --sf-announce block;
+  }
+  /* The menu's words and not the menu: a moved box would take its open part with it. */
+  .sf-header-bar > *,
+  [data-menu="inline"] .sf-nav-list > li > a,
+  [data-menu="inline"] .sf-nav-list summary,
+  .sf-header .sf-brand img,
+  .sf-header .sf-brand img + span {
+    animation: sf-sink linear both;
+    animation-timeline: scroll();
+    animation-range: 0 1.5rem;
+  }
+  /* A line above the header leaves first; the header starts when it is gone. */
+  .sf-shell:has(> .sf-announce) :is(.sf-header-bar > *, [data-menu="inline"] .sf-nav-list > li > a, [data-menu="inline"] .sf-nav-list summary, .sf-brand img, .sf-brand img + span) {
+    animation-timeline: --sf-announce;
+    animation-range: exit 100% exit calc(100% + 1.5rem);
+  }
+  .sf-header .sf-brand img {
+    transform-origin: left center;
+    animation-name: sf-shrink;
+  }
+  /* The name follows the edge of the smaller mark. */
+  .sf-header .sf-brand img + span {
+    animation-name: sf-follow;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .sf-header * {
+      animation-timing-function: step-end !important;
+    }
+  }
+}
+@keyframes sf-sink {
+  to {
+    translate: 0 var(--sf-sink);
+  }
+}
+@keyframes sf-shrink {
+  to {
+    scale: var(--sf-logo);
+  }
+}
+@keyframes sf-follow {
+  to {
+    translate: calc(var(--logo-ratio, 1) * var(--logo-h, 2rem) * (var(--sf-logo) - 1));
+  }
 }
 /* A 40 px logo then stays inside the 44 px row, which `--sf-head` counts on. */
 .sf .sf-brand {
@@ -1258,6 +1323,13 @@ div.sf-card-img {
   }
   .sf .sf-shell:has([data-home]) > * {
     --sf-head: 6.8125rem;
+  }
+  /* The field has its own line under the name and stays where it is. */
+  .sf .sf-shell:has([data-home]) .sf-header-bar > * {
+    --sf-sink: 0.25rem;
+  }
+  .sf .sf-shell:has([data-home]) .sf-header-bar > .sf-header-search {
+    --sf-sink: 0px;
   }
   .sf .sf-shell:has([data-home]) .sf-header-bar {
     flex-wrap: wrap;

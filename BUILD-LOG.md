@@ -3679,6 +3679,13 @@ the one failure was the sign-in limit above. Screens were read at 320 px and des
 - No independent review was run (R2).
 - Found on staging after the reset: half of the opened product pages showed "Terjadi gangguan" in the browser while the server answered 200 (54 of 108 loads; always the same products). Cause: `scripts/staging-gateway.mjs` replaced `http://localhost:3630` inside a long text row of React (the product JSON-LD, over 1,024 bytes once a product has reviews with words) and left the stated byte length as it was, so the browser lost the next row. Only staging has this gateway; the live site does not. The gateway now reads the rows and counts the length again; the new test in `staging-gateway.test.mjs` fails with the old behaviour (9 passed). `staging.sh up` now also recreates the gateway: its script is a mounted file, and compose left the old one running after an update.
 
+## 2027-01-01 — T-216 and T-235: sticky store header and small findings
+
+- The store header gets lower with a smaller logo once it sticks (owner's phone test; the list is closed, later findings get their own PR).
+- `/admin/stores/new` says "Alamat link"; the page of an invalid order link has a way on and no icon disc; the review form keeps what was typed when refused; a name of 188 characters without a space no longer widens the product page (was 2,272 px too wide at 320), the menu editor or a landing page.
+- The stale "dan kodenya" of the affiliate page was already gone on `main`.
+- Checked: the new and touched browser specs on desktop and 320 px; screenshots at 320, 390 and 1366. No independent review was run.
+
 ## 2027-01-02 — T-243: public site polish (built by AGY, reviewed here)
 
 - Seven public pages: calmer hero, animated order and money diagrams, two-tone inline SVG icons with hover, focus and tap states, character sheets for the cast and six new illustrations. No new dependency, no style attribute, motion off under reduced motion.

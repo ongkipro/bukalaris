@@ -300,7 +300,7 @@ test("stores: create and suspend with and without a verification record; history
   // Create (the creation by staff is the approval) with no verification record at all.
   const slug = `uji-${tag(info)}-${Date.now().toString(36)}`;
   await page.goto("/admin/stores/new");
-  await page.getByLabel("Slug").fill(slug);
+  await page.getByLabel("Alamat link").fill(slug);
   await page.getByLabel("Nama toko").fill("Toko Uji Tata Kelola");
   await page.getByLabel("Email pemilik").fill(owner);
   await page.getByRole("button", { name: /Buat toko|Simpan|Tambah/ }).click();

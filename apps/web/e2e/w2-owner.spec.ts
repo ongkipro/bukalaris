@@ -401,7 +401,7 @@ test("T-198: a store is created with a VIP request, and a request without a reas
   await login(page, "admin@bukalaris.local", "/admin");
   await page.goto("/admin/stores/new");
   await page.getByLabel("Nama toko").fill(`Toko Baru VIP ${u}`);
-  await page.getByLabel("Slug").fill(`w2n-${u}`);
+  await page.getByLabel("Alamat link").fill(`w2n-${u}`);
   await page.getByLabel("Email pemilik").fill(`w2n-${u}@example.com`);
   await page.locator("summary", { hasText: "Toko VIP, gratis" }).click();
   const fields = page.getByTestId("new-store-vip");

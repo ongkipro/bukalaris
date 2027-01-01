@@ -33,7 +33,7 @@ export const galeri: StoreTheme = {
     <div className="flex flex-col gap-(--sf-section)">
       <article className="contents @3xl:mx-auto @3xl:grid @3xl:w-full @3xl:max-w-[66rem] @3xl:grid-cols-2 @3xl:items-start @3xl:gap-x-8 @5xl:gap-x-12">
         {p.tracking}
-        <div className="sf-photo relative -mb-3 grid gap-2 @3xl:sticky @3xl:top-[calc(var(--sf-head)+1rem)] @3xl:mb-0">
+        <div className="sf-photo relative -mb-3 grid gap-2 @3xl:sticky @3xl:top-[calc(var(--sf-under)+1rem)] @3xl:mb-0">
           {p.breadcrumb}
           <PhotoSwipe {...p} />
         </div>

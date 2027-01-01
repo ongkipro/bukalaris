@@ -161,7 +161,7 @@ test("an invited seller sets the store up from the checklist, sells by COD and s
     await operator.goto("/admin/stores");
     await operator.getByRole("link", { name: "Buat toko", exact: true }).click();
     await operator.getByLabel("Nama toko").fill(shop.name);
-    await operator.getByLabel("Slug").fill(shop.slug);
+    await operator.getByLabel("Alamat link").fill(shop.slug);
     await operator.getByLabel("Email pemilik").fill(shop.email);
     await operator.getByRole("button", { name: "Buat toko" }).click();
     await expect(status(operator)).toHaveText("Toko dibuat. Undangan dikirim ke email pemilik.");
