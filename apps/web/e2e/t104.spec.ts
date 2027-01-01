@@ -37,7 +37,7 @@ function codes(page: Page, secret: string) {
     }
   };
 }
-const status = (page: Page) => page.getByRole("main").getByRole("status");
+const status = (page: Page) => page.getByRole("main").getByRole("status").and(page.locator(":not(.loading-late)"));
 const alert = (page: Page) => page.locator("p[role=alert]");
 
 test("seller connects, replaces, checks and removes the store's own provider keys with a step-up; no key reaches the browser, the logs, the audit rows or the mail", async ({ page }, info) => {

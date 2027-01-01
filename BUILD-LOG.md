@@ -3588,3 +3588,51 @@ the one failure was the sign-in limit above. Screens were read at 320 px and des
 - `scripts/check-partner-exposure.mjs` runs in `pnpm map:check` and stops the detail from coming back; it failed on a planted word before it was trusted.
 - A late job of the three retired kinds ends without an effect, so a worker of the version before cannot leave a failing one.
 - On the `main` that holds #107: t239, t48, t104, t238, jobs, scheduler and rls: 199 passed; typecheck, lint, map, migrations and codemap checks passed.
+- #109 (`66d65ad7`) merged with all eight checks green and installed on staging, data kept, 77 migrations, no change in the shipping accounts. The buyer trial on a phone width and the probe of eight store addresses passed.
+
+## 2027-01-01 — A store asks for its Mengantar account, part 1: database, services, worker (T-241, ADR-0018)
+
+- Migration `0077_t241_mengantar_request`, `shipping/account-request.ts`, `shipping/mengantar/account-port.ts` (a neutral port and an in-memory fake that refuses to run in production), JOB-48, and one new rule in the paste path. No screen, no route, no switch screen, no real adapter, no provider call.
+- What a request sends is fixed by the row: the database makes the external id, and name, e-mail and phone live in the append-only consent. The state is `unknown` before a call leaves, so a crash after it is not read as "not sent".
+- `provider_account_guard` binds a requested key to its request for every login, the superuser included. It also stops the worker login from connecting a key it calls a pasted one; the re-seal of existing keys goes on as before.
+- Broken once on purpose, each time a named test of `t241-mengantar-request.test.ts` failed, and each file restored byte for byte (SHA-256 compared):
+  - `partner_request_needs_owner_step_up`: the service not consuming the proof (the database then refused every request, so nearly all tests failed); the subject of a pasted key accepted; the database not asking for a consumed proof; the database not comparing the verified e-mail.
+  - `only the owner's verified e-mail is used`: an unverified address accepted.
+  - `double_submit_creates_one_registration`: no look at the open request; no lease; `unknown` not written first.
+  - `partner_key_is_bound_to_the_requesting_store`: the found account not compared; an account of another store not checked.
+  - `worker_cannot_seal_without_consent`: no request asked for; the request of another store; of another environment; a key labelled as pasted; a pasted key replaced.
+  - `the re-seal keeps the requested key`: a removed key sealed again by the old request.
+  - `consent is append-only`: a new external id on a row. `unknown_registration_reuses_identity`: no lookup after `unknown`.
+  - `late_result_cannot_replace_pasted_key` and the two paste tests: the paste not closing the request. `an answer of an older round is dropped`: the generation, then the account revision, not compared.
+  - `partner_calls_stay_closed` and `the entry gate alone`: the switch, the stop, the gate, a suspended store, the fake beside a real connection, the fake in production.
+  - `a refusal of Bukalaris itself`: the stop not written; the attempt counted. `a wait the provider asks for`: the wait ignored. `cancel works only before the first call`, `an owner who is no longer the owner`, `partner_key_stays_sealed` (the provider's text logged), `the seller login reads neutral columns only` (the account id granted; staff shown the request).
+  - The first version of the "pasted key replaced" test passed with the rule removed, because another rule refused first. It now brings a valid request, and fails without the rule.
+- The migration on a copy of the staging database (73 migrations, 6 stores, 626 orders, 16 shipping accounts): 77 migrations afterwards, every table with the same number of rows, two new empty tables, every account `own_key`, a planted waiting `shipping.account.provision` job gone. The copy was dropped.
+- Changed after reading it once more: the first build refused a pasted key while the outcome of a request was `unknown`. That went against ADR-0018 decision 2 (pasting never depends on this feature), and a job that had used its attempts would have locked the store out. A pasted key now closes a request in any state, the late answer is dropped, and the audit keeps the state the request left.
+- Independent review of part 1 (`ai-ask review claude`, one pass over a diff without the fake, the schema and the test bodies, 2027-01-01): changes required. Repaired, each with a test that failed when the rule was taken out:
+  - the worker login could overwrite, move or remove a stored key: it can only re-seal it now. The database cannot see that the text inside is the same;
+  - one step-up could stand behind two requests of one transaction;
+  - the seller login could close a request without a pasted key, which made room for a second account;
+  - an owner who left after a lost answer could still get an account: none is opened now, one that exists waits for a person, and the owner is checked again when the key is written;
+  - the version before could not replace a requested key by a pasted one;
+  - an unexpected error reached the job with its text; an account id that cannot be stored was used; a request that waits for a person blocked the other environment; an old answer could stop every store again.
+- Not changed: the check on `store_shipping_account` is added without `NOT VALID`, because the table has a few rows per store and the migration is one transaction. An active own account always has a key and an inactive one never (`shipping_account_seller_chk`), so the two ways to ask do not differ. A key that stays when only the environment changes keeps its origin.
+- An owner who changes the login e-mail while a request runs has to ask again: the consent named the old address.
+- Second independent pass on part 1 (owner's word, same route, three packets that together hold every code and test file, 2027-01-01): changes required in each. Repaired, each with a test that failed when the rule was taken out (16 rules):
+  - the worker login could take the proof, the ring key id or the fingerprint off a stored key;
+  - the database let a request skip `unknown`, lower its attempts to look cancellable, or leave `restricted` for a state that makes room for a second account;
+  - two stores told the same account at the same moment ended in an error and a held lease; an account found after the owner left was not kept on record;
+  - an owner or a store that changed during the calls ended in an error instead of a clear state;
+  - tests were missing for a changed or unverified e-mail, the database rules from every login, two workers at the same moment, an account the lookup does not show, requests under way while a switch is off, and personal data in logs; some passed for another reason than they said.
+- Not changed: an account row cannot change its kind (`shipping_account_guard`), a store's own account is active exactly when it holds a key, step-up proofs are never deleted, the test setup undoes changed settings after each test, and the fake never meets a production connection because there is none that is fake. Known limit: the seller login can close a request with any step-up of the key page, also the one that removes a key; only the service ties it to a pasted key.
+- Third pass, limited to the repairs of the database guard and the service with their tests (owner's word, same route, one packet, 2027-01-01): changes required. Repaired, each with a test that failed when the rule was taken out (9 rules):
+  - a requested key was checked at the provider before the store and its owner were asked again; they are asked before the key is used and once more where it is stored;
+  - a request could hold an account and still say `unknown` or `queued`; the service never wrote that, the database refuses it now;
+  - for an owner who had left, an account that another store has from before was written down as `owner_changed` and kept on this store; it is `account_conflict` and not kept;
+  - three tests were weak: the missing insert right of the worker login (asked of the grants now), a paste by the version before after a removal, and the two stores with one account (both writes now wait for the same lock, so the index has to decide).
+- One finding did not hold: that the worker login could remove a key by leaving its hint. `shipping_account_seller_chk` and `shipping_account_sealed_chk` refuse that row; two tests show it now.
+- The first try to break the insert right proved nothing: the test setup builds the database again from the migrations, so a right granted by hand was gone. Broken in the migration itself, the test failed.
+- t241, t48, t104, t105, t133, t134, t239, jobs, scheduler, rls and isolation: 283 passed. The repairs of the third pass were not reviewed again. The owner decided to merge without a fourth pass; a full review is repeated before a live partner transport is installed.
+- The final `0077` on a fresh copy of the staging data (73 migrations, 626 orders, 16 shipping accounts): 78 migrations afterwards, orders and accounts unchanged, every account `own_key`, no constraint left unvalidated. The copy was dropped.
+- Full database suite on this branch: 207 files, 3,249 tests passed.
+- The first CI run of #110 failed in `t48` at 320 px: for a moment the page held the success message and the loading skeleton, both with the role `status`, and the test asks for one. Not caused by this task. Eleven browser specs asked the same way; they leave the skeleton out now and check the same text. Those specs passed again (20 passed, 2 skipped by their own condition).

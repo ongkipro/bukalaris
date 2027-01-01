@@ -153,12 +153,15 @@ GRANT SELECT ON "store_bank_transfer" TO bukalaris_platform;--> statement-breakp
 GRANT SELECT, UPDATE ON "store_courier_rule" TO bukalaris_platform;--> statement-breakpoint
 GRANT SELECT, UPDATE ON "store_domain" TO bukalaris_platform;--> statement-breakpoint
 GRANT SELECT, INSERT, UPDATE ON "store_invitation" TO bukalaris_platform;--> statement-breakpoint
+GRANT SELECT ON "store_mengantar_consent" TO bukalaris_platform;--> statement-breakpoint
+GRANT SELECT, UPDATE ON "store_mengantar_request" TO bukalaris_platform;--> statement-breakpoint
 GRANT SELECT, INSERT ON "store_note" TO bukalaris_platform;--> statement-breakpoint
 GRANT SELECT ON "store_payment_account" TO bukalaris_platform;--> statement-breakpoint
 GRANT UPDATE ("key_fingerprint", "key_id", "sealed_at", "sealed_key") ON "store_payment_account" TO bukalaris_platform;--> statement-breakpoint
 GRANT SELECT ON "store_pickup_area" TO bukalaris_platform;--> statement-breakpoint
 GRANT SELECT, INSERT ON "store_risk_ack" TO bukalaris_platform;--> statement-breakpoint
 GRANT SELECT, UPDATE ON "store_shipping_account" TO bukalaris_platform;--> statement-breakpoint
+GRANT INSERT ("environment", "external_user_id", "kind", "status", "store_id") ON "store_shipping_account" TO bukalaris_platform;--> statement-breakpoint
 GRANT SELECT ON "store_shipping_setting" TO bukalaris_platform;--> statement-breakpoint
 GRANT SELECT, INSERT, UPDATE ON "store_shipping_sync" TO bukalaris_platform;--> statement-breakpoint
 GRANT SELECT ON "store_step_up_proof" TO bukalaris_platform;--> statement-breakpoint

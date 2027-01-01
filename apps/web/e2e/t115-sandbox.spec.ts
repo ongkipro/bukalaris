@@ -38,14 +38,14 @@ test("sandbox: dedicated-account check, webhook secret, simulated ON DELIVERY an
   const termsForm = page.getByRole("form", { name: "Setujui syarat penjual" });
   await termsForm.getByRole("checkbox").check();
   await termsForm.getByRole("button", { name: "Setujui syarat penjual" }).click();
-  await expect(page.getByRole("main").getByRole("status")).toContainText("Persetujuan syarat penjual tercatat");
+  await expect(page.getByRole("main").getByRole("status").and(page.locator(":not(.loading-late)"))).toContainText("Persetujuan syarat penjual tercatat");
   await openStep(page, "mengantar");
   const key = page.getByRole("form", { name: "Simpan kunci Mengantar" });
   await key.getByLabel("Lingkungan").selectOption("sandbox");
   await key.getByLabel("Kunci API").fill(process.env.MENGANTAR_SANDBOX_TEST_KEY!);
   await key.getByLabel(/Kode verifikasi/).fill(totp(secret, Date.now() + 30_000));
   await key.getByRole("button", { name: "Simpan dan cek" }).click();
-  await expect(page.getByRole("main").getByRole("status")).toContainText("Kunci lolos pengecekan");
+  await expect(page.getByRole("main").getByRole("status").and(page.locator(":not(.loading-late)"))).toContainText("Kunci lolos pengecekan");
   await page.goto("/seller/shipping/account");
   const dedicated = page.getByRole("form", { name: "Konfirmasi akun khusus" });
   await dedicated.getByRole("checkbox").check();

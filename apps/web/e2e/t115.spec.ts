@@ -50,7 +50,7 @@ function codes(page: Page, secret: string) {
     }
   };
 }
-const status = (page: Page) => page.getByRole("main").getByRole("status");
+const status = (page: Page) => page.getByRole("main").getByRole("status").and(page.locator(":not(.loading-late)"));
 const alert = (page: Page) => page.locator("p[role=alert]");
 const PAGE = "/seller/shipping/account";
 const reloadUntil = (page: Page, path: string, testId: string, text: string | RegExp) =>

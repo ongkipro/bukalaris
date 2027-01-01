@@ -73,7 +73,7 @@ const orderLink = (orderId: number) => {
   const secret = process.env.ORDER_LINK_SECRET!;
   return `/o/${orderId}.${exp}.${createHmac("sha256", secret).update(`order-link:${orderId}.${exp}`).digest("base64url")}`;
 };
-const status = (page: Page) => page.getByRole("main").getByRole("status");
+const status = (page: Page) => page.getByRole("main").getByRole("status").and(page.locator(":not(.loading-late)"));
 const digits = async (page: Page, testId: string) => Number((await page.getByTestId(testId).first().textContent())!.replace(/\D/g, ""));
 const untilInstruction = (page: Page) =>
   expect.poll(async () => { await page.reload(); return page.getByTestId("payment-instruction").count(); }, { timeout: 30_000, intervals: [500, 1000] }).toBe(1);

@@ -84,8 +84,8 @@ docs/*
 | `packages/*` | 1 |
 | `packages/db/*` | 9 |
 | `packages/db/src/*` | 26 |
-| `packages/db/src/*/*` | 210 |
-| `packages/db/src/*/*/*.ts` | 59 |
+| `packages/db/src/*/*` | 211 |
+| `packages/db/src/*/*/*.ts` | 60 |
 | `packages/db/docker/*` | 3 |
 | `scripts/*` | 22 |
 | `docs/*` | 33 |
@@ -383,6 +383,8 @@ docs/*
 - [packages/db/src/shipping/accounts.ts](packages/db/src/shipping/accounts.ts): allowlisted shipping-account DTOs, the choice of the account an order ships on, the console's account list and the re-seal of stored keys. Nothing here opens an account (T-240, ADR-0018).
 - [packages/db/src/shipping/policy.ts](packages/db/src/shipping/policy.ts): Owner console shipping discount, disabled cashback drafts, and courier service policy management gated by `shipping.manage` and four-eyes.
 - [packages/db/src/shipping/reconciliation.ts](packages/db/src/shipping/reconciliation.ts): Owner console COD reconciliation counts grouped by frozen provider account (legacy platform-held flow, gated by `payouts.reconcile`).
+- [packages/db/src/shipping/account-request.ts](packages/db/src/shipping/account-request.ts): a store owner's request for a Mengantar account (T-241, ADR-0018): `requestMengantarAccount`, `mengantarAccountRequest`, `cancelMengantarRequest`, the paste path's `closeForPaste`, and the worker round `runMengantarRequest`.
+- [packages/db/src/shipping/mengantar/account-port.ts](packages/db/src/shipping/mengantar/account-port.ts): neutral port for opening an account, and its in-memory fake, which refuses to run in production. The real adapter is not in this repository.
 - [packages/db/src/shipping/mengantar](packages/db/src/shipping/mengantar): server-only Mengantar HTTP client, schemas, entry gate, and legacy platform/Partner adapters; never import in browser code.
 - [packages/db/src/shipping/mengantar/fake.ts](packages/db/src/shipping/mengantar/fake.ts): documented provider error answers given through the real client and adapter, for local runs and tests.
 - [packages/db/src/shipping/mengantar/index.ts](packages/db/src/shipping/mengantar/index.ts): server-only barrel re-exporting Mengantar client, adapter, booking, gate, and partner modules.
@@ -652,7 +654,7 @@ docs/*
 - [packages/db/src/promotions/schema-promotions.ts](packages/db/src/promotions/schema-promotions.ts): `discount`, buyer usage counters, `flash_sale`, `flash_sale_item`, `promo_hub`, and immutable redemption tables.
 - [packages/db/src/payments/schema-payments.ts](packages/db/src/payments/schema-payments.ts): `store_payment_account`, `payment_attempt`, callbacks, observations, bank-transfer accounts/confirmations/proofs, and anomaly tables.
 - [packages/db/src/shipping/schema-shipping.ts](packages/db/src/shipping/schema-shipping.ts): `shipping_margin_rule`, `store_pickup_area`, `store_courier_rule`, `store_shipping_setting`, `shipping_area`, and `provider_live_setting` tables.
-- [packages/db/src/shipping/schema-accounts.ts](packages/db/src/shipping/schema-accounts.ts): `store_shipping_account` (seller-owned and legacy Partner bindings), `shipping_control`, `cashback_rule`, partner budget, and dispatch lease tables.
+- [packages/db/src/shipping/schema-accounts.ts](packages/db/src/shipping/schema-accounts.ts): `store_shipping_account` (seller-owned and legacy Partner bindings), `store_mengantar_consent` and `store_mengantar_request` (T-241), `shipping_control`, `cashback_rule`, partner budget, and dispatch lease tables.
 - [packages/db/src/shipping/schema-fulfillment.ts](packages/db/src/shipping/schema-fulfillment.ts): `shipment` and `shipment_status_event` (booking state, waybill, provider figures, parcel timeline), `shipping_webhook_event` (a verified delivery is stored, never applied: it only asks for a tracking read), `shipping_foreign_parcel` (parcels Bukalaris did not create, listed and never imported) and `store_shipping_sync` (the store's link with its Mengantar account).
 - [packages/db/src/billing/schema-billing.ts](packages/db/src/billing/schema-billing.ts): tables of the store subscription. One live invoice per period across terms is an exclusion constraint in migration 0054, not in this file. `subscription_plan` (prices of the four terms), `store_subscription`, `subscription_invoice`, payment attempt, callback, event, notice and control tables, `store_vip`, `subscription_transfer_claim`, `subscription_transfer_correction`, `subscription_faktur`, the append-only `billing_transfer_account` and `subscription_price_schedule`.
 - [packages/db/src/ledger/schema-ledger.ts](packages/db/src/ledger/schema-ledger.ts): `order_financials`, append-only `ledger_entry`, `payout`, `refund`, reconciliation batch, and `payout_control` tables (legacy platform-held flow).
@@ -884,7 +886,7 @@ Route-by-route inventory, service links, capabilities, and status live in the co
 - [packages/db/src/ops/jobs/notice-mail.ts](packages/db/src/ops/jobs/notice-mail.ts): `notice.mail` (T-207): mails a platform notice (email pengumuman) once to each owner of an active store, in batches from the moment it starts; stops when the notice ends.
 - [packages/db/src/ops/jobs/retention.ts](packages/db/src/ops/jobs/retention.ts): how long each kind of data is kept. Two are deleted from the first day, 90 days set by migration: `payment_proof` files and `transfer_claim_sender` names, both by `cleanup.ts`. The other classes delete nothing until an operator sets a period on `/admin/ops`, never under `retentionMinimum`; `audit_log` and `access_event` cannot get one.
 - [packages/db/src/payments/jobs.ts](packages/db/src/payments/jobs.ts): worker-only registration of AutoLaris instruction creation, verify-by-pull, advice polling, callback redaction, and payment-credential reseal schedules.
-- [packages/db/src/shipping/jobs.ts](packages/db/src/shipping/jobs.ts): worker-only registration of shipping credential reseal, Mengantar parcel/account sync, and legacy Partner recovery jobs.
+- [packages/db/src/shipping/jobs.ts](packages/db/src/shipping/jobs.ts): worker-only registration of shipping credential reseal, Mengantar parcel/account sync, and the job of one account request (T-241).
 - [packages/db/src/billing/jobs.ts](packages/db/src/billing/jobs.ts): worker-only registration of subscription payment instruction/verify handlers and the hourly `billing.cycle` periodic schedule.
 - [packages/db/src/affiliate/jobs.ts](packages/db/src/affiliate/jobs.ts): worker-only registration of `affiliate.catalog.project`, offer stock sync, and payable commission release jobs.
 - [packages/db/src/buyer/jobs.ts](packages/db/src/buyer/jobs.ts): `buyer.resolve` outbox kind enqueued at checkout and consumed on the platform pool to link global buyer identities.

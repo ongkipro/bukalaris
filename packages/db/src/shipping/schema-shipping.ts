@@ -116,6 +116,10 @@ export const providerLiveSetting = pgTable(
     sandboxPassNote: text("sandbox_pass_note"),
     sandboxPassBy: text("sandbox_pass_by"),
     productionEnabled: boolean("production_enabled").notNull().default(false),
+    /** T-241 (ADR-0018 decision 10): a store may ask for a Mengantar account; off by default, separate from `production_enabled`. */
+    accountRequestsOpen: boolean("account_requests_open").notNull().default(false),
+    /** Set by the worker when the provider refuses Bukalaris itself: every open request then waits until it is cleared. */
+    accountRequestsBlockedAt: timestamp("account_requests_blocked_at", { withTimezone: true }),
     revision: integer("revision").notNull().default(0),
     updatedBy: text("updated_by").notNull(),
     updatedAt: updatedAt(),

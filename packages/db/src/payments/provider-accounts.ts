@@ -1,7 +1,7 @@
 import { timingSafeEqual } from "node:crypto";
 import { and, eq, inArray, sql } from "drizzle-orm";
 import { z } from "zod";
-import type { Executor, Tx } from "../client.ts";
+import type { Db, Executor, Tx } from "../client.ts";
 import { consumeSellerStepUp } from "../ledger/stepup.ts";
 import { cutoverError } from "../ledger/boundary.ts";
 import { dbMailer } from "../platform/accounts.ts";
@@ -15,6 +15,7 @@ import { enforceLimits } from "../seller/commerce/checkout.ts";
 import { keyFingerprint, keyHint, sealCredential, unsealCredential, type CredentialPurpose } from "../shipping/credentials.ts";
 import { PROVIDER_ENVIRONMENTS, storeShippingAccount, type ProviderEnvironment } from "../shipping/schema-accounts.ts";
 import { storeShippingSync } from "../shipping/schema-fulfillment.ts";
+import { assertRequesterCurrent, closeForPaste } from "../shipping/account-request.ts";
 import { fakeAutoLaris } from "./fake.ts";
 import { gatewayEnabled } from "./gateway.ts";
 import { FAKE_AREAS, fakeMengantar } from "./providers.ts";
@@ -316,20 +317,26 @@ const limitCheck = (scope: SellerScope) => enforceLimits(scope.exec, [{ key: `pr
 const ENV_LABEL: Record<ProviderEnvironment, string> = { sandbox: "sandbox", production: "produksi" };
 
 /** Insert the store's (empty) account row when it does not exist yet, then lock it. The key is written by the caller in the same transaction. */
-async function lockedAccount(tx: Tx, storeId: number, provider: Provider, environment: ProviderEnvironment): Promise<AccountRow> {
+export async function lockedAccount(tx: Tx, storeId: number, provider: Provider, environment: ProviderEnvironment): Promise<AccountRow> {
   // Explicit column lists: the application role holds INSERT on exactly these columns (migration 0018).
   if (provider === "mengantar") await tx.execute(sql`insert into public.store_shipping_account (store_id, kind, status, external_user_id, environment) values (${storeId}, 'seller_owned', 'needs_key', ${`store:${storeId}`}, ${environment}) on conflict (store_id, kind) do nothing`);
   else await tx.execute(sql`insert into public.store_payment_account (store_id, environment, status) values (${storeId}, ${environment}, 'needs_key') on conflict (store_id) do nothing`);
   return (await readAccount(tx, storeId, provider, true))!;
 }
 
-async function auditAndNotify(tx: Tx, scope: SellerScope, provider: Provider, change: "connect" | "replace" | "environment" | "remove", environment: ProviderEnvironment, fingerprint: string) {
-  await tx.insert(auditLog).values({ storeId: scope.storeId, actorUserId: scope.userId, actorCapability: "integrations.manage", action: `provider.key.${change}`, subjectKind: "provider_account", subjectId: provider, accessLevel: "write", outcome: "allowed", reason: `environment=${environment}; fingerprint=${fingerprint}` });
+async function auditAndNotify(tx: Tx, scope: Pick<SellerScope, "storeId" | "storeName" | "userId">, provider: Provider, change: "connect" | "replace" | "environment" | "remove", environment: ProviderEnvironment, fingerprint: string, opened?: { email: string }) {
+  await tx.insert(auditLog).values({ storeId: scope.storeId, actorUserId: scope.userId, actorCapability: "integrations.manage", action: `provider.key.${change}`, subjectKind: "provider_account", subjectId: provider, accessLevel: "write", outcome: "allowed", reason: `environment=${environment}; fingerprint=${fingerprint}${opened ? "; via=request" : ""}` });
   const [me] = await tx.select({ email: user.email }).from(user).where(eq(user.id, scope.userId));
   const owners = await tx.select({ email: user.email }).from(membership).innerJoin(user, eq(user.id, membership.userId)).where(and(eq(membership.storeId, scope.storeId), eq(membership.role, "owner")));
   const what = { connect: "dihubungkan", replace: "diganti", environment: `dipindah ke lingkungan ${ENV_LABEL[environment]}`, remove: "dihapus" }[change];
   for (const to of new Set(owners.map((o) => o.email))) {
-    await dbMailer(tx).send({
+    // T-241: the owner signs in at Mengantar with that address; Bukalaris never has a password, and the mail carries no key.
+    if (opened) await dbMailer(tx).send({
+      to,
+      subject: `Akun Mengantar toko ${scope.storeName} sudah dibuat`,
+      text: `Akun Mengantar toko ${scope.storeName} sudah dibuat atas permintaan ${me?.email ?? "pemilik toko"} dan terhubung ke Bukalaris (lingkungan: ${ENV_LABEL[environment]}). Akun itu terdaftar dengan email ${opened.email}. Untuk masuk pertama kali, buat kata sandi lewat pilihan lupa kata sandi di halaman masuk Mengantar, dengan email tersebut. Uang COD dan saldo ada di akun itu.\n\nBukan kamu? Segera ganti kata sandi akunmu, lalu cek Akun & rekening: ${surfaceOriginsFromEnv(process.env).appOrigin}/account/security`,
+    });
+    else await dbMailer(tx).send({
       to,
       subject: `Kunci ${PROVIDER_NAME[provider]} toko ${scope.storeName} ${change === "remove" ? "dihapus" : "diubah"}`,
       text: `Kunci API ${PROVIDER_NAME[provider]} toko ${scope.storeName} ${what} oleh ${me?.email ?? "pemilik toko"} (lingkungan: ${ENV_LABEL[environment]}). Isi kuncinya tidak pernah kami tampilkan atau kirim lewat email.\n\nBukan kamu? Segera ganti kata sandi akunmu, lalu cek Akun & rekening: ${surfaceOriginsFromEnv(process.env).appOrigin}/account/security`,
@@ -372,6 +379,7 @@ export async function saveProviderKey(scope: SellerScope, raw: unknown): Promise
   return withStore(scope.exec, scope.storeId, async (tx) => {
     await assertSellerTermsAccepted(tx, scope.storeId);
     await consumeSellerStepUp(tx, scope, input.proofId, { action: PROVIDER_KEY_ACTION, subjectId: provider });
+    if (provider === "mengantar") await closeForPaste(tx, scope); // T-241: a pasted key ends an open request for an account
     const row = await lockedAccount(tx, scope.storeId, provider, environment);
     // The account must still be the one read (and, for an empty key field, opened) before the check: a change saved meanwhile wins.
     if (row.revision !== (current?.revision ?? 0) || row.keyFingerprint !== (current?.keyFingerprint ?? null)) throw new DomainError("conflict", "Akun ini baru saja diubah di sesi lain. Muat ulang halaman lalu coba lagi; tidak ada yang diubah.");
@@ -386,10 +394,38 @@ export async function saveProviderKey(scope: SellerScope, raw: unknown): Promise
     const sealed = kept ? {} : { ...sealCredential(PURPOSE[provider], value, scope.storeId, row.id, SEAL_KIND[provider]), keyFingerprint: fingerprint, stepUpRef: input.proofId };
     const set = { ...sealed, environment, status: "active" as const, keyHint: keyHint(value), lastCheckedAt: sql`now()` as unknown as Date, lastResult: "ready", revision: sql`revision + 1` as unknown as number, updatedAt: sql`now()` as unknown as Date };
     const [saved] = provider === "mengantar"
-      ? await tx.update(SHIP).set({ ...set, ...(sameAccount ? {} : { pickupRegisteredAt: null }) }).where(and(eq(SHIP.storeId, scope.storeId), eq(SHIP.id, row.id))).returning(SHIP_COLUMNS)
+      ? await tx.update(SHIP).set({ ...set, ...(kept ? {} : { connectedVia: "own_key" as const }), ...(sameAccount ? {} : { pickupRegisteredAt: null }) }).where(and(eq(SHIP.storeId, scope.storeId), eq(SHIP.id, row.id))).returning(SHIP_COLUMNS)
       : await tx.update(PAY).set(set).where(and(eq(PAY.storeId, scope.storeId), eq(PAY.id, row.id))).returning(PAY_COLUMNS);
     await auditAndNotify(tx, scope, provider, change, environment, kept ? row.keyFingerprint! : fingerprint);
     return view(provider, saved);
+  }).catch((err: unknown) => {
+    throw cutoverError(err);
+  });
+}
+
+/**
+ * T-241 (ADR-0018): the key of an account the owner asked for, connected by the worker with the checks, audit and mail of a pasted key.
+ * `settle` finishes the request in the same transaction, and returns false when that request is no longer the one the answer belongs to. The
+ * account must still be the empty one read before the first call, so a late answer never replaces a key. `provider_account_guard` asks for the
+ * consent and the step-up again. A refusal is a DomainError with nothing stored.
+ */
+export async function connectRequestedKey(db: Db, r: { storeId: number; storeName: string; userId: string; environment: ProviderEnvironment; stepUpRef: string; accountRevision: number; email: string }, apiKey: string, settle: (tx: Tx) => Promise<boolean>): Promise<void> {
+  if (!KEY_RE.test(apiKey)) throw new DomainError("check_failed", CHECK_MESSAGE.INVALID_RESPONSE);
+  await withStore(db, r.storeId, (tx) => assertRequesterCurrent(tx, r)); // before the key is used at all; asked again below, where it is stored
+  const checked = await runCheck({ exec: db, storeId: r.storeId }, "mengantar", r.environment, apiKey);
+  if (!checked.ok) throw new DomainError("check_failed", CHECK_MESSAGE[checked.code]);
+  await (await import("../shipping/sync.ts")).assertDedicatedAccount({ exec: db, storeId: r.storeId }, r.environment, apiKey);
+  await withStore(db, r.storeId, async (tx) => {
+    if (!(await settle(tx))) throw new DomainError("conflict", "Permintaan ini sudah berubah.");
+    await assertRequesterCurrent(tx, r);
+    const row = await lockedAccount(tx, r.storeId, "mengantar", r.environment);
+    if (row.status === "active" || row.revision !== r.accountRevision) throw new DomainError("conflict", "Akun ini baru saja diubah.");
+    const fingerprint = keyFingerprint(PURPOSE.mengantar, apiKey);
+    await tx
+      .update(SHIP)
+      .set({ ...sealCredential(PURPOSE.mengantar, apiKey, r.storeId, row.id, SEAL_KIND.mengantar), keyFingerprint: fingerprint, keyHint: keyHint(apiKey), connectedVia: "request", stepUpRef: r.stepUpRef, environment: r.environment, status: "active", lastCheckedAt: sql`now()`, lastResult: "ready", revision: sql`revision + 1`, updatedAt: sql`now()`, pickupRegisteredAt: null })
+      .where(and(eq(SHIP.storeId, r.storeId), eq(SHIP.id, row.id)));
+    await auditAndNotify(tx, r, "mengantar", "connect", r.environment, fingerprint, { email: r.email });
   }).catch((err: unknown) => {
     throw cutoverError(err);
   });

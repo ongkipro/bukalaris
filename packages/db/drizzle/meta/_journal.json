@@ -540,6 +540,13 @@
       "when": 1798747982203,
       "tag": "0076_t239_no_auto_partner",
       "breakpoints": true
+    },
+    {
+      "idx": 77,
+      "version": "7",
+      "when": 1798770991424,
+      "tag": "0077_t241_mengantar_request",
+      "breakpoints": true
     }
   ]
 }

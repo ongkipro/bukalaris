@@ -89,7 +89,7 @@ const orderLink = (orderId: number) => {
   const secret = process.env.ORDER_LINK_SECRET!;
   return `/o/${orderId}.${exp}.${createHmac("sha256", secret).update(`order-link:${orderId}.${exp}`).digest("base64url")}`;
 };
-const status = (page: Page) => page.getByRole("main").getByRole("status");
+const status = (page: Page) => page.getByRole("main").getByRole("status").and(page.locator(":not(.loading-late)"));
 const rp = (n: number) => new RegExp(`Rp\\s?${n.toLocaleString("id-ID").replace(/\./g, "\\.")}`);
 
 test("seller-owned store: the order records the money and a refund made by the seller, finance and dashboard show collected amounts by method with no balance or payout, the buyer link shows the refund", async ({ page, browser }, info) => {

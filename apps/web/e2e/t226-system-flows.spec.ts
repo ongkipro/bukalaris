@@ -107,7 +107,7 @@ test("a refused redaction keeps its ticks and its reason", async ({ page }) => {
   await expect(reason).toHaveValue("Diminta pembeli lewat WhatsApp");
   await page.getByLabel(/Tetap hapus pesanan/).check();
   await page.getByRole("button", { name: "Hapus data terpilih" }).click();
-  await expect(page.getByRole("main").getByRole("status")).toContainText("Data kontak 1 pesanan dihapus permanen.");
+  await expect(page.getByRole("main").getByRole("status").and(page.locator(":not(.loading-late)"))).toContainText("Data kontak 1 pesanan dihapus permanen.");
 });
 
 test("a double click on the button of a confirm dialog sends the form once", async ({ page }) => {

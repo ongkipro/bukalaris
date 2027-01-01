@@ -28,19 +28,19 @@ test("sandbox: connect a seller test key, register a Jakarta pickup, quote, orde
   const termsForm = page.getByRole("form", { name: "Setujui syarat penjual" });
   await termsForm.getByRole("checkbox").check();
   await termsForm.getByRole("button", { name: "Setujui syarat penjual" }).click();
-  await expect(page.getByRole("main").getByRole("status")).toContainText("Persetujuan syarat penjual tercatat");
+  await expect(page.getByRole("main").getByRole("status").and(page.locator(":not(.loading-late)"))).toContainText("Persetujuan syarat penjual tercatat");
   await openStep(page, "mengantar");
   const form = page.getByRole("form", { name: "Simpan kunci Mengantar" });
   await form.getByLabel("Lingkungan").selectOption("sandbox");
   await form.getByLabel("Kunci API").fill(process.env.MENGANTAR_SANDBOX_TEST_KEY!);
   await form.getByLabel(/Kode verifikasi/).fill(totp(secret, Date.now() + 30_000));
   await form.getByRole("button", { name: "Simpan dan cek" }).click();
-  await expect(page.getByRole("main").getByRole("status")).toContainText("Kunci lolos pengecekan");
+  await expect(page.getByRole("main").getByRole("status").and(page.locator(":not(.loading-late)"))).toContainText("Kunci lolos pengecekan");
 
   // Then the pickup area in Jakarta, searched on the store's own sandbox key.
   await page.goto("/seller/shipping?q=gambir");
   await page.getByRole("list", { name: "Hasil pencarian area" }).getByRole("button").first().click();
-  await expect(page.getByRole("main").getByRole("status")).toHaveText("Tersimpan.");
+  await expect(page.getByRole("main").getByRole("status").and(page.locator(":not(.loading-late)"))).toHaveText("Tersimpan.");
   await page.goto("/seller/shipping");
   const pickup = page.getByRole("form", { name: "Alamat jemput" });
   await pickup.getByLabel("Alamat jemput lengkap").fill("Jl. Medan Merdeka Barat No. 1 (uji sandbox)");
@@ -57,7 +57,7 @@ test("sandbox: connect a seller test key, register a Jakarta pickup, quote, orde
   const couriers = page.getByRole("form", { name: "Kurir dan COD" });
   await couriers.getByLabel("Aktifkan JNE Express").check();
   await couriers.getByRole("button", { name: "Simpan" }).click();
-  await expect(page.getByRole("main").getByRole("status")).toHaveText("Tersimpan.");
+  await expect(page.getByRole("main").getByRole("status").and(page.locator(":not(.loading-late)"))).toHaveText("Tersimpan.");
   // The buyer order, payment and booking steps follow t105.spec.ts (a Jakarta destination, JNE, prepaid, drop-off), then the shipment
   // must show a resi from the sandbox; the run's request log is checked for the absence of the key and of COD_AMOUNT on estimates.
 });
