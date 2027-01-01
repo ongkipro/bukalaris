@@ -1,7 +1,7 @@
 // Easy logins for people who look at a demo (owner, 2026-12-31): `demo@` owns every demo store, `demo1@`, `demo2@` and so on own one each in the order the
 // stores were made, `owner@` is the operator of the Owner console. Runs after `seed-demo.ts` on a staging or a local database, also on one that was filled
 // earlier: `node src/demo/demo-login.ts`. It changes nothing without demo stores and refuses the same places as the demo seed. The password is public; what
-// keeps strangers out is the password of the staging host.
+// keeps strangers out of the Owner console is the secret link of the staging host.
 import { hashPassword } from "better-auth/crypto";
 import { and, eq, like } from "drizzle-orm";
 import { randomUUID } from "node:crypto";
