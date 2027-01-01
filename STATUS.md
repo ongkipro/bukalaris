@@ -1,6 +1,14 @@
 # Bukalaris — status
 
-Updated: 2027-01-01. `main` is at `git log -1 origin/main` and holds T-159 to T-239 (#87 to #110) and T-241 parts 1 and 2 (#112); migrations up to `0078`. Repository PUBLIC on GitHub. **Online since 2026-12-31 at https://bukalaris.com, with one operator and no store yet.**
+Updated: 2027-01-02. `main` is at `git log -1 origin/main`; migrations up to `0078`. Repository PUBLIC on GitHub. **Online since 2026-12-31 at https://bukalaris.com, with one operator and no store yet.**
+
+**Checkpoint 2027-01-02**
+
+- Merged after #100: #101 to #115, #117 and #118 (records, T-231 to T-243 work listed in `git log`, the step-up limiter repair). Details per change are in `BUILD-LOG.md` and `docs/TASKS.md`.
+- Open: **#116, public landing pages.** The owner rejected the first version and named geraiexpress.com as the level to reach. The rework is in progress on `task/landing-polish`; it is not merged until the owner has judged it on staging.
+- Production: not deployed in this work. A merge does not deploy.
+- Staging (`stag-on.bukalaris.com`, demo data, no password; the Owner console and the dev mailbox need the secret link): `main` up to #117 together with the first version of #116.
+- Waiting for the owner: the landing page verdict; a production deploy; any clean-up of old worktrees, build caches and previous staging folders.
 
 **Merged with #95 (`223e6e83`, 2026-12-30):** T-211 to T-217: encrypted offsite backup, flash price and video on landing pages, quantity price (migration `0068`), the gaps of a page-by-page audit, and a checkout with less text and no affiliate code (D-113), and a phone view with a bottom bar and a sticky order button (D-114), and landing pages without a FAQ (D-115). Checks are in `BUILD-LOG.md` 2026-12-29. The owner confirmed D-112 (quantity price) on 2026-12-29.
 

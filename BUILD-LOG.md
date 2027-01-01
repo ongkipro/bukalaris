@@ -3692,3 +3692,8 @@ the one failure was the sign-in limit above. Screens were read at 320 px and des
   together, so attempts the user limit refused still used the store budget and could push one of the first five past 20.
 - Fail-closed only: never more than the limit got through. The store counter now counts only attempts that pass the user limit; limits unchanged.
 - Check: `review-wave3` 5/5; with the old limiter the new assertion fails (store counter 30, expected 5).
+## 2027-01-02 — U8: four buyer findings of the staging audit
+
+- Quantity field and the 404 "Salin" button reach 44 px on a phone; the landing video cover states its size; the second product photo and the thumbnails load at once (only the first keeps high priority).
+- The stuck header on staging at 390 px after #115: 109 to 97 px with the search field, 61 to 49 px without. Left so: the search field stays and targets stay 44 px.
+- Skipped by the brief: review order, decoration. `u8-phone-targets.spec.ts` passed at 320 px; typecheck and lint passed. No independent review was run.

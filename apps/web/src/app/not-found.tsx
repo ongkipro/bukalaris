@@ -23,7 +23,7 @@ export default async function NotFound() {
         <dt className="text-muted-foreground">Kode permintaan</dt>
         <dd className="mt-0.5 flex flex-wrap items-center gap-2">
           <span className="font-mono break-all" data-testid="request-id">{requestId ?? "—"}</span>
-          {requestId && <CopyButton value={requestId} label="kode permintaan" />}
+          {requestId && <CopyButton value={requestId} label="kode permintaan" daily />}
         </dd>
       </dl>
       {noHome
