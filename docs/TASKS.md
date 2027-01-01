@@ -16,10 +16,10 @@ All active tasks in the 2026-11-14/15 direction work order (`T-100` to `T-117`, 
 
 | Group | Tasks |
 |---|---|
-| On `main` and staging, not in production | T-223 to T-234 (the deploy waits for the owner) |
+| On `main` and staging, not in production | T-223 to T-234 and T-236 to T-239 (the deploy waits for the owner) |
 | Waits for one answer or acceptance of the owner or an adviser | T-33, T-45, T-86 |
 | Waits for a step in production or with a provider | T-6 (Mengantar sandbox pass), T-50 (first subscription payment), T-73 (mail proof), T-74 (retention periods), T-79 (outside alarm, key copies), T-94 (HSTS) |
-| Work left to build | T-239 (#107, waits for the owner), T-235 (small findings), T-59 (role contract step, staff invitation; T-2 and T-17 end with it), T-3, T-9, T-16, T-52, T-63, T-65, T-68, T-71, T-87, T-91 |
+| Work left to build | T-241 (Mengantar account on request, against a fake), T-235 (small findings), T-59 (role contract step, staff invitation; T-2 and T-17 end with it), T-3, T-9, T-16, T-52, T-63, T-65, T-68, T-71, T-87, T-91 |
 | Buyer portal | T-58 (planned); T-57 and slices B and C of T-72 wait for it |
 | Built, off until the owner sets a token | T-15 (sellers' own domains; the fallback origin on Cloudflare is active since 2026-12-31) |
 
@@ -4015,10 +4015,11 @@ Source: [ADR-0013](adr/ADR-0013-seller-owned-shipping-and-payment-accounts.md), 
 - Waits for the owner: the conditions of ADR-0018 before the first call.
 
 ### T-239 — No store is registered with the courier aggregator by itself
-- Status: Built 2027-01-01 (owner request), #107; reviewed once, findings repaired; the merge waits for the owner
+- Status: Done 2027-01-01 (owner request), #107; on staging, where the 8 waiting rows were closed and every active account stayed
+- Review: two independent passes, changes required both times; every finding is repaired or answered, and the repairs of the second pass were not reviewed again (owner decision).
 - Primary requirement: PR-24
 - Risk Level: R3
-- Scope: migration `0076` stops giving a new store a waiting Partner row and closes the rows that still wait (`disabled`, which the database never lets go back); the two schedules that registered every store and compared the list are gone. An operator can still recover an account that exists. Nothing changes for a store on its own account.
+- Scope: migration `0076` stops giving a new store a waiting Partner row and closes the rows that still wait (`disabled`, which the database never lets go back); the two schedules that registered every store and compared the list are gone. Nothing changes for a store on its own account.
 - Why: the schedules did nothing only because no live connection existed. The first one installed would have registered every store without asking its owner.
 - Done when: `packages/db/test/t239-no-auto-partner.test.ts` passes: it runs the migration itself; on a copy with 626 orders the migration changes no active account.
 
