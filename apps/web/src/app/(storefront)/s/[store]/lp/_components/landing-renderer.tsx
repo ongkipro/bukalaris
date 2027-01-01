@@ -165,7 +165,7 @@ function Block({
       const cover = img(b.mediaId);
       return b.videoId && (
         <section className="lp-media">
-          <LandingVideo id={b.videoId} title={b.title} portrait={b.portrait} cover={cover && { src: imageSrc(cover), srcSet: mediaSrcSet(imageSrc(cover), cover.width) }} />
+          <LandingVideo id={b.videoId} title={b.title} portrait={b.portrait} cover={cover && { src: imageSrc(cover), srcSet: mediaSrcSet(imageSrc(cover), cover.width), width: cover.width, height: cover.height }} />
         </section>
       );
     }

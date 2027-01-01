@@ -30,7 +30,7 @@ export function QuantityInput({ autoSubmit, className, ...props }: Omit<Componen
     }, 600);
   };
   return (
-    <span data-typed={typed !== undefined && typed !== String(props.defaultValue) ? "" : undefined} className={cn("inline-flex h-11 w-fit items-stretch overflow-hidden rounded-lg border border-input bg-background has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-ring", className)}>
+    <span data-typed={typed !== undefined && typed !== String(props.defaultValue) ? "" : undefined} className={cn("inline-flex min-h-11 w-fit items-stretch overflow-hidden rounded-lg border border-input bg-background has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-ring", className)}>
       <button type="button" onClick={() => move(-1)} className={step} aria-label="Kurangi jumlah"><MinusIcon aria-hidden className="size-4" /></button>
       <input ref={input} type="number" inputMode="numeric" {...props} onInput={autoSubmit ? (e) => setTyped(e.currentTarget.value) : undefined} className="w-11 [appearance:textfield] bg-transparent text-center text-base font-medium tabular-nums outline-none! [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none" />
       <button type="button" onClick={() => move(1)} className={step} aria-label="Tambah jumlah"><PlusIcon aria-hidden className="size-4" /></button>

@@ -3685,3 +3685,9 @@ the one failure was the sign-in limit above. Screens were read at 320 px and des
 - `/admin/stores/new` says "Alamat link"; the page of an invalid order link has a way on and no icon disc; the review form keeps what was typed when refused; a name of 188 characters without a space no longer widens the product page (was 2,272 px too wide at 320), the menu editor or a landing page.
 - The stale "dan kodenya" of the affiliate page was already gone on `main`.
 - Checked: the new and touched browser specs on desktop and 320 px; screenshots at 320, 390 and 1366. No independent review was run.
+
+## 2027-01-02 — U8: four buyer findings of the staging audit
+
+- Quantity field and the 404 "Salin" button reach 44 px on a phone; the landing video cover states its size; the second product photo and the thumbnails load at once (only the first keeps high priority).
+- The stuck header on staging at 390 px after #115: 109 to 97 px with the search field, 61 to 49 px without. Left so: the search field stays and targets stay 44 px.
+- Skipped by the brief: review order, decoration. `u8-phone-targets.spec.ts` passed at 320 px; typecheck and lint passed. No independent review was run.
