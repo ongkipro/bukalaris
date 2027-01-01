@@ -3999,7 +3999,7 @@ Source: [ADR-0013](adr/ADR-0013-seller-owned-shipping-and-payment-accounts.md), 
 - Review: one independent pass, changes required; the four findings are repaired, the repairs were not reviewed again (owner decision).
 
 ### T-240 — The old Partner code and its detail leave the public repository
-- Status: Done 2027-01-01 (owner decision D-134)
+- Status: Done 2027-01-01 (owner decision D-134), #109
 - Primary requirement: PR-27
 - Risk Level: R2
 - Scope: the Partner client, the registration and recovery of accounts, their console menu and their tests are removed; the documents keep the decisions and lose the detail; `scripts/check-partner-exposure.mjs` stops the detail from coming back. Tables, applied migrations and orders on an old account stay. The sealed key, its re-seal and the entry gate keep their tests.
