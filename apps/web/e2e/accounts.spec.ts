@@ -91,7 +91,7 @@ test("the operator creates a store for a new seller, corrects the address, and t
   await login(page, "admin@bukalaris.local", "/admin");
   await page.goto("/admin/stores/new");
   await page.getByLabel("Nama toko").fill("Toko Undangan");
-  await page.getByLabel("Slug").fill(`undangan-${stamp}`);
+  await page.getByLabel("Alamat link").fill(`undangan-${stamp}`);
   await page.getByLabel("Email pemilik").fill(wrong);
   await page.getByRole("button", { name: "Buat toko" }).click();
   await expect(page.getByTestId("owner-invitation")).toContainText("Toko ini belum punya anggota.");

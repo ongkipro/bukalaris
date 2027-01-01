@@ -229,7 +229,7 @@ test("operator creates a store for an existing owner and opens its detail", asyn
   await page.goto("/admin/stores");
   await page.getByRole("link", { name: "Buat toko" }).click();
   await page.getByLabel("Nama toko").fill("Toko Baru");
-  await page.getByLabel("Slug").fill(slug);
+  await page.getByLabel("Alamat link").fill(slug);
   await page.getByLabel("Email pemilik").fill("owner-b@bukalaris.local");
   await page.getByRole("button", { name: "Buat toko" }).click();
   await expect(page.getByRole("heading", { name: "Toko Baru" })).toBeVisible();

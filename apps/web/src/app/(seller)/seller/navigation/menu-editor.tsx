@@ -118,10 +118,10 @@ export function MenuEditor({ menu, title, initial, targets, limits, write }: { m
       >
         <div className="grid min-w-0 flex-1 gap-0.5">
           <span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
-            <span className="min-w-0 font-medium break-words">{item.label}</span>
+            <span className="min-w-0 font-medium wrap-anywhere">{item.label}</span>
             {!item.live && <StatusBadge label="Tidak tampil" tone="warning" />}
           </span>
-          <span className="text-xs break-words text-muted-foreground [overflow-wrap:anywhere]">
+          <span className="text-xs wrap-anywhere text-muted-foreground">
             {KIND[item.target]}{item.target === "url" ? ` · ${item.url}` : item.title && item.title !== item.label ? ` · ${item.title}` : ""}
             {!item.live && (item.target === "promo" ? " · halaman promo belum aktif" : item.target === "blog" ? " · belum ada artikel yang terbit" : " · tujuannya belum terbit")}
           </span>

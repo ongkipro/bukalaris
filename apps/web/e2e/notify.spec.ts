@@ -93,6 +93,7 @@ test("buyer with e-mail checks out → buyer and seller mails → signed status 
   const flipped = path.slice(0, -1) + (path.endsWith("A") ? "B" : "A");
   expect((await page.goto(flipped))?.status()).toBe(404);
   await expect(page.getByRole("heading", { name: "Tautan tidak berlaku" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Ke Bukalaris" })).toBeVisible();
   await expect(page.getByText(resi)).toHaveCount(0);
   await evidence(page, info, "73-order-link-invalid");
   const [, , exp, sig] = path.split(/[/.]/).slice(1) as [string, string, string, string];

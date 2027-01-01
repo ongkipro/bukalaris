@@ -3983,7 +3983,7 @@ Source: [ADR-0013](adr/ADR-0013-seller-owned-shipping-and-payment-accounts.md), 
 - Not covered: signed webhooks, valid invite and recovery links, and the rest of the form tests of the Owner console.
 
 ### T-235 — Small findings of the bug sweep
-- Status: Planned (2026-12-31); none blocks the first store
+- Status: Partly done 2027-01-01 (owner: finish the UI and text ones): (1) the review form only, (3), (7) and (8) repaired, each with a test (`t170`, `t235-long-names`, the renamed label in five specs, `notify`). Left as they are: (1) the refund account form (money), (2) reasons in dialogs (their actions decide money and access, and would have to answer in place instead of redirecting), (4) the security policy report (guard), (5) and (6) (server answers of admin pages, not text)
 - Primary requirement: PR-1
 - Risk Level: R2
 - Scope: (1) the refund account and the review form on `/o/<token>` lose what was typed when the server refuses; (2) so do reasons asked in a dialog; (3) names of about 190 characters without a space widen `/seller/navigation`, the storefront product page and the landing preview; (4) the security policy reports a hidden `<svg>` of React on `/admin/logs` and `/seller/analytics?bagian=produk`, without visible effect; (5) `/admin/accounts` answers 500 to a search above 512 characters; (6) an unknown id in the detail of audit and logs answers 200; (7) `/admin/stores/new` says "Slug" where `docs/design/ADMIN-UI.md` says "Alamat link", which five browser tests read; (8) the page of an invalid order link has a decorative icon that the other empty pages no longer have, and no way on; (9) moved to T-237; (10) closed: the owner decided on 2027-01-01 that a cancelled order gives its flash sale quota back too (D-133), built as T-238.

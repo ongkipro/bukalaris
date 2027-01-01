@@ -198,6 +198,14 @@ test("a buyer reviews a delivered order; the product page shows it once the sell
   await expect(section.getByRole("radio", { name: "4" })).toBeChecked();
   await section.getByLabel(/Ceritamu/).fill(words);
   await evidence(page, info, "t170-review-form");
+  // A refusal keeps what was typed (T-235): the length limit of the field is taken away, so the service refuses.
+  await section.getByLabel(/Ceritamu/).evaluate((el) => el.removeAttribute("maxlength"));
+  await section.getByLabel(/Ceritamu/).fill("a".repeat(1001));
+  await section.getByRole("button", { name: "Kirim ulasan" }).click();
+  await expect(section.getByRole("alert")).toBeVisible();
+  await expect(section.getByLabel(/Ceritamu/)).toHaveValue("a".repeat(1001));
+  await expect(section.getByRole("radio", { name: "4" })).toBeChecked();
+  await section.getByLabel(/Ceritamu/).fill(words);
   await section.getByRole("button", { name: "Kirim ulasan" }).click();
   await expect(section.getByRole("status")).toHaveText("Ulasanmu tersimpan.");
   await expect(section.getByTestId("review-state")).toContainText("Menunggu persetujuan penjual");

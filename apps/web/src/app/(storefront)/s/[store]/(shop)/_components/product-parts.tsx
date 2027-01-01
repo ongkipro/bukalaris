@@ -68,7 +68,7 @@ export function ProductHead({ badge, title, rating, price, flashNote, digitalNot
   return (
     <div className={`grid gap-2 ${className}`}>
       {badge}
-      <h1 className="sf-product-title text-2xl leading-tight font-semibold tracking-tight text-pretty break-words @5xl:text-[1.75rem]">{title}</h1>
+      <h1 className="sf-product-title text-2xl leading-tight font-semibold tracking-tight text-pretty wrap-anywhere @5xl:text-[1.75rem]">{title}</h1>
       {rating}
       {price}
       {flashNote}

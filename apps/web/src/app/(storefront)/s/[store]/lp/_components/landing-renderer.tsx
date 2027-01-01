@@ -53,7 +53,7 @@ export function LandingRenderer({
     );
 
   return (
-    <div className="lp flex flex-1 flex-col" data-accent={design.accent} data-scale={design.fontScale} data-testid="lp-root">
+    <div className="lp flex min-w-0 flex-1 flex-col wrap-anywhere" data-accent={design.accent} data-scale={design.fontScale} data-testid="lp-root">
       <a href="#lp-main" className="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-50 focus:rounded-md focus:bg-white focus:px-3 focus:py-2">Langsung ke konten</a>
       <div className="lp-page">
       <header className="sticky top-0 z-20 border-b border-black/10 bg-white/95 backdrop-blur supports-backdrop-filter:bg-white/85">
