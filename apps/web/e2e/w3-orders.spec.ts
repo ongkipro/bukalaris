@@ -84,6 +84,7 @@ test("the console search finds a store and leads to the full search", async ({ p
   await evidence(page, info, "w3-console-search");
   await page.getByRole("option", { name: "Cari toko “toko-a”" }).click();
   await expect(page).toHaveURL(/\/admin\/stores\?q=toko-a$/);
+  await expect(page.getByRole("combobox")).toBeHidden(); // the first palette is still closing, and would take the next fill
   await search("toko-a");
   await page.getByRole("option", { name: /toko-a · ID \d+/ }).click();
   await expect(page).toHaveURL(/\/admin\/stores\/\d+$/);

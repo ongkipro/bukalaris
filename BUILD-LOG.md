@@ -3690,3 +3690,14 @@ the one failure was the sign-in limit above. Screens were read at 320 px and des
 
 - Seven public pages: calmer hero, animated order and money diagrams, two-tone inline SVG icons with hover, focus and tap states, character sheets for the cast and six new illustrations. No new dependency, no style attribute, motion off under reduced motion.
 - Review: copy checked for new claims; "Uang langsung cair" and "Tanpa biaya tersembunyi" were replaced. `public-site.spec.ts` passed on desktop and 320 px; full-page captures at 390 and 1366 looked at. The builder reports typecheck, lint, contrast, map and codemap checks passed. No independent review was run.
+## 2027-01-02 — Step-up limiter: refused attempts no longer use the store budget
+
+- Found by CI: `review-wave3` (T-37, 30 parallel wrong codes) gave 4 accepted attempts instead of 5. The user and store counters were incremented
+  together, so attempts the user limit refused still used the store budget and could push one of the first five past 20.
+- Fail-closed only: never more than the limit got through. The store counter now counts only attempts that pass the user limit; limits unchanged.
+- Check: `review-wave3` 5/5; with the old limiter the new assertion fails (store counter 30, expected 5).
+## 2027-01-02 — U8: four buyer findings of the staging audit
+
+- Quantity field and the 404 "Salin" button reach 44 px on a phone; the landing video cover states its size; the second product photo and the thumbnails load at once (only the first keeps high priority).
+- The stuck header on staging at 390 px after #115: 109 to 97 px with the search field, 61 to 49 px without. Left so: the search field stays and targets stay 44 px.
+- Skipped by the brief: review order, decoration. `u8-phone-targets.spec.ts` passed at 320 px; typecheck and lint passed. No independent review was run.

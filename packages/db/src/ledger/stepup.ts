@@ -32,11 +32,11 @@ const sessionOf = (scope: SellerScope): string => {
  * and given back when the code was right: only FAILED attempts accumulate, 5 per 15 minutes per user and 20 per 15 minutes per store.
  */
 export const STEP_UP_ATTEMPT_LIMITS = { user: { limit: 5, windowSec: 900 }, store: { limit: 20, windowSec: 900 } } as const;
-export function limitStepUpAttempts(scope: SellerScope): Promise<void> {
-  return enforceLimits(scope.exec, [
-    { key: `stepup:user:${scope.userId}`, rule: STEP_UP_ATTEMPT_LIMITS.user },
-    { key: `stepup:store:${scope.storeId}`, rule: STEP_UP_ATTEMPT_LIMITS.store },
-  ]);
+export async function limitStepUpAttempts(scope: SellerScope): Promise<void> {
+  // One after the other: an attempt the user limit refuses must not use up the store's budget. Counted together, 30 parallel guesses could push the
+  // store counter past 20 before one of the user's first five reached it, and refuse that one too.
+  await enforceLimits(scope.exec, [{ key: `stepup:user:${scope.userId}`, rule: STEP_UP_ATTEMPT_LIMITS.user }]);
+  await enforceLimits(scope.exec, [{ key: `stepup:store:${scope.storeId}`, rule: STEP_UP_ATTEMPT_LIMITS.store }]);
 }
 
 /** Give the slot back after a CORRECT code: a legitimate owner's successful verifications never lock them out. */
