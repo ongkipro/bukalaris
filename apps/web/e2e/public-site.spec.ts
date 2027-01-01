@@ -110,7 +110,9 @@ test("the home page puts the visitor's shop name everywhere, runs one COD order 
   const hero = page.locator("#beranda");
   await expect(hero).toContainText("Kopi <b>Senja</b> & Kue"); // text, never markup
   await expect(hero).toContainText("kopi-b-senja-b-kue.bukalaris.id");
-  const invite = await page.getByRole("link", { name: "Minta undangan lewat WhatsApp" }).getAttribute("href");
+  // P1-1: no WhatsApp link in hero; single WhatsApp CTA lives in #undangan closing band and receives the typed shop name.
+  await expect(hero.locator('a[href*="wa.me"]')).toHaveCount(0);
+  const invite = await page.locator("#undangan").getByRole("link", { name: "Chat WhatsApp" }).getAttribute("href");
   expect(new URL(invite!).searchParams.get("text")).toContain('"Kopi <b>Senja</b> & Kue"');
   await page.getByRole("button", { name: "Buka toko" }).click();
   await expect(page.getByRole("button", { name: "Toko buka" })).toHaveAttribute("aria-pressed", "true");

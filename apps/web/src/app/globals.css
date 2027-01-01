@@ -428,20 +428,39 @@
   --home-awning: #006b4f;
   --home-wall: #eef5f0;
 }
+/* Public marketing surfaces scoped to .brand-ui only (never touches .admin-ui or storefronts). */
+.brand-ui {
+  --site-deep: #0a2a5e;
+  --site-deep-subtle: #133978;
+  --site-tint: #f2f6fc;
+  --site-marker: #ffd84d;
+  --site-marker-ink: #0f172a;
+}
+.brand-ui main:not(:has(#beranda)) {
+  padding-top: 4.5rem;
+}
+.site-marker {
+  background-color: var(--site-marker);
+  color: var(--site-marker-ink);
+  border-radius: 0.25rem;
+  padding: 0.04em 0.28em;
+  box-decoration-break: clone;
+  -webkit-box-decoration-break: clone;
+}
 /* Separate class from .awning so main:has(.awning) does not add extra top padding to <main>. */
 .home-closing-awning {
-  height: 1.625rem;
-  background: repeating-linear-gradient(90deg, #ffffff 0 2rem, var(--shell) 2rem 4rem);
+  height: 1.5rem;
+  background: repeating-linear-gradient(90deg, #ffffff 0 2rem, #005bbf 2rem 4rem);
   mask:
-    linear-gradient(#000 0 0) top / 100% 0.625rem no-repeat,
-    radial-gradient(circle 1rem at 1rem 0.625rem, #000 97%, transparent) 0 0 / 2rem 100% repeat-x;
+    linear-gradient(#000 0 0) top / 100% 0.5rem no-repeat,
+    radial-gradient(circle 1rem at 1rem 0.5rem, #000 97%, transparent) 0 0 / 2rem 100% repeat-x;
 }
 .home-hero-awning {
-  height: 1.75rem;
-  background: repeating-linear-gradient(90deg, var(--home-awning) 0 1.75rem, #ffffff 1.75rem 3.5rem);
+  height: 1.375rem;
+  background: repeating-linear-gradient(90deg, var(--home-awning) 0 1.5rem, #ffffff 1.5rem 3rem);
   mask:
-    linear-gradient(#000 0 0) top / 100% 0.875rem no-repeat,
-    radial-gradient(circle 0.875rem at 0.875rem 0.875rem, #000 97%, transparent) 0 0 / 1.75rem 100% repeat-x;
+    linear-gradient(#000 0 0) top / 100% 0.625rem no-repeat,
+    radial-gradient(circle 0.75rem at 0.75rem 0.625rem, #000 97%, transparent) 0 0 / 1.5rem 100% repeat-x;
 }
 @keyframes home-panel-in {
   from {
@@ -456,31 +475,21 @@
 @keyframes home-label-slide {
   from {
     opacity: 0.85;
-    transform: translateY(-14px);
+    transform: translateY(-12px);
   }
   to {
     opacity: 1;
     transform: translateY(0);
   }
 }
-@keyframes home-sign-swing {
-  0% { transform: rotate(0deg); }
-  35% { transform: rotate(-4deg); }
-  70% { transform: rotate(2.5deg); }
-  100% { transform: rotate(0deg); }
-}
 .home-step-panel > * {
   animation: home-panel-in 200ms ease-out;
 }
 .home-label-slide {
-  animation: home-label-slide 280ms ease-out;
-}
-.home-sign-swing {
-  transform-origin: top center;
-  animation: home-sign-swing 280ms ease-out;
+  animation: home-label-slide 260ms ease-out;
 }
 .home-lamp-glow {
-  background: radial-gradient(ellipse 68% 58% at 50% 16%, rgb(255 232 154 / 0.62) 0%, rgb(255 232 154 / 0) 76%);
+  background: radial-gradient(ellipse 68% 58% at 50% 16%, rgb(255 232 154 / 0.42) 0%, rgb(255 232 154 / 0) 76%);
 }
 
 /* Public site interactive inline SVG icons (hover, focus-visible, and active tap states; all one-shot, end at rest). */
@@ -495,48 +504,39 @@
 [data-site-icon] .site-ico-flap { transform-origin: 50% 0%; }
 [data-site-icon] .site-ico-draw { stroke-dasharray: 100; }
 
-/* Public site narrative flows (finite <= 3.6 s play, replayable on hover/focus/active; zero infinite loops > 5 s). */
+/* Public site narrative flows: idle on initial paint, animate strictly on interaction (:hover, :focus-within, :active, or .site-flow-active). */
 .site-flow-dash {
   stroke-dasharray: 6 6;
 }
 
 @media (prefers-reduced-motion: no-preference) {
   :is(.site-icon-host, a, button):is(:hover, :focus-visible, :active, :has(:focus-visible)) {
-    .site-ico-awning { animation: site-ico-sway 380ms ease-out; }
-    .site-ico-door { animation: micon-door 360ms ease-out; }
-    .site-ico-coin { animation: micon-drop 380ms ease-out; }
-    .site-ico-drive { animation: site-ico-drive 420ms ease-out; }
-    .site-ico-draw { animation: micon-draw 340ms ease-out backwards; }
-    .site-ico-lift { animation: micon-lid 340ms ease-out; }
-    .site-ico-swing { animation: site-ico-swing 420ms ease-out; }
-    .site-ico-enter { animation: micon-enter 340ms ease-out; }
-    .site-ico-bar { animation: micon-grow 300ms ease-out backwards; }
-    .site-ico-nudge { animation: site-ico-nudge 320ms ease-out; }
-    .site-ico-flap { animation: site-ico-flap 360ms ease-out; }
-    .site-ico-d2 { animation-delay: 80ms; }
-    .site-ico-d3 { animation-delay: 160ms; }
+    .site-ico-awning { animation: site-ico-sway 260ms ease-out; }
+    .site-ico-door { animation: micon-door 260ms ease-out; }
+    .site-ico-coin { animation: micon-drop 260ms ease-out; }
+    .site-ico-drive { animation: site-ico-drive 280ms ease-out; }
+    .site-ico-draw { animation: micon-draw 260ms ease-out backwards; }
+    .site-ico-lift { animation: micon-lid 240ms ease-out; }
+    .site-ico-swing { animation: site-ico-swing 280ms ease-out; }
+    .site-ico-enter { animation: micon-enter 260ms ease-out; }
+    .site-ico-bar { animation: micon-grow 240ms ease-out backwards; }
+    .site-ico-nudge { animation: site-ico-nudge 220ms ease-out; }
+    .site-ico-flap { animation: site-ico-flap 260ms ease-out; }
+    .site-ico-d2 { animation-delay: 60ms; }
+    .site-ico-d3 { animation-delay: 120ms; }
   }
 
-  .site-flow-pulse-sm {
-    animation: site-flow-travel-sm 1.7s ease-in-out 2 forwards;
+  .site-flow-host:is(:hover, :focus-within, :active) .site-flow-pulse-sm,
+  .site-flow-active .site-flow-pulse-sm {
+    animation: site-flow-travel-sm 360ms ease-out 1 forwards;
   }
-  .site-flow-host:is(:hover, :focus-within, :active) .site-flow-pulse-sm {
-    animation: site-flow-travel-sm-replay 1.3s ease-in-out 1 forwards;
+  .site-flow-host:is(:hover, :focus-within, :active) .site-flow-pulse-lg,
+  .site-flow-active .site-flow-pulse-lg {
+    animation: site-flow-travel-lg 380ms ease-out 1 forwards;
   }
-  .site-flow-pulse-lg {
-    animation: site-flow-travel-lg 2s ease-in-out 2 forwards;
-  }
-  .site-flow-host:is(:hover, :focus-within, :active) .site-flow-pulse-lg {
-    animation: site-flow-travel-lg-replay 1.6s ease-in-out 1 forwards;
-  }
-  .site-flow-dash-run {
-    animation: site-dash-move 1.6s linear 2 forwards;
-  }
-  .site-flow-host:is(:hover, :focus-within, :active) .site-flow-dash-run {
-    animation: site-dash-move-replay 1.4s linear 1 forwards;
-  }
-  .home-open-spark {
-    animation: home-spark-pop 650ms ease-out 1 forwards;
+  .site-flow-host:is(:hover, :focus-within, :active) .site-flow-dash-run,
+  .site-flow-active .site-flow-dash-run {
+    animation: site-dash-move 360ms linear 1 forwards;
   }
 }
 
@@ -559,51 +559,26 @@
   45% { transform: scaleY(0.65); }
 }
 @keyframes site-flow-travel-sm {
-  0% { transform: translateX(0); opacity: 0.25; }
-  15% { opacity: 1; }
-  85% { opacity: 1; }
-  100% { transform: translateX(30px); opacity: 0.9; }
-}
-@keyframes site-flow-travel-sm-replay {
-  0% { transform: translateX(0); opacity: 0.25; }
-  15% { opacity: 1; }
-  85% { opacity: 1; }
-  100% { transform: translateX(30px); opacity: 0.9; }
+  0% { transform: translateX(0); opacity: 0.4; }
+  20% { opacity: 1; }
+  100% { transform: translateX(30px); opacity: 1; }
 }
 @keyframes site-flow-travel-lg {
-  0% { transform: translateX(0); opacity: 0.25; }
-  10% { opacity: 1; }
-  90% { opacity: 1; }
-  100% { transform: translateX(750px); opacity: 0.95; }
-}
-@keyframes site-flow-travel-lg-replay {
-  0% { transform: translateX(0); opacity: 0.25; }
-  10% { opacity: 1; }
-  90% { opacity: 1; }
-  100% { transform: translateX(750px); opacity: 0.95; }
+  0% { transform: translateX(0); opacity: 0.4; }
+  15% { opacity: 1; }
+  100% { transform: translateX(750px); opacity: 1; }
 }
 @keyframes site-dash-move {
-  from { stroke-dashoffset: 36; }
+  from { stroke-dashoffset: 24; }
   to { stroke-dashoffset: 0; }
-}
-@keyframes site-dash-move-replay {
-  from { stroke-dashoffset: 36; }
-  to { stroke-dashoffset: 0; }
-}
-@keyframes home-spark-pop {
-  0% { transform: scale(0.75); opacity: 0; }
-  45% { transform: scale(1.06); opacity: 1; }
-  100% { transform: scale(1); opacity: 1; }
 }
 
 @media (prefers-reduced-motion: reduce) {
   .home-step-panel > *,
   .home-label-slide,
-  .home-sign-swing,
   .site-flow-pulse-sm,
   .site-flow-pulse-lg,
-  .site-flow-dash-run,
-  .home-open-spark {
+  .site-flow-dash-run {
     animation: none;
   }
 }

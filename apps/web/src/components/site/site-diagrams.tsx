@@ -1,15 +1,11 @@
 import {
-  AnalyticsIcon,
-  BankTransferIcon,
-  BoxParcelIcon,
   CodCheckIcon,
   CodTruckIcon,
   DirectMoneyIcon,
-  PromoTagIcon,
   StoreIcon,
 } from "./icons";
 
-/** Animated direct-flow connector arrow (finite <= 3.4 s play, replays on parent hover/focus/tap). */
+/** Interaction-triggered direct-flow connector arrow (idle on initial load, animates on hover/focus/tap). */
 export function AnimatedFlowArrow({
   tone = "primary",
   verticalOnMobile = true,
@@ -57,7 +53,7 @@ export function AnimatedFlowArrow({
   );
 }
 
-/** Animated 4-station COD lifecycle visual for /fitur/pengiriman-cod (CSS/SVG only, complete without JS). */
+/** Unboxed 4-station COD lifecycle rail for /fitur/pengiriman-cod (CSS/SVG only, complete without JS). */
 export function CodLifecycleTrack() {
   const stations = [
     { label: "HP Pembeli", sub: "Cek ongkir", icon: StoreIcon },
@@ -68,17 +64,17 @@ export function CodLifecycleTrack() {
 
   return (
     <div
-      className="site-flow-host rounded-2xl bg-white p-4 shadow-xs sm:p-6"
+      className="site-flow-host grid gap-4"
       aria-label="Alur perjalanan pesanan COD dari HP pembeli ke seller, kurir, hingga pencairan dana"
     >
-      <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-        <p className="text-sm font-bold text-foreground">Perjalanan satu pesanan COD</p>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <p className="text-sm font-bold text-slate-900">Perjalanan satu pesanan COD</p>
         <span className="text-xs font-semibold text-(--success)">Potongan Bukalaris 0%</span>
       </div>
 
       {/* Desktop SVG route rail aligned directly to the 4 column centers (125, 375, 625, 875 / 1000) */}
       <div className="hidden md:block">
-        <svg viewBox="0 0 1000 34" aria-hidden="true" className="mb-2.5 block h-9 w-full text-primary">
+        <svg viewBox="0 0 1000 34" aria-hidden="true" className="block h-9 w-full text-primary">
           <line x1="125" y1="17" x2="875" y2="17" stroke="currentColor" strokeOpacity="0.2" strokeWidth="3" strokeLinecap="round" />
           <line
             x1="125"
@@ -100,84 +96,26 @@ export function CodLifecycleTrack() {
         </svg>
       </div>
 
-      <ol className="grid grid-cols-2 gap-2.5 md:grid-cols-4 md:gap-3">
+      <ol className="grid grid-cols-2 gap-4 md:grid-cols-4 md:gap-6">
         {stations.map((st, idx) => {
           const Icon = st.icon;
           return (
             <li
               key={st.label}
-              className="site-icon-host flex flex-col gap-1.5 rounded-xl bg-canvas/70 p-3 transition-colors hover:bg-(--accent)/75 sm:flex-row sm:items-start sm:gap-2.5"
+              className="site-icon-host flex items-start gap-2.5"
             >
-              <span className="inline-flex size-8 shrink-0 items-center justify-center rounded-md bg-white text-primary shadow-2xs">
-                <Icon className="size-4" />
+              <span className="inline-flex size-9 shrink-0 items-center justify-center rounded-lg bg-white text-primary shadow-2xs">
+                <Icon className="size-4.5" />
               </span>
               <div className="min-w-0">
                 <span className="block text-xs font-bold text-primary tabular-nums">0{idx + 1}</span>
-                <span className="block text-sm leading-snug font-semibold text-foreground">{st.label}</span>
+                <span className="block text-sm leading-snug font-semibold text-slate-900">{st.label}</span>
                 <span className="block text-xs leading-snug text-muted-foreground">{st.sub}</span>
               </div>
             </li>
           );
         })}
       </ol>
-    </div>
-  );
-}
-
-/** Compact ecosystem diagram for /fitur hero showing all modules connected around one flat-rate store. */
-export function FiturEcosystemVisual() {
-  const nodes = [
-    { icon: StoreIcon, label: "Etalase & 3 tema", sub: "namatoko.bukalaris.id" },
-    { icon: PromoTagIcon, label: "Promo & landing page", sub: "Voucher, flash sale, piksel" },
-    { icon: BankTransferIcon, label: "Transfer langsung", sub: "Ke rekening tokomu" },
-    { icon: BoxParcelIcon, label: "Pengiriman & COD", sub: "Akun kurir sendiri" },
-    { icon: AnalyticsIcon, label: "Analitik & afiliasi", sub: "Laporan & peran staf" },
-  ] as const;
-
-  return (
-    <div
-      className="site-flow-host grid gap-3 rounded-2xl bg-white p-4 shadow-xs sm:gap-4 sm:p-6"
-      aria-label="Ringkasan alur toko online Bukalaris dalam satu paket"
-    >
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border pb-2.5">
-        <div className="flex items-center gap-2 text-primary">
-          <StoreIcon className="size-5" />
-          <span className="text-sm font-bold text-foreground">Satu toko, semua alur terhubung</span>
-        </div>
-        <span className="rounded-full bg-(--accent) px-2.5 py-0.5 text-xs font-semibold text-(--accent-foreground)">
-          Tanpa biaya per fitur
-        </span>
-      </div>
-
-      <div className="grid gap-2 sm:grid-cols-2 sm:gap-2.5">
-        {nodes.map((node, idx) => {
-          const Icon = node.icon;
-          const isWide = idx === nodes.length - 1;
-          return (
-            <div
-              key={node.label}
-              className={
-                isWide
-                  ? "site-icon-host flex items-center gap-2.5 rounded-xl bg-canvas/75 px-3 py-2.5 transition-colors hover:bg-(--accent)/70 sm:col-span-2 sm:gap-3 sm:px-3.5 sm:py-3"
-                  : "site-icon-host flex items-center gap-2.5 rounded-xl bg-canvas/75 px-3 py-2.5 transition-colors hover:bg-(--accent)/70 sm:gap-3 sm:px-3.5 sm:py-3"
-              }
-            >
-              <span className="inline-flex size-8 shrink-0 items-center justify-center rounded-lg bg-white text-primary shadow-2xs sm:size-9">
-                <Icon className="size-4" />
-              </span>
-              <div className="min-w-0">
-                <p className="truncate text-sm font-semibold text-foreground">{node.label}</p>
-                <p className="truncate text-xs text-muted-foreground">{node.sub}</p>
-              </div>
-            </div>
-          );
-        })}
-      </div>
-
-      <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-(--success-soft) px-3.5 py-2 text-xs font-semibold text-(--success)">
-        <span>Hasil jualan masuk langsung ke penjual</span>
-        <span className="tabular-nums">Potongan 0%</span>
-      </div>
     </div>
   );
 }

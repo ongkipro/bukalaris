@@ -1,6 +1,7 @@
-import castContactWave from "@/components/site/cast-contact-wave.webp";
 import { ArrowRightIcon, ChatIcon, CheckIcon, MailIcon, StoreIcon } from "@/components/site/icons";
+import { InviteCta } from "@/components/site/invite-cta";
 import { sellerLoginUrl, SITE, siteMetadata } from "@/components/site/site-config";
+import { SitePageHeader } from "@/components/site/site-page-header";
 import { buttonVariants } from "@/components/ui/button";
 import { cn } from "cn";
 import type { Metadata } from "next";
@@ -8,8 +9,9 @@ import type { Metadata } from "next";
 export function generateMetadata(): Metadata {
   return siteMetadata({
     path: "/kontak",
-    title: "Kontak — Bukalaris",
-    description: `Hubungi tim Bukalaris lewat WhatsApp ${SITE.contact.whatsappDisplay} atau email ${SITE.contact.email} untuk meminta undangan buka toko.`,
+    title: "Kontak Bukalaris - Minta Undangan Buka Toko Online Sekarang",
+    description:
+      "Hubungi tim Bukalaris lewat WhatsApp 0821-3609-3430 atau email agent@teman.asia untuk meminta undangan buka toko online dan mulai masa coba 14 hari.",
   });
 }
 
@@ -23,104 +25,65 @@ export default function KontakPage() {
   const loginUrl = sellerLoginUrl();
 
   return (
-    <div className="flex flex-col gap-10 pt-8 pb-12 sm:gap-12 sm:pt-12 sm:pb-16">
-      {/* Split hero with Rani welcoming new sellers + quick checklist of what to mention */}
-      <section className="mx-auto grid w-full max-w-6xl items-center gap-6 px-4 sm:px-8 lg:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)] lg:gap-10">
-        <div className="grid gap-4">
-          <h1 className="text-3xl leading-tight font-bold tracking-tight text-balance sm:text-5xl">
-            Hubungi tim Bukalaris
-          </h1>
-          <p className="max-w-xl text-base leading-relaxed text-pretty text-muted-foreground sm:text-lg">
-            Pembukaan toko baru saat ini dilakukan lewat undangan. Kirim pesan lewat WhatsApp atau email, lalu sebutkan
-            nama toko dan jenis barang yang kamu jual.
-          </p>
-          <ul className="grid gap-2 border-t border-border pt-3.5 text-sm text-foreground">
-            {MESSAGE_TIPS.map((tip) => (
-              <li key={tip} className="site-icon-host flex items-center gap-2">
-                <CheckIcon className="size-4.5 shrink-0 text-primary" />
-                <span>{tip}</span>
-              </li>
-            ))}
-          </ul>
-        </div>
+    <div className="flex flex-col">
+      {/* Slim white header without forced split hero photo */}
+      <SitePageHeader
+        crumbs={[{ label: "Kontak" }]}
+        title="Hubungi tim Bukalaris"
+        lead="Pembukaan toko baru saat ini dilakukan lewat undangan. Sebutkan nama toko, jenis barang, dan kebutuhan pengiriman saat menghubungi kami."
+      >
+        <ul className="grid gap-2 pt-1 text-base text-slate-900 sm:grid-cols-3 sm:gap-4">
+          {MESSAGE_TIPS.map((tip) => (
+            <li key={tip} className="site-icon-host flex items-start gap-2">
+              <CheckIcon className="mt-1 size-4.5 shrink-0 text-primary" />
+              <span>{tip}</span>
+            </li>
+          ))}
+        </ul>
+      </SitePageHeader>
 
-        <div className="overflow-hidden rounded-2xl bg-white shadow-xs">
-          {/* eslint-disable-next-line @next/next/no-img-element -- local static WebP import */}
-          <img
-            src={castContactWave.src}
-            width={castContactWave.width}
-            height={castContactWave.height}
-            alt="Rani melambaikan tangan dengan ramah sambil memegang ponsel"
-            className="block aspect-4/3 h-auto w-full object-cover"
-          />
-        </div>
-      </section>
-
-      <section aria-label="Saluran kontak" className="mx-auto grid w-full max-w-6xl gap-4 px-4 sm:px-8 md:grid-cols-2">
-        <article className="site-icon-host grid content-between gap-5 rounded-2xl bg-white p-5 shadow-xs sm:p-7">
-          <div className="grid gap-2.5">
-            <div className="inline-flex size-11 items-center justify-center rounded-lg bg-(--accent) text-primary">
+      {/* Full-bleed soft tint band: unboxed contact details (plain channels so closing band holds the single WA CTA) */}
+      <section aria-label="Saluran kontak" className="w-full bg-(--site-tint) py-10 sm:py-14">
+        <div className="mx-auto grid w-full max-w-6xl gap-8 px-4 sm:px-8 md:grid-cols-2 md:gap-12">
+          <article className="site-icon-host grid content-start gap-2.5">
+            <div className="flex items-center gap-2.5 text-primary">
               <ChatIcon className="size-5" />
+              <h2 className="text-xl font-bold tracking-[-0.02em] text-slate-900">WhatsApp</h2>
             </div>
-            <h2 className="text-xl font-bold tracking-tight">WhatsApp</h2>
-            <p className="text-sm leading-relaxed text-muted-foreground sm:text-base">
+            <p className="text-base leading-relaxed text-muted-foreground">
               Untuk meminta undangan buka toko atau menanyakan kesiapan pengiriman dan pembayaran.
             </p>
-            <p className="text-lg font-semibold text-foreground tabular-nums">{SITE.contact.whatsappDisplay}</p>
-          </div>
-          <div>
-            <a
-              href={SITE.contact.whatsappHref}
-              target="_blank"
-              rel="noopener noreferrer"
-              className={cn(buttonVariants({ size: "lg" }), "site-icon-host min-h-11 px-5 text-sm font-semibold")}
-            >
-              Chat lewat WhatsApp
-              <ArrowRightIcon className="size-4" />
-            </a>
-          </div>
-        </article>
+            <p className="text-lg font-bold text-slate-900 tabular-nums">{SITE.contact.whatsappDisplay}</p>
+          </article>
 
-        <article className="site-icon-host grid content-between gap-5 rounded-2xl bg-white p-5 shadow-xs sm:p-7">
-          <div className="grid gap-2.5">
-            <div className="inline-flex size-11 items-center justify-center rounded-lg bg-(--accent) text-primary">
+          <article className="site-icon-host grid content-start gap-2.5 border-t border-border pt-8 md:border-t-0 md:border-l md:pt-0 md:pl-12">
+            <div className="flex items-center gap-2.5 text-primary">
               <MailIcon className="size-5" />
+              <h2 className="text-xl font-bold tracking-[-0.02em] text-slate-900">Email</h2>
             </div>
-            <h2 className="text-xl font-bold tracking-tight">Email</h2>
-            <p className="text-sm leading-relaxed text-muted-foreground sm:text-base">
+            <p className="text-base leading-relaxed text-muted-foreground">
               Cocok untuk permintaan undangan, pertanyaan soal tagihan langganan, atau keperluan administratif lainnya.
             </p>
-            <p className="text-lg font-semibold text-foreground">{SITE.contact.email}</p>
-          </div>
-          <div>
-            <a
-              href={SITE.contact.emailHref}
-              className={cn(
-                buttonVariants({ variant: "outline", size: "lg" }),
-                "site-icon-host min-h-11 px-5 text-center text-sm font-semibold whitespace-normal",
-              )}
-            >
-              Kirim email
-              <ArrowRightIcon className="size-4" />
-            </a>
-          </div>
-        </article>
+            <p className="text-lg font-bold text-slate-900 [overflow-wrap:anywhere]">{SITE.contact.email}</p>
+          </article>
+        </div>
       </section>
 
-      <section aria-labelledby="info-tambahan" className="mx-auto w-full max-w-6xl px-4 sm:px-8">
-        <div className="grid gap-5 rounded-2xl bg-white p-5 shadow-xs sm:p-8 md:grid-cols-2 md:gap-8">
-          <div className="site-icon-host grid content-start gap-2">
+      {/* Pure white band: existing seller login + operator details */}
+      <section aria-labelledby="info-tambahan" className="w-full bg-white py-10 sm:py-14">
+        <div className="mx-auto grid w-full max-w-6xl gap-8 px-4 sm:px-8 md:grid-cols-2 md:gap-12">
+          <div className="site-icon-host grid content-start gap-3">
             <div className="flex items-center gap-2 text-primary">
               <StoreIcon className="size-5" />
-              <h2 id="info-tambahan" className="text-lg font-bold tracking-tight text-foreground">
+              <h2 id="info-tambahan" className="text-xl font-bold tracking-[-0.02em] text-slate-900">
                 Sudah punya akun penjual?
               </h2>
             </div>
-            <p className="text-sm leading-relaxed text-muted-foreground sm:text-base">
+            <p className="text-base leading-relaxed text-muted-foreground">
               Jika tokomu sudah aktif, kamu bisa langsung masuk ke Seller Admin untuk mengelola produk, pesanan, dan
               pengiriman.
             </p>
-            <div className="pt-2">
+            <div className="pt-1">
               <a
                 href={loginUrl}
                 className={cn(
@@ -134,9 +97,9 @@ export default function KontakPage() {
             </div>
           </div>
 
-          <div className="grid content-start gap-2 border-t border-border pt-5 md:border-t-0 md:border-l md:pt-0 md:pl-8">
-            <h2 className="text-lg font-bold tracking-tight">Pengelola</h2>
-            <p className="text-sm leading-relaxed text-muted-foreground sm:text-base">
+          <div className="grid content-start gap-3 border-t border-border pt-8 md:border-t-0 md:border-l md:pt-0 md:pl-12">
+            <h2 className="text-xl font-bold tracking-[-0.02em] text-slate-900">Pengelola</h2>
+            <p className="text-base leading-relaxed text-muted-foreground">
               {SITE.name} dikembangkan dan dijalankan oleh{" "}
               <a
                 href={SITE.company.url}
@@ -151,6 +114,13 @@ export default function KontakPage() {
           </div>
         </div>
       </section>
+
+      {/* Single WhatsApp CTA in closing band consistent with all public pages */}
+      <InviteCta
+        title="Siap kirim permintaan undangan sekarang?"
+        body="Klik tombol di bawah untuk langsung menyapa tim Bukalaris lewat WhatsApp."
+        showHowLink
+      />
     </div>
   );
 }
