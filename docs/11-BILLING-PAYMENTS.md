@@ -150,7 +150,7 @@ authorizes a combined checkout.
 
 *(Historical 2026-10-27 record, superseded by D-27)*: Owner direction (2026-10-27, ADR-0007) kept shipping, payments, discounts,
 margin, and shipping cashback Bukalaris-managed under one unified financial
-system (`partner_managed` via `POST /api/partner/v1/sellers`, `platform_master` fallback,
+system (`partner_managed`, `platform_master` fallback,
 white-label `Bukalaris Kirim` / `Bukalaris Bayar`, no seller-pasted API keys). AutoLaris
 still remains platform-managed for platform subscription invoices (PR-18/BILL-7). Q-17 legal review, `OPEN-F9` and live write tests gate only legacy platform-account calls.
 
@@ -313,7 +313,7 @@ Change history: 2026-10-27 documentation audit pass: audit FIN-01..FIN-27 and SP
 - Status: Proposed (2026-10-27; legacy `platform_held` Partner model — superseded for `seller_owned` stores by D-27 / ADR-0013 above)
 - Owner: Bukalaris finance owner
 - Source: PR-27, DATA-9, ADR-0007; extends BILL-4/BILL-5 under the legacy `platform_held` financial system.
-- Statement *(legacy `platform_held` only)*: Bukalaris provisioned a Partner-managed Mengantar seller account (`POST /api/partner/v1/sellers`, `partner_managed`) with `platform_master` fallback so shipping management, courier shipping discounts, platform margin, and shipping cashback rules (`cashback_rule`) were controlled in `SA-07` and accounted in the legacy seller ledger.
+- Statement *(legacy `platform_held` only)*: Bukalaris provisioned a Partner-managed Mengantar seller account (`partner_managed`) with `platform_master` fallback so shipping management, courier shipping discounts, platform margin, and shipping cashback rules (`cashback_rule`) were controlled in `SA-07` and accounted in the legacy seller ledger.
 - Acceptance *(legacy `platform_held` only)*: Under that legacy model, sellers did not enter an external Mengantar API key (`own_key` removed; superseded for `seller_owned` stores by D-27). `order_financials` snapshotted `shipping_account_id`, `shipping_account_kind` (`partner_managed` | `platform_master`), `shipping_cashback_gross_idr`, `platform_cashback_idr`, and `seller_cashback_idr`. Live `partner_managed` COD dispatches remain gated on `OPEN-F9` and Partner Secret rotation.
 - Constraints: BILL-1, BILL-2, BILL-4, BILL-5, DATA-7, DATA-9, TEN-1, ADR-0007.
 

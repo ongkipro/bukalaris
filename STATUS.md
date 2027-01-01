@@ -1,6 +1,6 @@
 # Bukalaris — status
 
-Updated: 2027-01-01. `main` is at `git log -1 origin/main` and holds T-159 to T-237 (#87 to #105); migrations up to `0074`. Repository PUBLIC on GitHub. **Online since 2026-12-31 at https://bukalaris.com, with one operator and no store yet.**
+Updated: 2027-01-01. `main` is at `git log -1 origin/main` and holds T-159 to T-239 (#87 to #108); migrations up to `0076`. Repository PUBLIC on GitHub. **Online since 2026-12-31 at https://bukalaris.com, with one operator and no store yet.**
 
 **Merged with #95 (`223e6e83`, 2026-12-30):** T-211 to T-217: encrypted offsite backup, flash price and video on landing pages, quantity price (migration `0068`), the gaps of a page-by-page audit, and a checkout with less text and no affiliate code (D-113), and a phone view with a bottom bar and a sticky order button (D-114), and landing pages without a FAQ (D-115). Checks are in `BUILD-LOG.md` 2026-12-29. The owner confirmed D-112 (quantity price) on 2026-12-29.
 
@@ -20,7 +20,9 @@ Updated: 2027-01-01. `main` is at `git log -1 origin/main` and holds T-159 to T-
 
 **Merged with #103 to #105 (2027-01-01):** stage U7, every page looked at once more (T-236), and courier and payment in checkout stay a pair that can be ordered (T-237).
 
-**Resume point (Round 3, 2027-01-01).** The code of Round 3 is merged. Left, in order: (1) `main` on the server's staging and one trial there, recorded on #105; (2) the owner tries cash on delivery, bank transfer, cancelling and the voucher on a phone; (3) one production deploy, asked first: `docs/reviews/2026-12-31-production-go-no-go.md`; (4) the owner's answers of that sheet. New findings go to `docs/TASKS.md` (T-235). Production still runs `0bd70434`.
+**Merged with #106 to #108 (2027-01-01):** cash on delivery that never changes by itself (D-132), a cancelled order that gives its flash sale quota back (T-238, D-133, migration `0075`), and no store registered with the courier aggregator by itself (T-239, migration `0076`). All three are on staging and were tried there.
+
+**Resume point (Round 4, 2027-01-01).** The old Partner code leaves the repository (T-240), then a store can ask for a Mengantar account, against a fake only (T-241, ADR-0018). For production, in order: (1) the owner tries cash on delivery, bank transfer, cancelling and the voucher on a phone; (2) one production deploy, asked first: `docs/reviews/2026-12-31-production-go-no-go.md`; (3) the owner's answers of that sheet. New findings go to `docs/TASKS.md` (T-235). Production still runs `0bd70434`.
 
 **Production, prepared on 2026-12-24:** the server with Coolify, PostgreSQL 17 without a public port (five roles; 50 migrations then, 72 since the first deploy), hourly backups on the server with a proven restore and an encrypted copy outside it since 2026-12-31, the application's settings, and the sender domain for mail (D-106). Procedure and order: `docs/DEPLOY-COOLIFY.md`.
 
@@ -58,7 +60,7 @@ This file owns the current state and the next task. Evidence: `BUILD-LOG.md`, `d
 | D-28 | Platform on `bukalaris.com`, storefronts on `<slug>.bukalaris.id`, custom domains point at `cname.bukalaris.id`, checkout on the store host | ADR-0014 |
 | D-29 | Store affiliate programme run by the seller: one platform affiliate account, membership per store, commission paid by the seller and recorded with typed bank data | ADR-0015 |
 | D-30 | Digital products: prepaid only, no shipment, access links hosted by the seller (no upload), granted when the order is paid. Member area prepared as empty, non-public structure | ADR-0016 |
-| D-31 | Recommended defaults accepted; bank transfer to the seller's own account added. Owner answers: the pasted Partner Secret is not rotated (exposure accepted, Partner model superseded); the repository stays public for now; both domains are registered (owner statement); the AutoLaris payment-only profile is requested by hand per seller | DECISIONS |
+| D-31 | Recommended defaults accepted; bank transfer to the seller's own account added. Owner answers: the Partner path stays closed (superseded by D-134); the repository stays public for now; both domains are registered (owner statement); the AutoLaris payment-only profile is requested by hand per seller | DECISIONS |
 | D-32 | Clarifications accepted: Bukalaris is a written record of platform transactions and reconciles nothing; shipping money is between seller and Mengantar; Mengantar is the only, locked aggregator on a new dedicated account with parcel sync; the buyer uploads a proof of transfer; affiliate links live on the store host | DECISIONS |
 | D-33 | AutoLaris needs no IP allow-list (owner statement, payment gateway only); proof files kept 90 days after the order closes; the seller is responsible for buyer data in its own provider accounts (working position); starting rate limits for the new actions | DECISIONS, doc 16 |
 
@@ -84,4 +86,4 @@ Later work and what each waits for: the open-task index in `docs/TASKS.md` and `
 
 ## Standing rules
 
-No deploy, DNS change, live provider call or real secret without the owner's approval for that step; daily work is local. No commit or push unless the owner asks (asked on 2026-11-16 for the current work: pull requests into `main`, merged after green CI). Mengantar and AutoLaris are fake adapters. Known and accepted by the owner: the Mengantar Partner Secret pasted in chat on 2026-10-27 is not rotated, and the repository is public.
+No deploy, DNS change, live provider call or real secret without the owner's approval for that step; daily work is local. No commit or push unless the owner asks (asked on 2026-11-16 for the current work: pull requests into `main`, merged after green CI). Mengantar and AutoLaris are fake adapters. Known and accepted by the owner: the repository is public.

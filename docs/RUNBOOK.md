@@ -388,21 +388,15 @@ are set. To keep authenticators readable, set them to the old derived values **i
 Removing `HSTS_MAX_AGE` does not clear a policy a browser already stored; it lasts until its max-age ends. Serve `HSTS_MAX_AGE=0` over working HTTPS
 instead: each browser forgets the host at its next visit. Steps and the ramp: `docs/DEPLOY-COOLIFY.md` "HSTS".
 
-## Rotating the Mengantar Partner Secret (legacy T-48 only — unused for `seller_owned` stores)
+## Setting the Mengantar Partner credential
 
-> **Superseded for `seller_owned` stores (D-27, D-31, ADR-0013; implemented in T-104..T-107):** the owner chose on 2026-11-14 not to rotate this secret and accepts the exposure (D-31, owner answer 1). No `seller_owned` store uses the Partner Secret, and calls on a seller's own key are not gated by it. The T-48 entry gate keeps the dormant Partner path closed without rotation evidence. This procedure is not a launch gate for `seller_owned` stores and is kept only if a legacy platform-held Partner path ever returns.
+The Partner path is closed (ADR-0018). No store needs it: a store connects its own key.
 
-The Partner Secret was pasted into a chat on 2026-10-27 (ADR-0007), so it counts
-as exposed and is replaced before the first partner call, sandbox included.
-
-1. Ask Mengantar to replace the Partner Secret (replacement on request is
-   documented in ADR-0007).
-2. Put the new value only in the secret store (`MENGANTAR_PARTNER_SECRET`); never
-   in a chat, a document or the repository.
-3. Redeploy the worker (the web process never holds it).
-4. Make one bounded read-only partner call from the allow-listed production egress
-   IP and check it succeeds.
-5. Record the rotation date in DEPLOY-COOLIFY "Pre-go-live gates" (the date, never the value).
+1. Ask Mengantar for a partner of Bukalaris's own with a new secret. The steps that belong to their programme are in their private documents.
+2. Put the value only in the secret store; never in a chat, a document or the repository.
+3. Redeploy the worker. The web process never holds it.
+4. With the owner's approval, make one read-only call and check that it succeeds.
+5. Record the date in `docs/DEPLOY-COOLIFY.md` "Pre-go-live gates" (the date, never the value).
 
 ## Rotating a sealing key (key ring)
 

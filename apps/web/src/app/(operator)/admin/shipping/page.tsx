@@ -10,7 +10,6 @@ import { PageHeader } from "@/components/page-header";
 import { Pager } from "@/components/pager";
 import { PanelBody, PanelFooter } from "@/components/panel-form";
 import { Streamed } from "@/components/route-loading";
-import { RowMenu } from "@/components/row-menu";
 import { SidePanel } from "@/components/side-panel";
 import { StatusBadge } from "@/components/status-badge";
 import { SubmitButton } from "@/components/submit-button";
@@ -26,11 +25,10 @@ import { angka, rupiah, tanggal } from "@/lib/format";
 import { parsePage } from "@/lib/paging";
 import { checkRowClass, inlineLinkClass } from "@/lib/ui";
 import { ACCOUNT_STATES, applyMargin, db, getMarginRule, marginRuleAudit, mengantarLiveSetting, mengantarProductionRequest, ROUND_TO_OPTIONS, shippingAccountHealth, shippingPolicyOverview, shippingRequests, type OperatorScope } from "@bukalaris/db";
-import { RotateCcwIcon } from "lucide-react";
 import Link from "next/link";
 import { AccessDenied } from "../access-denied";
-import { closeProductionAction, recordSandboxPassAction, recoverAccountAction, requestMarginAction, requestProductionAction, requestSettingsAction, runMarginAction, runProductionAction, runSettingsAction, saveCashbackRuleAction, setCourierPolicyAction } from "./actions";
-import { AccountBadge, AccountReads, KIND_LABEL, STATUS_LABEL, UNCONNECTED, usedAccounts } from "./courier-health";
+import { closeProductionAction, recordSandboxPassAction, requestMarginAction, requestProductionAction, requestSettingsAction, runMarginAction, runProductionAction, runSettingsAction, saveCashbackRuleAction, setCourierPolicyAction } from "./actions";
+import { AccountBadge, AccountReads, KIND_LABEL, UNCONNECTED, usedAccounts } from "./courier-health";
 import { keepPanelClass } from "../cases/open-case-panel";
 
 export const metadata = { title: "Kurir dan ongkir" };
@@ -48,7 +46,6 @@ const SAVED: Record<string, string> = {
   applied: "Tersimpan.",
   cashback_saved: "Draf tersimpan. Cashback tetap mati.",
   courier_saved: "Tersimpan, hanya berlaku untuk pesanan baru.",
-  recovery_queued: "Pemulihan akun dijadwalkan.",
   sandbox_pass: "Uji sandbox tercatat.",
   production_switch: "Tersimpan.",
 };
@@ -276,23 +273,8 @@ async function Couriers({ op, q, state, page }: { op: OperatorScope; q: string; 
                       {usedAccounts(s).map((a) => (
                         <li key={a.id} className="flex flex-wrap items-center gap-x-3 gap-y-1" data-testid={`account-${a.id}`}>
                           <span>{KIND_LABEL[a.kind] ?? a.kind}</span>
-                          {a.kind === "partner_managed" && a.status !== "disabled" ? (
-                            <RowMenu
-                              label={`Status akun ${a.id}: ${STATUS_LABEL[a.status] ?? a.status}`}
-                              status={<AccountBadge account={a} />}
-                              items={[{
-                                label: "Pulihkan akun",
-                                icon: <RotateCcwIcon />,
-                                action: recoverAccountAction,
-                                fields: { accountId: String(a.id), revision: String(a.revision) },
-                                confirm: { title: `Pulihkan akun ${s.storeName}?`, label: "Pulihkan", ask: { name: "reason", label: `Alasan pemulihan akun ${a.id}`, placeholder: "Tercatat di audit", minLength: 5, maxLength: 300 } },
-                              }]}
-                            />
-                          ) : (
-                            <AccountBadge account={a} />
-                          )}
+                          <AccountBadge account={a} />
                           <AccountReads account={a} />
-                          {a.autoRetryStopped && <span className="basis-full text-xs text-destructive">Percobaan otomatis berhenti. Pulihkan lewat menu status.</span>}
                         </li>
                       ))}
                     </ul>

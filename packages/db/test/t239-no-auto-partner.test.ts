@@ -1,12 +1,12 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { sql } from "drizzle-orm";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { enqueuePlatform, registeredKinds, runOnce } from "../src/ops/jobs/jobs.ts";
+import { enqueuePlatform, getHandler, registeredKinds, runOnce } from "../src/ops/jobs/jobs.ts";
 import { registeredSchedules } from "../src/ops/jobs/scheduler.ts";
 import "../src/shipping/jobs.ts"; // the worker's registrations
-import { provisionShippingAccount, queueShippingAccountRecovery, selectShippingAccount, sellerShippingAccounts, shippingAccountHealth } from "../src/shipping/accounts.ts";
+import { selectShippingAccount, sellerShippingAccounts, shippingAccountHealth } from "../src/shipping/accounts.ts";
 import { admin, db, makeOperator, makeStore, platform } from "./helpers.ts";
-import { accountsOf, fakeTransport, partnerRow, provision } from "./t48-fixtures.ts";
+import { accountsOf, partnerRow, provision } from "./t48-fixtures.ts";
 
 // T-239: a store is never registered with the courier aggregator by itself; only its owner can ask for that.
 const DIR = new URL("../drizzle/", import.meta.url);
@@ -24,44 +24,34 @@ describe("T-239: nothing registers a store by itself", () => {
   let store: Awaited<ReturnType<typeof makeStore>>;
   beforeEach(async () => { store = await makeStore("toko-a"); });
 
-  it("a new store gets the platform row only; it ships and is listed without another, and nobody can register or recover what is not there", async () => {
+  it("a new store gets the platform row only; it ships and is listed without another", async () => {
     expect((await accountsOf(store.storeId)).map((a) => [a.kind, a.status])).toEqual([["platform_master", "active"]]);
-    const { transport, client } = fakeTransport();
-    await expect(provisionShippingAccount(platform, store.storeId, client())).rejects.toMatchObject({ code: "not_found" });
-    expect(transport.calls).toEqual([]);
     expect((await selectShippingAccount({ exec: db, storeId: store.storeId })).kind).toBe("platform_master");
     expect((await sellerShippingAccounts(store.owner)).accounts).toHaveLength(1);
     const op = await makeOperator(["shipping.manage"]);
     expect((await shippingAccountHealth(op)).accounts.map((a) => a.kind)).toEqual(["platform_master"]);
-    const [master] = await accountsOf(store.storeId);
-    await expect(queueShippingAccountRecovery(op, { accountId: master!.id, revision: master!.revision, reason: "tidak ada akun mitra" })).rejects.toMatchObject({ code: "not_found" });
-    expect(await admin.execute(sql`select 1 from job where kind = 'shipping.account.provision'`)).toHaveLength(0);
   });
 
-  it("the worker has no schedule that walks over waiting accounts; a late tick of the old ones ends without an effect", async () => {
+  it("the worker has no schedule that walks over waiting accounts; a late job of the old ones ends without an effect", async () => {
     const schedules = registeredSchedules().map((s) => s.kind);
     expect(schedules.filter((k) => k.startsWith("shipping.account."))).toEqual([]);
     expect(schedules).toContain("shipping.credentials.reseal"); // the re-seal of stored keys stays
     expect(registeredKinds()).toContain("shipping.credentials.reseal");
-    expect(registeredKinds(), "an operator can still recover an account").toContain("shipping.account.provision");
+    expect(registeredKinds(), "a late job still finds its handler").toContain("shipping.account.provision");
     await partnerRow(store.storeId);
     const connected = (await makeStore("toko-b")).storeId;
     await provision(connected);
     const rows = async () => [await partnerOf(store.storeId), await partnerOf(connected)];
     const before = await rows();
-    const { transport } = fakeTransport(); // an empty list: a comparison would call, and close the connected one
     for (const kind of ["shipping.account.sweep", "shipping.account.sync"]) await enqueuePlatform(platform, { kind, key: `late:${kind}` });
     expect((await runOnce(platform, { workerId: "t239" })).map((j) => [j.kind, j.status]).sort()).toEqual([["shipping.account.sweep", "done"], ["shipping.account.sync", "done"]]);
-    expect(transport.calls).toEqual([]);
+    await getHandler("shipping.account.provision")!({ db: platform } as never, {} as never);
     expect(await rows()).toEqual(before);
   });
 
   it("a row that was closed stays closed", async () => {
     await partnerRow(store.storeId);
     await admin.execute(sql`update store_shipping_account set status = 'disabled' where store_id = ${store.storeId} and kind = 'partner_managed'`);
-    const { transport, client } = fakeTransport();
-    expect(await provisionShippingAccount(platform, store.storeId, client())).toMatchObject({ outcome: "disabled" });
-    expect(transport.calls).toEqual([]);
     expect((await selectShippingAccount({ exec: db, storeId: store.storeId })).kind).toBe("platform_master");
     await expect(admin.execute(sql`update store_shipping_account set status = 'pending' where store_id = ${store.storeId} and kind = 'partner_managed'`)).rejects.toMatchObject({ cause: { code: "23514" } });
   });

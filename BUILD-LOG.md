@@ -3567,7 +3567,7 @@ the one failure was the sign-in limit above. Screens were read at 320 px and des
 - #106 (D-132, `887052a1`) merged with all eight checks green; this branch stands on it.
 - #108 (`ac74f8a4`) merged with all eight checks green and installed on staging, data kept, 76 migrations. Tried there with the last piece of a sale of ten: ordered, 10 of 10 sold and the normal price shown; cancelled by the buyer, 9 of 10 and the flash price back.
 
-## 2027-01-01 — No store is registered with the courier aggregator by itself (T-239, #107, not merged)
+## 2027-01-01 — No store is registered with the courier aggregator by itself (T-239, #107)
 
 - Migration `0076_t239_no_auto_partner`: a new store gets no waiting Partner row, the rows that still wait are closed, the waiting ticks of the two retired schedules are deleted. The schedules that registered every store and compared the list are gone from the worker.
 - Independent review (`ai-ask review claude`, one pass over the diff, 2027-01-01): changes required. Repaired:
@@ -3580,3 +3580,11 @@ the one failure was the sign-in limit above. Screens were read at 320 px and des
 - Tests on the branch with T-238 under it: t239, t238, t104, t48, t63, jobs, scheduler, rls: 281 passed.
 - Both migrations on a copy of the local staging data (6 stores, 626 orders): every shipping account kept its status. That copy held no waiting row, so the closing itself is proven by the test, not by the copy.
 - Second independent pass on #107 (owner's word, same route, 2027-01-01): changes required, mostly in the tests. Repaired: the waiting ticks are deleted before the table lock, so the lock is held for the store rows only; late ticks run through the worker itself, with a connected account beside them; an expired lease, a stored key without a provider id and the store's own account are in the migration test; both directions of a store created during the migration are tested on the real lock instead of a fixed wait. Broken once on purpose, each time a named test failed: no lock, expired lease, retry time, key, kind, late tick registered for a store. These repairs were not reviewed again.
+- #107 (`40868c69`) merged with all eight checks green and installed on staging, data kept, 77 migrations: 8 waiting Partner rows closed, 8 platform and 6 seller accounts still active, 537 orders. The buyer trial on a phone width passed: cash on delivery, voucher, cancelling, bank transfer.
+
+## 2027-01-01 — The old Partner code and its detail leave the public repository (T-240, D-134)
+
+- Removed: the Partner client, the registration and recovery of accounts, their console menu and their tests. The documents keep the decisions and lose the detail (ADR-0018). Tables, applied migrations and orders on an old account stay. The history is not rewritten.
+- `scripts/check-partner-exposure.mjs` runs in `pnpm map:check` and stops the detail from coming back; it failed on a planted word before it was trusted.
+- A late job of the three retired kinds ends without an effect, so a worker of the version before cannot leave a failing one.
+- On the `main` that holds #107: t239, t48, t104, t238, jobs, scheduler and rls: 199 passed; typecheck, lint, map, migrations and codemap checks passed.

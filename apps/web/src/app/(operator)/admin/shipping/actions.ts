@@ -3,7 +3,7 @@
 import type { KeepFormState } from "@/components/keep-form";
 import { requirePortalCsrf } from "@/lib/auth-csrf";
 
-import { queueShippingAccountRecovery, recordMengantarSandboxPass, requestMarginRule, requestMengantarProductionOn, requestShippingSettings, runApprovedMargin, runApprovedMengantarProduction, runApprovedShippingSettings, saveCashbackRule, setCourierPolicy, setMengantarProductionCalls, marginRuleInput } from "@bukalaris/db";
+import { recordMengantarSandboxPass, requestMarginRule, requestMengantarProductionOn, requestShippingSettings, runApprovedMargin, runApprovedMengantarProduction, runApprovedShippingSettings, saveCashbackRule, setCourierPolicy, setMengantarProductionCalls, marginRuleInput } from "@bukalaris/db";
 import { consoleActionOp } from "@/lib/console-gate";
 import { savedAt, userError, withError } from "@/lib/errors";
 import { redirect } from "next/navigation";
@@ -101,18 +101,6 @@ export async function setCourierPolicyAction(_: KeepFormState, f: FormData): Pro
   }
   if (error) return { error };
   redirect(done(error, "layanan", "courier_saved"));
-}
-
-export async function recoverAccountAction(f: FormData) {
-  let error: string | undefined;
-  try {
-    const { op } = await consoleActionOp("/admin/shipping", "shipping.manage");
-    await requirePortalCsrf(f);
-    await queueShippingAccountRecovery(op, { accountId: text(f, "accountId"), revision: text(f, "revision"), reason: text(f, "reason") });
-  } catch (err) {
-    error = userError(err);
-  }
-  redirect(done(error, "akun", "recovery_queued"));
 }
 
 /** T-105 (ADR-0013 decision 34): record the sandbox pass that allows the production switch. */

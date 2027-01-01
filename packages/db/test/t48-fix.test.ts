@@ -9,16 +9,14 @@ import { consumeApproval, decideApproval, payloadHash } from "../src/ops/capabil
 import { enqueuePlatform, runOnce } from "../src/ops/jobs/jobs.ts";
 import { saveVoucher } from "../src/promotions/manage.ts";
 import { auditLog, ledgerEntry, order, orderFinancials, reconciliationBatch, reconciliationBatchItem, shipmentCost } from "../src/schema.ts";
-import { provisionShippingAccount, queueShippingAccountRecovery } from "../src/shipping/accounts.ts";
 import { shippingKeyring } from "../src/shipping/credentials.ts";
 import { MengantarEntryGateError, mengantarRotationRecorded, requireMengantarEntryGate } from "../src/shipping/mengantar/gate.ts";
-import { FakePartnerTransport, LivePartnerTransport, PartnerClient, PARTNER_BACKOFF_MAX_MS, PARTNER_CONFLICT_ROUNDS_MAX, PARTNER_EMAIL_ATTEMPTS, PARTNER_REGISTRATION_DAILY_BUDGET, PARTNER_REGISTRATIONS_PER_DAY, partnerRetryDelayMs, takePartnerBudget, type PartnerRequest, type PartnerResponse } from "../src/shipping/mengantar/partner.ts";
 import { applyApprovedMargin, requestMarginRule, setCourierPolicy } from "../src/shipping/policy.ts";
 import { codAllowedCouriers, getMarginRule } from "../src/shipping/shipping.ts";
 import { admin, makeOperator, makeStore, openMengantarGate, platform } from "./helpers.ts";
 import { balance, deliveredCod, fund, paidPrepaid, withoutGuard } from "./t37-fixtures.ts";
 import { billingTestSetup } from "./t50-fixtures.ts";
-import { accountsOf, fakeTransport, partnerRow, setMargin, setSettings } from "./t48-fixtures.ts";
+import { accountsOf, setMargin, setSettings } from "./t48-fixtures.ts";
 
 // T-48 review fixes (docs/tracks/t48-fix.md). Money items are mutation-checked; every item has a named test here.
 billingTestSetup();
@@ -188,9 +186,7 @@ describe("T-48 fix 3: the key-purpose check reads other keys as hex or base64, l
 
 // ── 5. The entry gate sits where bytes leave, and is closed by default everywhere ───────────────────────────────────────────────────────────────────────
 
-describe("T-48 fix 5: the Partner entry gate is enforced in the live send itself and is closed by default in every environment", () => {
-  const request: PartnerRequest = { method: "POST", path: "/api/partner/v1/sellers/list", type: "application/json", body: "{}", headers: { "partner-id": "p", timestamp: "1", signature: "s" } };
-
+describe("T-48 fix 5: the entry gate is closed by default in every environment", () => {
   it("closed by default: no test environment, config file, example env, compose file or workflow records a rotation", () => {
     expect(mengantarRotationRecorded()).toBe(false);
     expect(() => requireMengantarEntryGate()).toThrow(MengantarEntryGateError);
@@ -201,31 +197,6 @@ describe("T-48 fix 5: the Partner entry gate is enforced in the live send itself
     for (const f of ["packages/db/vitest.config.ts", "apps/web/playwright.config.ts", ".env.example", "docker-compose.yml", "package.json", "apps/web/package.json", "packages/db/package.json"]) {
       expect(assigned.test(readFileSync(new URL(f, root), "utf8")), f).toBe(false);
     }
-  });
-
-  it("a transport that merely CALLS itself 'fake' is not trusted: the client refuses it with the gate closed, sends nothing and spends no budget", async () => {
-    let sends = 0;
-    const liar = { mode: "fake" as const, async send(): Promise<PartnerResponse> { sends++; return { status: 200, body: { sellers: [], hasMore: false } }; } };
-    await expect(new PartnerClient(platform, liar).list(1)).rejects.toBeInstanceOf(MengantarEntryGateError);
-    expect(sends).toBe(0);
-    expect(((await admin.execute(sql`select count(*)::int as n from shipping_partner_budget`)) as unknown as { n: number }[])[0]!.n).toBe(0);
-    openMengantarGate(); // positive control: with the gate recorded the same object goes through
-    await new PartnerClient(platform, liar).list(1);
-    expect(sends).toBe(1);
-  });
-
-  it("every live transport meets the gate inside its own send, however it is called; the local fake never does", async () => {
-    let dispatched = 0;
-    class Live extends LivePartnerTransport { protected async dispatch() { dispatched++; return { status: 200, body: {} } satisfies PartnerResponse; } }
-    const live = new Live();
-    await expect(live.send(request)).rejects.toBeInstanceOf(MengantarEntryGateError); // called directly, bypassing PartnerClient
-    expect(dispatched).toBe(0);
-    openMengantarGate();
-    await live.send(request);
-    expect(dispatched).toBe(1);
-    vi.unstubAllEnvs();
-    expect((await new FakePartnerTransport().send({ ...request, body: JSON.stringify({ page: 1, limit: 50 }) })).status).toBe(200); // the fake needs no gate
-    expect(((await accountsOf((await makeStore("toko-a")).storeId))).length).toBe(1);
   });
 });
 
@@ -369,61 +340,5 @@ describe("T-48 fix 7: an approved but unapplied margin can never overwrite a lat
     expect(await revisionRow()).toMatchObject({ revision: 1, fixed_idr: "2500" });
     // and a revision that does not move by exactly one is refused too
     expect(await code(admin.execute(sql`update shipping_margin_rule set revision = 5 where key = 'default'`))).toBe("23514");
-  });
-});
-
-// ── 8. Production noise and the registration budget ─────────────────────────────────────────────────────────────────────────────────────────────────
-
-describe("T-48 fix 8: bounded, backed-off, budgeted registrations", () => {
-  it("repeated 409s: back-off doubles per failed round, a store stops after the per-store cap (9 registrations), and an owner recovery starts it again", async () => {
-    const s = await makeStore("toko-a");
-    await partnerRow(s.storeId);
-    const { transport, client } = fakeTransport();
-    transport.conflictNext = 10_000; // every registration answers 409
-    const partner = async () => (await accountsOf(s.storeId)).find((a) => a.kind === "partner_managed")!;
-    for (let round = 1; round <= PARTNER_CONFLICT_ROUNDS_MAX; round++) {
-      await admin.execute(sql`update store_shipping_account set next_retry_at = null where store_id = ${s.storeId} and kind = 'partner_managed'`);
-      await expect(provisionShippingAccount(platform, s.storeId, client())).rejects.toMatchObject({ code: "EMAIL_ALREADY_REGISTERED" });
-      const row = await partner();
-      expect(row).toMatchObject({ registrationAttempts: round, lastResult: "EMAIL_ALREADY_REGISTERED", status: "pending" });
-      const delay = row.nextRetryAt!.getTime() - Date.now();
-      expect(delay).toBeGreaterThan(partnerRetryDelayMs(round) - 30_000);
-      expect(delay).toBeLessThanOrEqual(partnerRetryDelayMs(round));
-    }
-    expect([partnerRetryDelayMs(1), partnerRetryDelayMs(2), partnerRetryDelayMs(3), partnerRetryDelayMs(50)]).toEqual([15 * 60_000, 30 * 60_000, 60 * 60_000, PARTNER_BACKOFF_MAX_MS]);
-    expect(transport.calls.filter((c) => c.path === "/api/partner/v1/sellers")).toHaveLength(PARTNER_CONFLICT_ROUNDS_MAX * PARTNER_EMAIL_ATTEMPTS);
-
-    // capped: even when due, no attempt calls the provider again
-    await admin.execute(sql`update store_shipping_account set next_retry_at = now() - interval '1 second' where store_id = ${s.storeId} and kind = 'partner_managed'`);
-    expect(await provisionShippingAccount(platform, s.storeId, client())).toMatchObject({ outcome: "busy" });
-    expect(transport.calls.filter((c) => c.path === "/api/partner/v1/sellers")).toHaveLength(PARTNER_CONFLICT_ROUNDS_MAX * PARTNER_EMAIL_ATTEMPTS);
-    const health = (await (await import("../src/shipping/accounts.ts")).shippingAccountHealth(await makeOperator(["shipping.manage"]))).accounts.find((a) => a.kind === "partner_managed" && a.storeId === s.storeId)!;
-    expect(health).toMatchObject({ registrationAttempts: PARTNER_CONFLICT_ROUNDS_MAX, autoRetryStopped: true });
-
-    // the owner recovers the account: counters reset, and once the conflict is gone the store provisions
-    transport.conflictNext = 0;
-    const row = await partner();
-    await queueShippingAccountRecovery(await makeOperator(["shipping.manage"]), { accountId: row.id, revision: row.revision, reason: "pemilik memulihkan akun" });
-    expect(await partner()).toMatchObject({ registrationAttempts: 0 });
-    expect(await provisionShippingAccount(platform, s.storeId, client())).toMatchObject({ outcome: "active" });
-    expect(await partner()).toMatchObject({ status: "active", registrationAttempts: 0 });
-  });
-
-  it("a global daily registration budget (named, below the provider's 1 000) is shared by every store and worker; a rate limit never counts against a store", async () => {
-    expect(PARTNER_REGISTRATION_DAILY_BUDGET).toBeLessThan(PARTNER_REGISTRATIONS_PER_DAY);
-    await takePartnerBudget(platform, false); // creates the shared row
-    await admin.execute(sql`update shipping_partner_budget set tokens = 60, registrations = ${PARTNER_REGISTRATION_DAILY_BUDGET - 1}`);
-    await takePartnerBudget(platform, true); // the last one of the day
-    await admin.execute(sql`update shipping_partner_budget set tokens = 60`);
-    await expect(takePartnerBudget(platform, true)).rejects.toMatchObject({ code: "RATE_LIMITED", retryAfterSec: 86_400 });
-    await takePartnerBudget(platform, false); // reads and key fetches still work
-    const s = await makeStore("toko-a");
-    const { transport, client } = fakeTransport();
-    await partnerRow(s.storeId);
-    await expect(provisionShippingAccount(platform, s.storeId, client())).rejects.toMatchObject({ code: "RATE_LIMITED" });
-    expect(transport.calls).toEqual([]); // nothing reached the provider
-    const row = (await accountsOf(s.storeId)).find((a) => a.kind === "partner_managed")!;
-    expect(row).toMatchObject({ registrationAttempts: 0, lastResult: "RATE_LIMITED", status: "pending" });
-    expect(row.nextRetryAt!.getTime()).toBeGreaterThan(Date.now() + 23 * 3_600_000);
   });
 });

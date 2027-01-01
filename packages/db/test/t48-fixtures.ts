@@ -2,8 +2,7 @@ import { randomUUID } from "node:crypto";
 import { eq, sql } from "drizzle-orm";
 import type { Db } from "../src/client.ts";
 import { decideApproval } from "../src/ops/capabilities-approvals.ts";
-import { PartnerClient, FakePartnerTransport } from "../src/shipping/mengantar/partner.ts";
-import { provisionShippingAccount, setPartnerTransport } from "../src/shipping/accounts.ts";
+import { sealShippingKey } from "../src/shipping/credentials.ts";
 import { applyShippingSettings, requestMarginRule, requestShippingSettings } from "../src/shipping/policy.ts";
 import { setMarginRule } from "../src/shipping/shipping.ts";
 import { order, orderFinancials } from "../src/schema.ts";
@@ -27,19 +26,15 @@ export async function setSettings(op: OperatorScope, input: { preferPartner: boo
 }
 
 export const KNOWN_SECRET_CANARY = "sk-canary-partner-key-0123456789";
-export function fakeTransport() {
-  const transport = new FakePartnerTransport();
-  setPartnerTransport(transport);
-  return { transport, client: (db: Db = platform) => new PartnerClient(db, transport) };
-}
-/** The waiting row of a store that asked for an account. Nothing makes one by itself since T-239, so the tests of the old model write it. */
+/** The account of a store from before ADR-0013. No code makes one any more (T-239, ADR-0018); orders made on it keep it, so the tests of those orders write it. */
 export async function partnerRow(storeId: number) {
   await admin.execute(sql`insert into store_shipping_account (store_id, kind, status, external_user_id) values (${storeId}, 'partner_managed', 'pending', ${`store:${storeId}`}) on conflict (store_id, kind) do nothing`);
 }
-export async function provision(storeId: number, db: Db = platform) {
+export async function provision(storeId: number, db: Db = platform, apiKey = `fake-${randomUUID()}`) {
   await partnerRow(storeId);
-  const { client } = fakeTransport();
-  return provisionShippingAccount(db, storeId, client(db));
+  const row = (await accountsOf(storeId)).find((a) => a.kind === "partner_managed")!;
+  await db.update(storeShippingAccount).set({ ...sealShippingKey(apiKey, storeId, row.id), mengantarSellerId: `fake-${storeId}`, status: "active", lastResult: "ready", lastCheckedAt: new Date(), revision: row.revision + 1 }).where(eq(storeShippingAccount.id, row.id));
+  return { accountId: row.id, outcome: "active" as const };
 }
 export async function accountsOf(storeId: number) {
   return platform.select().from(storeShippingAccount).where(eq(storeShippingAccount.storeId, storeId)).orderBy(storeShippingAccount.id);

@@ -85,9 +85,9 @@ docs/*
 | `packages/db/*` | 9 |
 | `packages/db/src/*` | 26 |
 | `packages/db/src/*/*` | 210 |
-| `packages/db/src/*/*/*.ts` | 60 |
+| `packages/db/src/*/*/*.ts` | 59 |
 | `packages/db/docker/*` | 3 |
-| `scripts/*` | 21 |
+| `scripts/*` | 22 |
 | `docs/*` | 33 |
 
 <!-- codemap:inventory:end -->
@@ -222,7 +222,7 @@ docs/*
 - [docs/TASKS.md](docs/TASKS.md): sole execution queue tracking numbered tasks with scoped status lines and verification evidence.
 - [docs/openapi.yaml](docs/openapi.yaml): draft OpenAPI 3.1 contract; only operations marked `x-implemented` exist under `/api/storefront/v1`.
 - [docs/check-spec.py](docs/check-spec.py): Python validator checking OpenAPI local references, operation IDs, auth boundaries, and doc links without runtime calls.
-- [docs/adr](docs/adr): architecture decision records (`ADR-0001` through `ADR-0017`) documenting accepted, proposed, and superseded platform decisions; read the status line of each, accepted does not mean built.
+- [docs/adr](docs/adr): architecture decision records (`ADR-0001` through `ADR-0018`) documenting accepted, proposed, and superseded platform decisions; read the status line of each, accepted does not mean built.
 - [docs/tracks](docs/tracks): read-only per-track implementation reports recording delivered scope, verification commands, mutation checks, and open issues.
 - [docs/reviews](docs/reviews): dated code-versus-specification gap reports and independent technical reviews kept as evidence, not specifications.
 - [docs/research](docs/research): dated portfolio and market research notes with source citations; reference only unless adopted into specs.
@@ -380,7 +380,7 @@ docs/*
 - [packages/db/src/shipping/provinces.ts](packages/db/src/shipping/provinces.ts): internal Indonesian province slugs and area-label resolution used for seller COD province blocks.
 - [packages/db/src/shipping/copy.ts](packages/db/src/shipping/copy.ts): white-label scrubbing replacing provider vendor names and unknown raw statuses with safe Indonesian "Bukalaris Kirim" copy.
 - [packages/db/src/shipping/shipping.ts](packages/db/src/shipping/shipping.ts): shipping of every store: `shippingOptions` quotes the couriers at checkout, `parcelWeightKg` is the one parcel weight (physical lines, rounded up, at least 1 kg). `setPickupAddress` registers the address with the store's own active Mengantar account before saving it; `setPickupArea` saves at once, and a new area cancels that registration until the address is saved again. Only the platform margin (`applyMargin`) is legacy: a store on its own account has none.
-- [packages/db/src/shipping/accounts.ts](packages/db/src/shipping/accounts.ts): allowlisted shipping-account DTOs and legacy Partner Mengantar recovery service (no schedule registers a store, T-239) (unused by `seller_owned` stores).
+- [packages/db/src/shipping/accounts.ts](packages/db/src/shipping/accounts.ts): allowlisted shipping-account DTOs, the choice of the account an order ships on, the console's account list and the re-seal of stored keys. Nothing here opens an account (T-240, ADR-0018).
 - [packages/db/src/shipping/policy.ts](packages/db/src/shipping/policy.ts): Owner console shipping discount, disabled cashback drafts, and courier service policy management gated by `shipping.manage` and four-eyes.
 - [packages/db/src/shipping/reconciliation.ts](packages/db/src/shipping/reconciliation.ts): Owner console COD reconciliation counts grouped by frozen provider account (legacy platform-held flow, gated by `payouts.reconcile`).
 - [packages/db/src/shipping/mengantar](packages/db/src/shipping/mengantar): server-only Mengantar HTTP client, schemas, entry gate, and legacy platform/Partner adapters; never import in browser code.
@@ -390,7 +390,6 @@ docs/*
 - [packages/db/src/shipping/mengantar/adapter.ts](packages/db/src/shipping/mengantar/adapter.ts): `ShippingAdapter` over the platform Mengantar account using account-level `/order/estimate` rates (legacy platform-held flow).
 - [packages/db/src/shipping/mengantar/booking.ts](packages/db/src/shipping/mengantar/booking.ts): shipment `createOrder`, `payUnpaid`, and tracking parsers for platform Mengantar booking, refusing writes unless explicitly enabled.
 - [packages/db/src/shipping/mengantar/gate.ts](packages/db/src/shipping/mengantar/gate.ts): T-48 entry gate requiring recorded key-rotation evidence before any real platform Mengantar read or sandbox call.
-- [packages/db/src/shipping/mengantar/partner.ts](packages/db/src/shipping/mengantar/partner.ts): legacy Partner Mengantar sub-account registration client enforcing daily registration budgets and per-minute rate ceilings.
 - [packages/db/src/shipping/mengantar/schemas.ts](packages/db/src/shipping/mengantar/schemas.ts): loose Zod response schemas observed against Mengantar area, pickup, courier rate, and receiver score endpoints.
 
 ### Billing and ledger
@@ -939,5 +938,6 @@ Route-by-route inventory, service links, capabilities, and status live in the co
 - [scripts/bukalaris-probe.test.mjs](scripts/bukalaris-probe.test.mjs): Node test suite exercising `bukalaris-probe.sh` readiness, redirect, and failure paths against local mock servers.
 - [scripts/check-migrations.test.mjs](scripts/check-migrations.test.mjs): Node test suite validating `check-migrations.mjs` against valid and corrupted disposable migration journals.
 - [scripts/check-system-map.test.mjs](scripts/check-system-map.test.mjs): Node test suite verifying `check-system-map.mjs` route coverage and ghost-file detection on disposable fixtures.
+- [scripts/check-partner-exposure.mjs](scripts/check-partner-exposure.mjs): fails when private detail of a provider's partner programme appears in a public file; the words are kept as hashes (T-240, part of `pnpm map:check`).
 - [scripts/backup-offsite.test.mjs](scripts/backup-offsite.test.mjs): runs `backup-offsite.sh` against a local S3 stand-in that checks the signature, then opens the stored copy; needs `age`.
 - [scripts/db-backup-health.test.mjs](scripts/db-backup-health.test.mjs): Node test suite verifying `db-backup-health.sh` age thresholds, offsite checks, and retention pruning logic.

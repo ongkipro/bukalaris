@@ -16,10 +16,10 @@ All active tasks in the 2026-11-14/15 direction work order (`T-100` to `T-117`, 
 
 | Group | Tasks |
 |---|---|
-| On `main` and staging, not in production | T-223 to T-234 (the deploy waits for the owner) |
+| On `main` and staging, not in production | T-223 to T-234 and T-236 to T-239 (the deploy waits for the owner) |
 | Waits for one answer or acceptance of the owner or an adviser | T-33, T-45, T-86 |
 | Waits for a step in production or with a provider | T-6 (Mengantar sandbox pass), T-50 (first subscription payment), T-73 (mail proof), T-74 (retention periods), T-79 (outside alarm, key copies), T-94 (HSTS) |
-| Work left to build | T-239 (#107, waits for the owner), T-235 (small findings), T-59 (role contract step, staff invitation; T-2 and T-17 end with it), T-3, T-9, T-16, T-52, T-63, T-65, T-68, T-71, T-87, T-91 |
+| Work left to build | T-241 (Mengantar account on request, against a fake), T-235 (small findings), T-59 (role contract step, staff invitation; T-2 and T-17 end with it), T-3, T-9, T-16, T-52, T-63, T-65, T-68, T-71, T-87, T-91 |
 | Buyer portal | T-58 (planned); T-57 and slices B and C of T-72 wait for it |
 | Built, off until the owner sets a token | T-15 (sellers' own domains; the fallback origin on Cloudflare is active since 2026-12-31) |
 
@@ -881,14 +881,14 @@ Build order (canonical: 02-PRD, 03-TECHNICAL-DESIGN and 04-SYSTEM-ARCHITECTURE l
 Deferred and outside the order: T-56 (external affiliate sources), T-64 (Compliance center, after Compliance activation), T-67 (Phase 2 tax, after Tax activation), T-75 (PPN activation readiness). Chain names used elsewhere: Chain A = T-51, T-49, T-50, T-37, T-48 (with T-46); Chain B = T-52 → T-53 → T-54 → T-55; buyer identity = T-57 → T-58. T-59, T-60, T-61 and T-70 were review follow-ups and are accepted by the owner (2026-10-28, DECISIONS D-20); T-73 is still Proposed (pending owner confirmation) as a task contract, although it was built locally on 2026-10-28 except the provider adapter (see its Status). Accepted does not mean built: see each task's Status. Blocks whose Status is not Done or Delivered (including "Slices … delivered locally" and "Expand step delivered locally") are Proposed specifications, not implementation evidence; a delivered block names its evidence in its Status line.
 
 ### T-48 — Unified Partner Mengantar shipping accounts and account-scoped reconciliation
-- Direction change 2026-11-14 (D-27, ADR-0013): sellers connect their own Mengantar key (T-104, T-105); Partner provisioning is unused for those stores. Owner answer 2026-11-14 (D-31): the exposed secret is not rotated and the owner accepts the exposure; the gate stays in the code and keeps blocking the Partner path.
+- Direction change 2026-11-14 (D-27, ADR-0013): sellers connect their own Mengantar key (T-104, T-105); Partner provisioning is unused for those stores. The Partner path stays closed until a credential of its own exists (ADR-0018).
 - Status: Delivered, unused since D-31: sellers connect their own Mengantar account (ADR-0013). Removing the code is T-118. Checked against the code on 2026-12-31.
 - Status before 2026-12-31: Delivered locally 2026-10-28 against fake adapters (committed in `302cfa4` on `main`; migrations 0015 section T-48 and 0016; `packages/db/src/shipping/**`, SA-07, SA-53, SC-22; reports `docs/tracks/t48.md`, `t48-fix.md`; 25 + 24 mutation checks). Independent review done; fixed: the 0015 migration failed on any database that already had orders (the account foreign keys are now `NOT VALID` and validated after the backfill; proven on a populated copy of the dev database), tracking stopped for good and a shipped parcel showed `awaiting_account` while the account was being recovered (status kept, tracking re-queued), the platform shipping discount was partly paid by the seller on a courier price rise (frozen `platform_shipping_discount_idr`, one funding formula, `verify:ledger` recomputes it), COD policy per service, hex keys in the key-purpose check, copy gaps with a repo-wide copy-guard test, the Partner client gate checks identity and the test config no longer opens it, stale pending reconciliation batches can be voided, margin approvals are bound to a revision, production sweeps are no-ops without a live adapter and the 409 retry is capped with a daily registration budget. DEFERRED: live Partner transport (owner rotation of the Partner Secret, OPEN-F9, provider documentation or one sanitized sandbox response), live partner booking, COD settlement and cashback sweep (OPEN-F9, write-test approval), effective shipping cashback (owner split rule and rate), partner-terms consent table (notice text), owner prompt for a fresh e-mail after repeated 409 (mailer, Q-16), routing e-mail domain (Q-16), OPEN-F7 and OPEN-F8 gates, SA-35 per-account health, browser specs for the batch-void button. Partner routing defaults OFF (`shipping_control.prefer_partner = false`) until OPEN-F9.
 - Primary requirement: PR-27
 - Constraints: PR-5, PR-23, BILL-4, BILL-5, BILL-6, DATA-9, UX-17, TD-7, TEN-1, TEN-3, Q-2, Q-12, Q-17, ADR-0006, ADR-0007
 - Dependencies: T-34, T-39, T-37, T-51, T-61
 - Notes: T-51 because the shipping files move there (CRMON-08 and CRMON-12 are fixed here); T-61 because live booking needs the real parcel weight instead of one kilogram per cart line (CRMON-10).
-- Entry gate: before the first provider call of any kind (sandbox included) the Mengantar Partner Secret that was pasted into a chat during research is treated as exposed and rotated. The owner asks Mengantar for a replacement, it is stored only through the secret store, the old secret is confirmed revoked, and the rotation is recorded in RUNBOOK without the secret value.
+- Entry gate: before the first provider call the owner has a new Partner credential, kept only in the secret store, and the earlier one no longer works (ADR-0018).
 - Done when: existing ARCH-5 SA-07 (`/admin/shipping`) and SC-22
   (`/seller/shipping`) are extended rather than duplicated. Owner console shipping
   setup (`SA-07`) centrally manages Partner Mengantar account provisioning,
@@ -896,12 +896,10 @@ Deferred and outside the order: T-56 (external affiliate sources), T-64 (Complia
   `courier_service_policy` (`cod_allowed`, `return_free`), and sets platform
   shipping discounts, margin rules, and shipping cashback split rules
   (`cashback_rule`, basis points / integer IDR). Bukalaris automatically
-  provisions a new Partner-managed Mengantar seller account (`POST
-  /api/partner/v1/sellers`, `externalUserId = 'store:' || store.id`,
-  `kind = 'partner_managed'`) for every store — even sellers who previously had
+  provisions a new Partner-managed Mengantar seller account (`kind = 'partner_managed'`) for every store — even sellers who previously had
   an older external Mengantar account must use the new Bukalaris-generated
   account (using a Bukalaris-controlled per-store routing email or fresh email
-  if `409 EMAIL_ALREADY_REGISTERED` occurs; `own_key` / pasting external keys is
+  if the address is already known; `own_key` / pasting external keys is
   not supported) — with `platform_master` as fallback. The selected
   `order.shipping_account_id` and immutable `shipping_account_kind`
   (`partner_managed` | `platform_master`) are snapshotted on `order` and
@@ -909,18 +907,15 @@ Deferred and outside the order: T-56 (external affiliate sources), T-64 (Complia
   `platform_cashback_idr`, and `seller_cashback_idr`; booking, balance reads and
   status polling use that snapshotted account only, with visible
   `awaiting_account` / `awaiting_balance` recovery and no silent account failover.
-  The worker-only Partner API client signs the exact serialized request body
-  using the documented SHA-256 construction and fresh unix-seconds timestamp,
-  serializes calls under one shared database token bucket `partner:mengantar`
-  (limit `RL-PARTNER-MENGANTAR`, 60 requests/minute and 1,000 registrations/day),
-  and honours `Retry-After`. Provisioned `partner_managed` keys are sealed with
+  The worker-only client keeps to one budget shared in the database
+  (`RL-PARTNER-MENGANTAR`). Provisioned `partner_managed` keys are sealed with
   AES-256-GCM under the `shipping_credentials` keyring with a `key_id` in each
   envelope and a re-seal job (JOB-23, SEC-22), write-only and redacted from
   every credential-bearing URL/log/trace. Key recovery fetches the current
-  partner key via `/api/partner/v1/sellers/api-key` rather than re-registering;
-  explicit account/key disablement (`SELLER_DEACTIVATED` / `API_KEY_DISABLED`)
+  partner key rather than re-registering;
+  explicit account/key disablement
   stops retries, quotes and unbooked shipments. Proposed ARCH-5 JOB-08 runs
-  bounded partner `sellers/list` reconciliation within the existing worker;
+  bounded reconciliation within the existing worker;
   extended JOB-07 `shipment.book` / `shipment.track` use the snapshotted account
   and preserve account/store isolation and ADR-0006 status semantics. Unknown
   booking outcomes and cancellation use ADR-0006's actual Mengantar identifiers
@@ -1947,7 +1942,7 @@ Source: [ADR-0013](adr/ADR-0013-seller-owned-shipping-and-payment-accounts.md), 
 - Done when: Seller Admin shows one checklist with the state of each step taken from the readiness functions: open a new Mengantar account used only for this store, enter its key, register the pickup address, set the Bukalaris webhook address in Mengantar and enter the Webhook Secret; ask Bukalaris for the AutoLaris payment-only profile and enter the received key; list a bank account for bank transfer; accept the seller terms (T-116). Each step links to its screen and states what stays blocked until it is done (physical products, QRIS/VA, COD, digital products). `docs/RUNBOOK.md` gains the operator procedure for an AutoLaris profile request: who asks AutoLaris, what is sent, how the key reaches the seller without passing through chat or e-mail in clear text, and how the request is recorded. Tests: the checklist equals the readiness functions for every combination in a table test; a store with no step done can activate nothing. E2E at 320 px and desktop from an empty store to the first activatable product. Rendered evidence under `docs/evidence/`.
 
 ### T-118 — Review removal of the unused platform-managed money and Partner code (deferred)
-- Status: Planned (Deferred; D-31 OPEN-P1 and ADR-0013 decision 4: reviewed after the pilot; do not start before the entry criteria hold)
+- Status: Planned (Deferred; D-31 OPEN-P1 and ADR-0013 decision 4: reviewed after the pilot; do not start before the entry criteria hold). The Partner client, registration and recovery are already gone (T-240, D-134); what is left is the platform-held money and its tables.
 - Primary requirement: PR-23
 - Constraints: ADR-0006 and ADR-0007 stay as records; append-only migrations (no table is dropped without its own expand-contract plan and owner approval); subscription billing on the platform account (T-50) is not part of the removal
 - Dependencies: T-107
@@ -4003,11 +3998,28 @@ Source: [ADR-0013](adr/ADR-0013-seller-owned-shipping-and-payment-accounts.md), 
 - Done when: `t238-flash-quota.test.ts` and the flash sale test in `t88-unpaid-expiry.test.ts` pass, each invariant failed a named test when it was broken on purpose, the migration ran on a copy with data, and the review has no open finding.
 - Review: one independent pass, changes required; the four findings are repaired, the repairs were not reviewed again (owner decision).
 
+### T-240 — The old Partner code and its detail leave the public repository
+- Status: Done 2027-01-01 (owner decision D-134)
+- Primary requirement: PR-27
+- Risk Level: R2
+- Scope: the Partner client, the registration and recovery of accounts, their console menu and their tests are removed; the documents keep the decisions and lose the detail; `scripts/check-partner-exposure.mjs` stops the detail from coming back. Tables, applied migrations and orders on an old account stay. The sealed key, its re-seal and the entry gate keep their tests.
+- Done when: `node scripts/check-partner-exposure.mjs` passes, `t48-*` and `t239` pass, and the browser test `t48` passes at both widths.
+- Follow-up outside this repository: the same clean-up for TokoPhi, whose repository is public too. Only recorded here; nothing is changed there without the owner.
+
+### T-241 — A store asks Bukalaris to open its Mengantar account
+- Status: Planned (2027-01-01, ADR-0018), against a fake only
+- Primary requirement: PR-27
+- Risk Level: R4
+- Scope: request and consent tables with their database guards, the worker that carries a request out, the seller screen, refresh and disconnect, the owner's switch. Each change to the database or a credential gets one independent review before it is merged.
+- Done when: the tests of ADR-0018 decisions 1, 4, 5, 7, 8 and 10 each failed once when the rule was broken on purpose; the seller screen works at 320 px, with the keyboard and without JavaScript.
+- Waits for the owner: the conditions of ADR-0018 before the first call.
+
 ### T-239 — No store is registered with the courier aggregator by itself
-- Status: Built 2027-01-01 (owner request), #107; reviewed once, findings repaired; the merge waits for the owner
+- Status: Done 2027-01-01 (owner request), #107; on staging, where the 8 waiting rows were closed and every active account stayed
+- Review: two independent passes, changes required both times; every finding is repaired or answered, and the repairs of the second pass were not reviewed again (owner decision).
 - Primary requirement: PR-24
 - Risk Level: R3
-- Scope: migration `0076` stops giving a new store a waiting Partner row and closes the rows that still wait (`disabled`, which the database never lets go back); the two schedules that registered every store and compared the list are gone. An operator can still recover an account that exists. Nothing changes for a store on its own account.
+- Scope: migration `0076` stops giving a new store a waiting Partner row and closes the rows that still wait (`disabled`, which the database never lets go back); the two schedules that registered every store and compared the list are gone. Nothing changes for a store on its own account.
 - Why: the schedules did nothing only because no live connection existed. The first one installed would have registered every store without asking its owner.
 - Done when: `packages/db/test/t239-no-auto-partner.test.ts` passes: it runs the migration itself; on a copy with 626 orders the migration changes no active account.
 

@@ -1,4 +1,3 @@
-import { randomBytes } from "node:crypto";
 import { and, asc, eq, ilike, inArray, or, sql } from "drizzle-orm";
 import { z } from "zod";
 import type { Db, Executor } from "../client.ts";
@@ -6,16 +5,12 @@ import { DomainError, requireCap, type OperatorScope, type SellerScope, type Sto
 import { inStore, withStore } from "../platform/tenant.ts";
 import { containing, pageAt, searchText } from "../platform/page.ts";
 import { requirePlatformCap } from "../ops/capabilities.ts";
-import { consoleMutation } from "../ops/console.ts";
-import { enqueue } from "../ops/jobs/jobs.ts";
 import { shippingControl, storeShippingAccount, type ProviderEnvironment, type ShippingAccountKind } from "./schema-accounts.ts";
 import { storeShippingSync } from "./schema-fulfillment.ts";
 import { courierServicePolicy, order, store } from "../schema.ts";
 import { keyFingerprint, resealSweep, sealShippingKey, shippingKeyring, unsealShippingKey } from "./credentials.ts";
-import { FakePartnerTransport, PartnerClient, PartnerError, PARTNER_CONFLICT_ROUNDS_MAX, PARTNER_EMAIL_ATTEMPTS, PARTNER_PROVISION_LEASE_MS, partnerRetryDelayMs, type PartnerCredentials } from "./mengantar/partner.ts";
 import { mengantarRotationRecorded } from "./mengantar/gate.ts";
 
-export const SHIPPING_ACCOUNT_PROVISION = "shipping.account.provision";
 export const SHIPPING_CREDENTIAL_RESEAL = "shipping.credentials.reseal";
 // One allowlist used by seller, checkout and console. Sealed columns and registration e-mail cannot accidentally enter a DTO.
 export const SHIPPING_ACCOUNT_VIEW = {
@@ -25,25 +20,7 @@ export const SHIPPING_ACCOUNT_VIEW = {
   /** `seller_owned` only (T-104): sandbox or production; null for the T-48 kinds. */
   environment: storeShippingAccount.environment,
 };
-/** Operator-only: the allowlist plus the failed-round counter (never part of a seller or checkout DTO). */
-const SHIPPING_ACCOUNT_OPERATOR_VIEW = { ...SHIPPING_ACCOUNT_VIEW, registrationAttempts: storeShippingAccount.registrationAttempts };
 export type ShippingAccountView = { id: number; storeId: number; kind: ShippingAccountKind; status: "pending" | "active" | "needs_key" | "disabled"; lastCheckedAt: Date | null; lastResult: string | null; revision: number; environment: ProviderEnvironment | null };
-const fakePartner = new FakePartnerTransport();
-let partnerOverride: FakePartnerTransport | null = null;
-/** Test seam is fake-only; a live transport is not built (production base URL, egress IP and the rotation gate are owner steps). */
-export function setPartnerTransport(transport: FakePartnerTransport | null) { partnerOverride = transport; }
-/** The fake runs only outside production: a production worker without a live adapter refuses instead of minting fake accounts and keys. */
-function defaultPartnerClient(db: Db): PartnerClient {
-  if (!partnerClientAvailable()) throw new PartnerError("PROVIDER_UNAVAILABLE");
-  return new PartnerClient(db, partnerOverride ?? fakePartner);
-}
-/** False in production while no live adapter is installed (there is none yet). */
-export function partnerClientAvailable(): boolean {
-  return !!partnerOverride || process.env.NODE_ENV !== "production";
-}
-/** Stores whose 409 retries are exhausted: no automatic provisioning until the owner recovers the account (which resets the counter). */
-const conflictRoundsExhausted = sql`(${storeShippingAccount.registrationAttempts} >= ${PARTNER_CONFLICT_ROUNDS_MAX} and ${storeShippingAccount.lastResult} = 'EMAIL_ALREADY_REGISTERED')`;
-
 /**
  * The account new orders of the store run on. T-105 (ADR-0013 decisions 1 and 2): a store that connected its own Mengantar account ships only on
  * it — never on a platform account, also while its key is removed or being replaced; the others keep the T-48 routing.
@@ -82,65 +59,6 @@ export async function orderShippingAccount(exec: Executor, storeId: number, orde
   return account as ShippingAccountView; // joined on the order snapshot (any kind, `seller_owned` since T-105)
 }
 
-/** Worker entry; one durable claim, no provider I/O in the claim/save transaction. A concurrent invocation returns the SAME binding. */
-export async function provisionShippingAccount(db: Db, storeId: number, client: PartnerClient = defaultPartnerClient(db)) {
-  shippingKeyring(); // validate BEFORE the provider creates anything
-  const account = await db.transaction(async (tx) => {
-    const rows = await tx.execute<{ id: string; store_id: string; status: string; external_user_id: string; mengantar_seller_id: string | null; registered_email: string | null; registration_attempts: number }>(sql`
-      update public.store_shipping_account set provisioning_until = now() + ${PARTNER_PROVISION_LEASE_MS} * interval '1 millisecond', updated_at = now()
-      where store_id = ${storeId} and kind = 'partner_managed' and status in ('pending', 'needs_key')
-        and (provisioning_until is null or provisioning_until <= now()) and (next_retry_at is null or next_retry_at <= now())
-        and not (registration_attempts >= ${PARTNER_CONFLICT_ROUNDS_MAX} and last_result = 'EMAIL_ALREADY_REGISTERED')
-      returning id, store_id, status, external_user_id, mengantar_seller_id, registered_email, registration_attempts`);
-    return rows[0];
-  });
-  if (!account) {
-    const [existing] = await db.select(SHIPPING_ACCOUNT_VIEW).from(storeShippingAccount).where(and(eq(storeShippingAccount.storeId, storeId), eq(storeShippingAccount.kind, "partner_managed")));
-    if (!existing) throw new DomainError("not_found", "Akun pengiriman tidak ditemukan.");
-    return { accountId: existing.id, outcome: existing.status === "active" ? "active" as const : existing.status === "disabled" ? "disabled" as const : "busy" as const };
-  }
-  const id = Number(account.id);
-  try {
-    let value: PartnerCredentials | undefined;
-    if (account.status === "needs_key" && account.mengantar_seller_id) value = await client.currentKey(account.mengantar_seller_id);
-    else {
-      for (let attempt = 0; attempt < PARTNER_EMAIL_ATTEMPTS; attempt++) {
-        const domain = process.env.MENGANTAR_ROUTING_EMAIL_DOMAIN ?? "shipping.bukalaris.invalid";
-        if (!/^[a-z0-9.-]+\.[a-z]{2,}$/.test(domain)) throw new PartnerError("INVALID_RESPONSE");
-        const email = attempt === 0 && !account.registered_email ? `store-${storeId}@${domain}` : `store-${storeId}-${randomBytes(8).toString("hex")}@${domain}`;
-        await db.update(storeShippingAccount).set({ registeredEmail: email }).where(and(eq(storeShippingAccount.id, id), eq(storeShippingAccount.storeId, storeId)));
-        try { value = await client.register(account.external_user_id, email); break; }
-        catch (err) { if (!(err instanceof PartnerError) || err.code !== "EMAIL_ALREADY_REGISTERED" || attempt + 1 === PARTNER_EMAIL_ATTEMPTS) throw err; }
-      }
-    }
-    if (!value) throw new PartnerError("INVALID_RESPONSE");
-    const sealed = sealShippingKey(value.apiKey, storeId, id);
-    await db.update(storeShippingAccount).set({ ...sealed, mengantarSellerId: value.sellerId, status: "active", lastResult: "ready", lastCheckedAt: new Date(), provisioningUntil: null, nextRetryAt: null, registrationAttempts: 0, revision: sql`${storeShippingAccount.revision} + 1`, updatedAt: new Date() }).where(and(eq(storeShippingAccount.id, id), eq(storeShippingAccount.storeId, storeId), sql`${storeShippingAccount.status} <> 'disabled'`));
-    return { accountId: id, outcome: "active" as const };
-  } catch (err) {
-    const e = err instanceof PartnerError ? err : new PartnerError("PROVIDER_UNAVAILABLE");
-    const disabled = e.code === "SELLER_DEACTIVATED" || e.code === "API_KEY_DISABLED";
-    // A rate limit is the shared budget speaking, not this store failing: it never counts against the store. Every other failure lengthens the back-off (15 min, 30, 60 ... 6 h).
-    const failed = e.code === "RATE_LIMITED" ? 0 : 1;
-    await db.update(storeShippingAccount).set({ ...(disabled ? { status: "disabled" as const } : {}), lastResult: e.code, lastCheckedAt: new Date(), provisioningUntil: null, registrationAttempts: sql`${storeShippingAccount.registrationAttempts} + ${failed}`, nextRetryAt: sql`now() + ${e.retryAfterSec ? e.retryAfterSec * 1000 : partnerRetryDelayMs(account.registration_attempts + failed)} * interval '1 millisecond'` }).where(and(eq(storeShippingAccount.id, id), eq(storeShippingAccount.storeId, storeId)));
-    if (disabled) return { accountId: id, outcome: "disabled" as const };
-    throw e;
-  }
-}
-
-export async function queueShippingAccountRecovery(op: OperatorScope, raw: unknown) {
-  const input = z.strictObject({ accountId: z.coerce.number().int().positive(), revision: z.coerce.number().int().nonnegative(), reason: z.string().trim().min(5).max(300) }).parse(raw);
-  return consoleMutation(op, { capability: "shipping.manage", action: "shipping.account.recover", targetKind: "shipping_account", targetId: String(input.accountId), reason: input.reason, reasonCode: "key_recovery" }, async (tx) => {
-    const [a] = await tx.select(SHIPPING_ACCOUNT_VIEW).from(storeShippingAccount).where(eq(storeShippingAccount.id, input.accountId)).for("update");
-    if (!a || a.kind !== "partner_managed") throw new DomainError("not_found", "Akun tidak ditemukan.");
-    if (a.status === "disabled") throw new DomainError("account_disabled", "Akun dinonaktifkan penyedia; pemulihan otomatis dihentikan.");
-    if (a.revision !== input.revision) throw new DomainError("conflict", "Akun berubah; muat ulang sebelum mencoba lagi.");
-    const revision = a.revision + 1;
-    await tx.update(storeShippingAccount).set({ status: a.status === "active" ? "needs_key" : a.status, revision, provisioningUntil: null, nextRetryAt: null, registrationAttempts: 0 }).where(eq(storeShippingAccount.id, a.id));
-    await enqueue(tx, { storeId: a.storeId, kind: SHIPPING_ACCOUNT_PROVISION, key: `shipping-account:${a.id}:${revision}`, payload: { accountId: a.id } });
-  });
-}
-
 export const SHIPPING_ACCOUNTS_PAGE_SIZE = 10;
 /** Where the accounts of one store stand together: the worst of them. `unconnected`: the seller has not linked an own account, the only one such a store ships on (D-37). */
 export const ACCOUNT_STATES = ["attention", "pending", "unconnected", "active"] as const;
@@ -162,7 +80,7 @@ export async function shippingAccountHealth(op: OperatorScope, raw: unknown = {}
   const waits = sql`${a.status} = 'pending' and not exists (select 1 from store_shipping_account own where own.store_id = ${a.storeId} and own.kind = 'seller_owned')`;
   // The platform kinds exist for every store and serve a pre-0027 one only, so nothing they say is about any other store.
   const used = sql`(${a.kind} = 'seller_owned' or ${store.legacyPlatformShipping})`;
-  const state = sql<AccountState>`case when not bool_or(${used}) then 'unconnected' when bool_or(${used} and (${a.status} in ('needs_key', 'disabled') or ${conflictRoundsExhausted} or (${failing}))) then 'attention' when bool_or(${used} and ${waits}) then 'pending' else 'active' end`;
+  const state = sql<AccountState>`case when not bool_or(${used}) then 'unconnected' when bool_or(${used} and (${a.status} in ('needs_key', 'disabled') or (${failing}))) then 'attention' when bool_or(${used} and ${waits}) then 'pending' else 'active' end`;
   const states = op.exec.select({ storeId: store.id, storeName: store.name, legacy: store.legacyPlatformShipping, state: state.as("state") }).from(a).innerJoin(store, eq(store.id, a.storeId)).leftJoin(storeShippingSync, eq(storeShippingSync.storeId, a.storeId)).where(found).groupBy(store.id).as("states");
   const counts: Record<"all" | AccountState, number> = { all: 0, attention: 0, pending: 0, unconnected: 0, active: 0 };
   for (const r of await op.exec.select({ state: states.state, n: sql<number>`count(*)::int` }).from(states).groupBy(states.state)) {
@@ -171,7 +89,7 @@ export async function shippingAccountHealth(op: OperatorScope, raw: unknown = {}
   }
   const total = counts[f.state ?? "all"], at = pageAt(total, f.page, SHIPPING_ACCOUNTS_PAGE_SIZE);
   const rows = await op.exec.select().from(states).where(f.state ? eq(states.state, f.state) : undefined).orderBy(sql`array_position(array['attention', 'pending', 'unconnected', 'active'], ${states.state})`, asc(states.storeId)).limit(SHIPPING_ACCOUNTS_PAGE_SIZE).offset(at.offset);
-  const accounts = rows.length ? await op.exec.select({ ...SHIPPING_ACCOUNT_OPERATOR_VIEW, storeName: store.name, autoRetryStopped: conflictRoundsExhausted.mapWith(Boolean), failing: sql<boolean>`(${failing})`, reads: COURIER_READS }).from(a).innerJoin(store, eq(store.id, a.storeId)).leftJoin(storeShippingSync, eq(storeShippingSync.storeId, a.storeId)).where(inArray(a.storeId, rows.map((r) => r.storeId))).orderBy(asc(a.id)) : [];
+  const accounts = rows.length ? await op.exec.select({ ...SHIPPING_ACCOUNT_VIEW, storeName: store.name, failing: sql<boolean>`(${failing})`, reads: COURIER_READS }).from(a).innerJoin(store, eq(store.id, a.storeId)).leftJoin(storeShippingSync, eq(storeShippingSync.storeId, a.storeId)).where(inArray(a.storeId, rows.map((r) => r.storeId))).orderBy(asc(a.id)) : [];
   return { stores: rows.map((r) => ({ ...r, accounts: accounts.filter((x) => x.storeId === r.storeId) })), accounts, counts, total, page: at.page, pages: at.pages, rotationRecorded: mengantarRotationRecorded(), providerCalls: "disabled" as const, mode: "fake" as const };
 }
 

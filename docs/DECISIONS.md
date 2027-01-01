@@ -281,7 +281,7 @@ Revisit when: the provider's settlement signal is verified and an automatic sour
 
 Supersedes: the interim hybrid / `own_key` / System A vs System B split drafted earlier on 2026-10-27.
 
-Decision (owner, 2026-10-27): 100% of shipping, payments, discounts, margin, and shipping cashback are managed by Bukalaris under **one unified system**. Sellers never paste an external Mengantar API key (`own_key` is deleted) and there is no two-system split (`SA-54` is retired into `SA-07`). Instead, Bukalaris generates a new Partner-managed Mengantar seller account (`POST /api/partner/v1/sellers`, `partner_managed`) for every store — even sellers who previously had an older external Mengantar account must use the new Bukalaris-generated account (using a platform-managed store routing email or fresh email if `409 EMAIL_ALREADY_REGISTERED` occurs) — with the platform master Mengantar account (`platform_master`) as fallback. The Owner console (`SA-07`) controls courier service eligibility (`courier_service_policy`), shipping discounts, platform margin, and shipping cashback split rules (`cashback_rule`, booked as `ledger_entry.kind = 'cashback'` and released only when delivered and reconciled). COD is offered only for courier services with `cod_allowed` and `return_free` (currently SPX, data-driven, never hard-coded; UNVERIFIED live gate `OPEN-F7`). Prepaid orders always pay through our AutoLaris gateway.
+Decision (owner, 2026-10-27): 100% of shipping, payments, discounts, margin, and shipping cashback are managed by Bukalaris under **one unified system**. Sellers never paste an external Mengantar API key (`own_key` is deleted) and there is no two-system split (`SA-54` is retired into `SA-07`). Instead, Bukalaris generates a new Partner-managed Mengantar seller account (`partner_managed`) for every store — even sellers who previously had an older external Mengantar account must use the new Bukalaris-generated account (using a platform-managed store routing email or fresh email if the address is already known) — with the platform master Mengantar account (`platform_master`) as fallback. The Owner console (`SA-07`) controls courier service eligibility (`courier_service_policy`), shipping discounts, platform margin, and shipping cashback split rules (`cashback_rule`, booked as `ledger_entry.kind = 'cashback'` and released only when delivered and reconciled). COD is offered only for courier services with `cod_allowed` and `return_free` (currently SPX, data-driven, never hard-coded; UNVERIFIED live gate `OPEN-F7`). Prepaid orders always pay through our AutoLaris gateway.
 
 Why acceptable now: keeps all money, discounts, cashback, COD reconciliation, and affiliate commissions under one unified ledger and operator control; partner settlement/cashback sweep mechanics with Mengantar are gated on `OPEN-F9` before switching live COD from `platform_master` to `partner_managed`.
 
@@ -437,7 +437,7 @@ Why acceptable now: it removes the custody review (Q-17), the Partner settlement
 
 Accepted cost: the delivered seller ledger and payouts (T-37) and Partner accounts (T-48) are unused for these stores and stay in the code, unused (D-31: removal reviewed after the pilot); sellers must hold two provider accounts.
 
-The gate keeps blocking every call made with platform Mengantar credentials. Amended by D-31 (owner answer 1): the Partner Secret pasted in chat on 2026-10-27 is not rotated; the owner accepts the exposure because the Partner model is unused.
+The gate keeps blocking every call made with platform Mengantar credentials. The Partner path stays closed until a credential of its own exists (ADR-0018).
 
 Revisit when: the pilot shows whether sellers can open provider accounts without support; or a seller needs a platform-held account (D-31 keeps one mode for the first release).
 
@@ -488,7 +488,7 @@ Accepted cost: the unused platform-managed money code stays in the repository un
 
 Owner answers on the five actions (2026-11-14, later the same day):
 
-1. **Mengantar Partner Secret pasted in chat on 2026-10-27:** the owner chose not to rotate it and accepts the exposure. The Partner model is superseded by ADR-0013, and no `seller_owned` store uses that secret. The secret stays valid at the provider, and the T-48 entry gate in the code still refuses the Partner path without rotation evidence; both are left as they are.
+1. **Mengantar Partner credential:** not used, because ADR-0013 superseded the Partner model; the entry gate in the code refuses the path. Superseded on 2027-01-01 by D-134: a new credential of its own comes before any use.
 2. **GitHub repository visibility:** stays public for now; asked again before any production secret, customer data or deployment configuration is added.
 3. **Domains:** `bukalaris.com` and `bukalaris.id` are registered (owner statement; not checked by an agent). No DNS record is created until the deployment work.
 4. **AutoLaris payment-only profile:** requested by hand from AutoLaris for each seller; the seller receives the API key from AutoLaris and enters it in Seller Admin (ADR-0013 decision 13). Bukalaris automates no part of that request.
@@ -2082,3 +2082,15 @@ Ceilings: a buyer can hold quota and let it go again, within the limits of check
 To reverse: take the two calls of `releaseFlash` out of `packages/db/src/seller/commerce/orders.ts` and `lockOrderFlash` out of `buyer-cancel.ts`, and put the sentence in the flash sale form back. The column and triggers can stay unused; quota already given back is not taken again.
 
 Changes: D-84 item 7 and the ceiling about the flash sale quota in D-124.
+
+## D-134 — A Mengantar account on request, and no partner detail in public (owner, 2027-01-01, T-239 to T-241)
+
+The owner said yes to the recommendation of the Round 4 research.
+
+1. A store may ask Bukalaris to open its Mengantar account, with consent first; pasting an own key stays. The rules are [ADR-0018](adr/ADR-0018-optional-mengantar-account-creation.md).
+2. Nothing registers a store by itself (T-239), and the code of the old Partner model is removed (T-240). Tables and applied migrations stay; orders made on an old account keep it.
+3. The detail of Mengantar's partner programme is taken out of the current documents and code. The history is not rewritten.
+4. No call is made until a new credential of Bukalaris's own exists. This ends D-31 item 1.
+
+Changes: D-31 item 1; D-80 item 2 for this feature only; T-118 becomes "remove the old model, keep the narrow new connection".
+To reverse: do not build or switch on the onboarding. The removed code is in the history; ADR-0007 says why it should not return.
