@@ -3538,7 +3538,7 @@ the one failure was the sign-in limit above. Screens were read at 320 px and des
 
 - The owner decided that COD must not change by itself. Couriers without COD are locked while it is chosen, with a line that says how to unlock them. The rewritten T-237 test failed on the build of `main` at the lock and passes now, also with JavaScript off and with a refused cart.
 
-## 2027-01-01 — A cancelled order gives its flash sale quota back (T-238, D-133, not merged)
+## 2027-01-01 — A cancelled order gives its flash sale quota back (T-238, D-133, #108)
 
 - Migration `t238_flash_quota` adds `flash_sale_redemption.released_at`, a column grant for the app and the worker's login, the trigger `promotion_flash_release`, and one branch in each of the two promotion guards. The guard that lets only the owner of the tables lower a voucher counter holds `sold_count` too.
 - `releaseFlash` runs in both status writers, before the stock. It takes the shared promotion lock and the flash sale rows by variant, as checkout does. The buyer's cancellation takes them before the voucher.
@@ -3565,6 +3565,7 @@ the one failure was the sign-in limit above. Screens were read at 320 px and des
 - Broken once more on purpose, each time the named test failed: no `WHEN` ("the release counts once by itself"), the counter guard for the app only ("the worker login cannot lower"), a release under a released booking ("a failed delivery and a courier booking"), no voucher release ("cancelling, ordering and saving the sale at once").
 - Production build of the web app, then `t46` and `t231-buyer-cancel` in the browser: 4 passed at desktop width, 4 passed at 320 px.
 - #106 (D-132, `887052a1`) merged with all eight checks green; this branch stands on it.
+- #108 (`ac74f8a4`) merged with all eight checks green and installed on staging, data kept, 76 migrations. Tried there with the last piece of a sale of ten: ordered, 10 of 10 sold and the normal price shown; cancelled by the buyer, 9 of 10 and the flash price back.
 
 ## 2027-01-01 — No store is registered with the courier aggregator by itself (T-239, #107, not merged)
 
@@ -3578,6 +3579,7 @@ the one failure was the sign-in limit above. Screens were read at 320 px and des
 - Broken once on purpose, each time a test of `t239-no-auto-partner` failed: no lock, no exception for a running registration, provider id ignored, every job of the family deleted, finished ticks deleted, no handler for late ticks.
 - Tests on the branch with T-238 under it: t239, t238, t104, t48, t63, jobs, scheduler, rls: 281 passed.
 - Both migrations on a copy of the local staging data (6 stores, 626 orders): every shipping account kept its status. That copy held no waiting row, so the closing itself is proven by the test, not by the copy.
+- Second independent pass on #107 (owner's word, same route, 2027-01-01): changes required, mostly in the tests. Repaired: the waiting ticks are deleted before the table lock, so the lock is held for the store rows only; late ticks run through the worker itself, with a connected account beside them; an expired lease, a stored key without a provider id and the store's own account are in the migration test; both directions of a store created during the migration are tested on the real lock instead of a fixed wait. Broken once on purpose, each time a named test failed: no lock, expired lease, retry time, key, kind, late tick registered for a store. These repairs were not reviewed again.
 
 ## 2027-01-01 — The old Partner code and its detail leave the public repository (T-240, D-134)
 
