@@ -3613,3 +3613,11 @@ the one failure was the sign-in limit above. Screens were read at 320 px and des
   - an unexpected error reached the job with its text; an account id that cannot be stored was used; a request that waits for a person blocked the other environment; an old answer could stop every store again.
 - Not changed: the check on `store_shipping_account` is added without `NOT VALID`, because the table has a few rows per store and the migration is one transaction. An active own account always has a key and an inactive one never (`shipping_account_seller_chk`), so the two ways to ask do not differ. A key that stays when only the environment changes keeps its origin.
 - An owner who changes the login e-mail while a request runs has to ask again: the consent named the old address.
+- Second independent pass on part 1 (owner's word, same route, three packets that together hold every code and test file, 2027-01-01): changes required in each. Repaired, each with a test that failed when the rule was taken out (16 rules):
+  - the worker login could take the proof, the ring key id or the fingerprint off a stored key;
+  - the database let a request skip `unknown`, lower its attempts to look cancellable, or leave `restricted` for a state that makes room for a second account;
+  - two stores told the same account at the same moment ended in an error and a held lease; an account found after the owner left was not kept on record;
+  - an owner or a store that changed during the calls ended in an error instead of a clear state;
+  - tests were missing for a changed or unverified e-mail, the database rules from every login, two workers at the same moment, an account the lookup does not show, requests under way while a switch is off, and personal data in logs; some passed for another reason than they said.
+- Not changed: an account row cannot change its kind (`shipping_account_guard`), a store's own account is active exactly when it holds a key, step-up proofs are never deleted, the test setup undoes changed settings after each test, and the fake never meets a production connection because there is none that is fake. Known limit: the seller login can close a request with any step-up of the key page, also the one that removes a key; only the service ties it to a pasted key.
+- These repairs were not reviewed again.

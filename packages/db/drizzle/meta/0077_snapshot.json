@@ -1,5 +1,5 @@
 {
-  "id": "af87ece4-6509-4107-8aef-bc1cb3e1f19d",
+  "id": "dade0b2a-f59d-424d-b37e-b65eeb7a1224",
   "prevId": "920ca5f0-3620-4982-a005-edd2f0d344cb",
   "version": "7",
   "dialect": "postgresql",
@@ -23346,7 +23346,7 @@
       "checkConstraints": {
         "store_mengantar_consent_values_chk": {
           "name": "store_mengantar_consent_values_chk",
-          "value": "\"store_mengantar_consent\".\"text_version\" > 0 and length(btrim(\"store_mengantar_consent\".\"account_name\")) between 3 and 100 and length(\"store_mengantar_consent\".\"account_email\") between 3 and 254 and \"store_mengantar_consent\".\"account_phone\" ~ '^628[0-9]{7,12}$'"
+          "value": "\"store_mengantar_consent\".\"text_version\" > 0 and length(btrim(\"store_mengantar_consent\".\"account_name\")) >= 3 and length(\"store_mengantar_consent\".\"account_name\") <= 100 and length(\"store_mengantar_consent\".\"account_email\") between 3 and 254 and \"store_mengantar_consent\".\"account_phone\" ~ '^628[0-9]{7,12}$'"
         }
       },
       "isRLSEnabled": false
@@ -23586,7 +23586,7 @@
         },
         "store_mengantar_request_values_chk": {
           "name": "store_mengantar_request_values_chk",
-          "value": "\"store_mengantar_request\".\"attempts\" >= 0 and \"store_mengantar_request\".\"generation\" >= 0 and coalesce(\"store_mengantar_request\".\"result_code\", 'x') ~ '^[a-z_]{1,40}$' and coalesce(\"store_mengantar_request\".\"result_field\", 'name') in ('name', 'email', 'phone') and length(coalesce(\"store_mengantar_request\".\"provider_account_id\", 'x')) between 1 and 100"
+          "value": "\"store_mengantar_request\".\"attempts\" >= 0 and \"store_mengantar_request\".\"generation\" >= 0 and coalesce(\"store_mengantar_request\".\"result_code\", 'x') ~ '^[a-z_]{1,40}$' and coalesce(\"store_mengantar_request\".\"result_field\", 'name') in ('name', 'email', 'phone') and coalesce(\"store_mengantar_request\".\"provider_account_id\", 'x') ~ '^\\S{1,100}$'"
         },
         "store_mengantar_request_account_chk": {
           "name": "store_mengantar_request_account_chk",

@@ -58,6 +58,11 @@ const own = (storeId: number) => and(eq(storeShippingAccount.storeId, storeId), 
 const account = async (storeId: number) => (await admin.select().from(storeShippingAccount).where(own(storeId)))[0];
 /** The wait of the last round is over. */
 const due = (id: number) => admin.execute(sql`update store_mengantar_request set next_try_at = null, lease_until = null where id = ${id}`);
+/** An account exists and its key is not here yet, reached as the worker does. */
+const pending = async (id: number, accountId: string) => {
+  await admin.execute(sql`update store_mengantar_request set state = 'unknown', attempts = attempts + 1, generation = generation + 1 where id = ${id}`);
+  await admin.execute(sql`update store_mengantar_request set state = 'key_pending', provider_account_id = ${accountId} where id = ${id}`);
+};
 const count = (call: string) => port.calls.filter((c) => c.call === call).length;
 /** Another port around the fake: something happens while a call is on its way. */
 const during = (call: "open" | "find" | "currentKey", what: () => Promise<unknown>): MengantarAccountPort => ({
@@ -198,7 +203,7 @@ describe("T-241 isolation and the database", () => {
     for (const column of ["external_id", "provider_account_id", "lease_until", "consent_id", "step_up_ref"]) expect(await asApp(sql`select ${sql.identifier(column)} from store_mengantar_request`), column).toBe("42501");
     for (const column of ["account_email", "account_phone", "account_name"]) expect(await asApp(sql`select ${sql.identifier(column)} from store_mengantar_consent`), column).toBe("42501");
     expect(await asApp(sql`select connected_via from store_shipping_account`)).toBe("42501");
-    expect(await asApp(sql`update store_mengantar_request set state = 'key_pending', generation = generation + 1 where id = ${id}`)).not.toBe("ok");
+    expect(await asApp(sql`update store_mengantar_request set state = 'key_pending', generation = generation + 1 where id = ${id}`)).toBe("42501");
     expect(await asApp(sql`update store_mengantar_request set state = 'unknown' where id = ${id}`)).toBe("42501");
     expect(await asApp(sql`update store_mengantar_request set provider_account_id = 'x' where id = ${id}`)).toBe("42501");
     expect(await asApp(sql`delete from store_mengantar_request where id = ${id}`)).toBe("42501");
@@ -223,9 +228,9 @@ describe("T-241 isolation and the database", () => {
     const ref = (await req(id)).stepUpRef;
     expect(await seal(platform, a.storeId), "no reference").toBe("42501");
     expect(await seal(platform, a.storeId, { ref }), "a request that is not finished").toBe("42501");
-    expect(await seal(platform, a.storeId, { via: "own_key", ref }), "the worker cannot call it a pasted key").toBe("42501");
     expect(await seal(db, a.storeId, { ref }), "the seller login").toBe("42501");
-    await admin.execute(sql`update store_mengantar_request set state = 'key_pending', provider_account_id = 'acc-1' where id = ${id}`);
+    await pending(id, "acc-1");
+    expect(await seal(platform, a.storeId, { via: "own_key", ref, finish: id }), "a good request, but the worker calls it a pasted key").toBe("42501");
     expect(await seal(platform, b.storeId, { ref, finish: id }), "the request of another store").toBe("42501");
     await admin.execute(sql`update store_shipping_account set environment = 'production' where store_id = ${a.storeId} and kind = 'seller_owned'`);
     expect(await seal(platform, a.storeId, { ref, finish: id }), "another environment").toBe("42501");
@@ -237,7 +242,7 @@ describe("T-241 isolation and the database", () => {
     expect(await code(platform.update(storeShippingAccount).set({ connectedVia: "request" }).where(own(b.storeId)))).toBe("42501");
     const c = await shop("toko-c");
     const other = await ask(c);
-    await admin.execute(sql`update store_mengantar_request set state = 'key_pending', provider_account_id = 'acc-2' where id = ${other}`);
+    await pending(other, "acc-2");
     const k = sealShippingKey(PASTED, c.storeId, 1, "seller_owned");
     await admin.execute(sql`insert into store_shipping_account (store_id, kind, status, external_user_id, environment, sealed_key, key_id, sealed_at, key_fingerprint, key_hint) values (${c.storeId}, 'seller_owned', 'active', ${`store:${c.storeId}`}, 'sandbox', ${k.sealedKey}, ${k.keyId}, now(), 'hmac:y', 'y')`);
     expect(await seal(platform, c.storeId, { ref: (await req(other)).stepUpRef, finish: other }), "a valid request, but a pasted key is in place").toBe("42501");
@@ -279,7 +284,7 @@ describe("T-241 isolation and the database", () => {
     expect(await openProviderKey(s.me, "mengantar")).toBe(key);
     const row = (await account(s.storeId))!;
     await removeProviderKey(s.me, { provider: "mengantar", proofId: await issueSellerStepUp(s.me, { action: "integrations.provider_key", subjectId: "mengantar" }) });
-    expect(await code(platform.update(storeShippingAccount).set({ sealedKey: row.sealedKey, keyId: row.keyId, sealedAt: row.sealedAt, keyFingerprint: row.keyFingerprint, keyHint: row.keyHint, status: "active", stepUpRef: row.stepUpRef }).where(own(s.storeId)))).toBe("42501");
+    expect(await code(platform.update(storeShippingAccount).set({ sealedKey: row.sealedKey, keyId: row.keyId, sealedAt: row.sealedAt, keyFingerprint: row.keyFingerprint, keyHint: row.keyHint, status: "active", stepUpRef: row.stepUpRef, connectedVia: "request" }).where(own(s.storeId)))).toBe("42501");
     await paste(s);
     expect(await account(s.storeId)).toMatchObject({ connectedVia: "own_key", status: "active" });
   });
@@ -402,9 +407,10 @@ describe("T-241 the worker", () => {
     await quiet("store_inactive");
     await platform.update(store).set({ status: "active" }).where(eq(store.id, s.storeId));
     const live = Object.assign(Object.create(port) as MengantarAccountPort, { mode: "live" as const, open: port.open.bind(port), find: port.find.bind(port) });
-    await quiet("paused", live); // the entry gate, and a real port beside a courier connection that is not
+    await quiet("paused", live); // the entry gate
     vi.stubEnv("MENGANTAR_PARTNER_SECRET_ROTATED_AT", "2026-01-01T00:00:00Z");
     vi.stubEnv("MENGANTAR_PARTNER_OLD_SECRET_REVOKED", "1");
+    await quiet("paused", live); // the gate is open: a real port beside a courier connection that is not
     vi.stubEnv("MENGANTAR_SANDBOX_ORIGIN", "https://api.example.test");
     await quiet("paused"); // the fake beside a real courier connection
     vi.stubEnv("MENGANTAR_SANDBOX_ORIGIN", undefined);
@@ -496,14 +502,15 @@ describe("T-241 the worker", () => {
     const id = await ask(s);
     const { externalId } = await req(id);
     const CANARY = "CANARY-REQUESTED-KEY-7f3a9c1e5b2d4f60";
+    port.next.open.push(new Error(`provider said ${CANARY} about ${s.email} 6281234567890`));
     port.next.find.push(new Error(`provider said ${CANARY}`));
     port.next.currentKey.push(new Error(`GET /${CANARY} failed`));
     const results: unknown[] = [];
-    for (let i = 0; i < 3; i++) {
+    for (let i = 0; i < 4; i++) {
       const [open] = port.accounts.values();
       if (open) open.apiKey = CANARY;
       results.push(await runOnce(platform, { workerId: "T241" }));
-      if (i < 2) await due(id);
+      if (i < 3) await due(id);
       await admin.update(job).set({ nextAttemptAt: new Date(0) }).where(and(eq(job.kind, MENGANTAR_REQUEST_JOB), eq(job.status, "pending")));
     }
     expect((await req(id)).state).toBe("connected");
@@ -512,6 +519,7 @@ describe("T-241 the worker", () => {
     const rows = async (table: string) => (await admin.execute(sql`select row_to_json(t)::text as j from ${sql.identifier(table)} t`)).map((r) => (r as { j: string }).j).join("\n");
     const places: Record<string, string> = { results: JSON.stringify(results), logs: out.join("\n") };
     for (const t of ["store_mengantar_request", "store_mengantar_consent", "store_shipping_account", "audit_log", "mail_outbox", "system_log", "job"]) places[t] = await rows(t);
+    for (const where of ["logs", "job", "audit_log", "system_log"]) for (const personal of [s.email, "81234567890", "812-3456-7890", "Budi Pemilik"]) expect({ where, personal, leaked: places[where]!.includes(personal) }).toEqual({ where, personal, leaked: false });
     for (const [where, text] of Object.entries(places)) for (const form of [CANARY, Buffer.from(CANARY).toString("base64"), Buffer.from(CANARY).toString("hex")]) expect({ where, leaked: text.includes(form) }).toEqual({ where, leaked: false });
     expect(places.mail_outbox + places.audit_log + places.results, "our own id is for the provider only").not.toContain(externalId);
   });
@@ -541,6 +549,11 @@ describe("T-241 what the review found", () => {
       expect(await set({ sealedKey: other.sealedKey }), "another text under the same ring key").toBe("42501");
       expect(await set({ sealedKey: other.sealedKey, keyId: "t241", keyHint: "zzzz" }), "another hint").toBe("42501");
       expect(await set({ environment: "production" })).toBe("42501");
+      expect(await set({ keyId: "t241" }), "the ring key id alone").toBe("42501");
+      expect(await set({ keyFingerprint: "hmac:x" }), "the fingerprint alone").toBe("42501");
+      for (const ref of [null, randomUUID()]) expect(await set({ stepUpRef: ref }), "its proof").toBe("42501");
+      expect(await set({ sealedKey: other.sealedKey, keyId: "t241", stepUpRef: randomUUID() }), "its proof, beside a re-seal").toBe("42501");
+      expect(await set({ sealedKey: other.sealedKey, keyId: "t241", connectedVia: row.connectedVia === "request" ? "own_key" : "request" }), "how it arrived").toBe("42501");
       expect(await set({ sealedKey: null, keyId: null, sealedAt: null, keyFingerprint: null, keyHint: null, status: "needs_key" })).toBe("42501");
       expect((await account(x.storeId))!.sealedKey).toBe(row.sealedKey);
     }
@@ -606,12 +619,13 @@ describe("T-241 what the review found", () => {
     expect(await runMengantarRequest(platform, made, port)).toEqual({ state: "restricted" });
     expect(await account(b.storeId)).toBeUndefined();
 
-    // Leaves while the key is on its way: the database looks again when the key is written.
+    expect((await req(made)).providerAccountId, "the account stays on record, so no other store can take it").toBe([...port.accounts.values()].find((x) => x.email === b.email)!.accountId);
+
+    // Leaves while the key is on its way.
     const late = await ask(c);
-    await expect(runMengantarRequest(platform, late, during("currentKey", () => demote(c)))).rejects.toThrow("mengantar request failed: 42501");
+    expect(await runMengantarRequest(platform, late, during("currentKey", () => demote(c)))).toEqual({ state: "restricted" });
+    expect(await req(late)).toMatchObject({ resultCode: "owner_changed", connectedAt: null, leaseUntil: null });
     expect((await account(c.storeId))?.sealedKey ?? null).toBeNull();
-    await due(late);
-    expect(await runMengantarRequest(platform, late, port)).toEqual({ state: "restricted" });
   });
 
   it("a request that waits for a person holds its own environment only", async () => {
@@ -620,7 +634,15 @@ describe("T-241 what the review found", () => {
     port.next.open.push({ outcome: "restricted" });
     await runMengantarRequest(platform, id, port);
     expect((await req(id)).state).toBe("restricted");
-    expect(await code(ask(s, { environment: "production" }))).not.toBe("request_open");
+    const other = async (environment: string) => code(withStore(db, s.storeId, async (tx) => {
+      const ref = await proof(s.me);
+      await tx.execute(sql`update store_step_up_proof set consumed_at = now() where id = ${ref}::uuid`);
+      const [c] = await tx.execute<{ id: string }>(sql`insert into store_mengantar_consent (store_id, user_id, text_version, account_name, account_email, account_phone) values (${s.storeId}, ${s.ownerId}, 1, 'Budi', ${s.email}, '6281234567890') returning id`);
+      await tx.execute(sql`insert into store_mengantar_request (store_id, environment, consent_id, step_up_ref) values (${s.storeId}, ${environment}, ${c!.id}::bigint, ${ref}::uuid)`);
+    }));
+    expect(await other("sandbox"), "a second open one of the same environment").toBe("23505");
+    expect(await code(ask(s, { environment: "production" })), "not stopped by the one that waits").toBe("ok");
+    expect(await other("production")).toBe("23505");
     expect(await ask(s)).toBe(id);
   });
 
@@ -649,5 +671,141 @@ describe("T-241 what the review found", () => {
     expect(err).toBeInstanceOf(Error);
     expect(err!.message).toMatch(/^mengantar request failed: [A-Za-z0-9_]+$/);
     expect(err!.cause).toBeUndefined();
+  });
+
+  it("an owner whose login e-mail changed or is no longer verified gets no account and no key, at every stage", async () => {
+    for (const [slug, change] of [["ganti", { email: "baru@test.local" }], ["cabut", { emailVerified: false }]] as const) {
+      const move = (s: S) => admin.update(user).set(change.hasOwnProperty("email") ? { email: `baru-${s.storeId}@test.local` } : change).where(eq(user.id, s.ownerId));
+      const queued = await shop(`${slug}-a`), unknown = await shop(`${slug}-b`), late = await shop(`${slug}-c`);
+      const q = await ask(queued);
+      await move(queued);
+      const before = port.calls.length;
+      expect(await runMengantarRequest(platform, q, port)).toEqual({ state: "closed" });
+      expect(port.calls.length).toBe(before);
+      const u = await lost(unknown);
+      await move(unknown);
+      const opens = count("open");
+      expect(await runMengantarRequest(platform, u, port)).toEqual({ state: "closed" });
+      expect(count("open")).toBe(opens);
+      const l = await ask(late);
+      expect(await runMengantarRequest(platform, l, during("currentKey", () => move(late)))).toEqual({ state: "restricted" });
+      for (const s of [queued, unknown, late]) expect((await account(s.storeId))?.sealedKey ?? null).toBeNull();
+    }
+  });
+
+  it("the database asks for the owner, the verified address and a consent and proof of this transaction, from every login", async () => {
+    const s = await shop("toko-a");
+    const consent = (tx: Pick<typeof admin, "execute">) => tx.execute<{ id: string }>(sql`insert into store_mengantar_consent (store_id, user_id, text_version, account_name, account_email, account_phone) values (${s.storeId}, ${s.ownerId}, 1, 'Budi', ${s.email}, '6281234567890') returning id`);
+    const consume = (tx: Pick<typeof admin, "execute">, ref: string) => tx.execute(sql`update store_step_up_proof set consumed_at = now() where id = ${ref}::uuid`);
+    const insert = (tx: Pick<typeof admin, "execute">, id: string, ref: string) => tx.execute(sql`insert into store_mengantar_request (store_id, environment, consent_id, step_up_ref) values (${s.storeId}, 'sandbox', ${id}::bigint, ${ref}::uuid)`);
+    const whole = (ref: string) => code(admin.transaction(async (tx) => { await consume(tx, ref); await insert(tx, (await consent(tx))[0]!.id, ref); }));
+    const before = await proof(s.me); // refused attempts roll back, so it stays unused
+    expect(await whole(await issueSellerStepUp(s.me, SUBJECT)), "the proof of a pasted key").toBe("42501");
+    await admin.update(user).set({ emailVerified: false }).where(eq(user.id, s.ownerId));
+    expect(await whole(before), "not verified").toBe("42501");
+    await admin.update(user).set({ emailVerified: true }).where(eq(user.id, s.ownerId));
+    await demote(s);
+    expect(await whole(before), "not the owner").toBe("42501");
+    await admin.execute(sql`update membership set role = 'owner' where user_id = ${s.ownerId}`);
+    const [old] = await consent(admin);
+    const late = await proof(s.me);
+    expect(await code(admin.transaction(async (tx) => { await consume(tx, late); await insert(tx, old!.id, late); })), "a consent of before").toBe("42501");
+    const spent = await proof(s.me);
+    await consume(admin, spent);
+    expect(await code(admin.transaction(async (tx) => insert(tx, (await consent(tx))[0]!.id, spent))), "a proof of before").toBe("42501");
+    expect(await code(platform.execute(sql`insert into store_mengantar_request (store_id, environment, consent_id, step_up_ref) values (${s.storeId}, 'sandbox', ${old!.id}::bigint, ${spent}::uuid)`)), "the worker login has no insert").toBe("42501");
+    expect(await requests()).toEqual([]);
+    expect(await whole(before), "the control").toBe("ok");
+    for (const column of ["account_name", "account_phone"]) expect(await code(admin.execute(sql`update store_mengantar_consent set ${sql.identifier(column)} = '6281234567899'`))).toBe("42501");
+    expect(await code(admin.execute(sql`delete from store_mengantar_consent where id = ${old!.id}`))).toBe("42501");
+  });
+
+  it("a request moves only forward: over unknown before an outcome, never back to cancellable, never out of an account", async () => {
+    const s = await shop("toko-a");
+    const id = await ask(s);
+    const set = (v: ReturnType<typeof sql>) => code(platform.execute(sql`update store_mengantar_request set ${v} where id = ${id}`));
+    for (const state of ["key_pending", "restricted", "email_taken", "needs_input"]) expect(await set(sql`state = ${state}, provider_account_id = 'acc-1'`), state).toBe("42501");
+    expect(await set(sql`state = 'unknown'`), "without counting the attempt").toBe("42501");
+    expect(await set(sql`state = 'unknown', attempts = attempts + 3`)).toBe("ok");
+    expect(await set(sql`attempts = 0`), "more than the one a refusal of Bukalaris gives back").toBe("42501");
+    expect(await set(sql`state = 'key_pending', provider_account_id = 'acc 1'`), "not an id").toBe("23514");
+    expect(await set(sql`state = 'key_pending', provider_account_id = 'acc-1'`)).toBe("ok");
+    expect(await set(sql`state = 'restricted'`)).toBe("ok");
+    for (const state of ["queued", "unknown", "key_pending", "email_taken", "needs_input", "cancelled"]) expect(await set(sql`state = ${state}, generation = generation + 1`), state).toBe("42501");
+    await paste(s); // a pasted key ends also this one
+    expect((await req(id)).state).toBe("closed");
+  });
+
+  it("two workers that start at the same moment make one round and one account", async () => {
+    for (const slug of ["toko-a", "toko-b", "toko-c"]) {
+      const s = await shop(slug);
+      const id = await ask(s);
+      const before = count("open");
+      const states = (await Promise.all([1, 2, 3].map(() => runMengantarRequest(platform, id, port)))).map((r) => r.state);
+      expect(states).toContain("connected");
+      expect(count("open") - before).toBe(1);
+    }
+  });
+
+  it("an opened account that the lookup by our own id does not show is not used", async () => {
+    const s = await shop("toko-a");
+    const id = await ask(s);
+    port.next.open.push({ outcome: "opened", accountId: "acc-1" });
+    port.next.find.push({ outcome: "none" });
+    expect(await runMengantarRequest(platform, id, port)).toMatchObject({ state: "unknown" });
+    expect(await req(id)).toMatchObject({ providerAccountId: null });
+    expect(count("currentKey")).toBe(0);
+  });
+
+  it("two stores that are told the same account at the same time: one keeps it, the other waits for a person", async () => {
+    const a = await shop("toko-a"), b = await shop("toko-b");
+    const first = await ask(a), second = await ask(b);
+    for (let i = 0; i < 2; i++) port.next.open.push({ outcome: "opened", accountId: "acc-same" });
+    let here = 0, go!: () => void;
+    const both = new Promise<void>((r) => (go = r));
+    const same: MengantarAccountPort = { ...during("open", async () => {}), find: async () => { if (++here === 2) go(); await both; return { outcome: "found", accountId: "acc-same" }; }, currentKey: async () => ({ outcome: "key_pending" }) };
+    const out = await Promise.all([first, second].map((id) => runMengantarRequest(platform, id, same)));
+    expect(out.map((r) => r.state).sort()).toEqual(["key_pending", "restricted"]);
+    expect((await requests()).filter((r) => r.providerAccountId === "acc-same")).toHaveLength(1);
+    expect((await requests()).find((r) => r.state === "restricted")).toMatchObject({ resultCode: "account_conflict", leaseUntil: null });
+  });
+
+  it("the switch, the stop and a suspended store also hold back a request that is under way", async () => {
+    const a = await shop("toko-a"), b = await shop("toko-b");
+    const unknown = await lost(a), waiting = await ask(b);
+    port.next.currentKey.push({ outcome: "key_pending" });
+    await runMengantarRequest(platform, waiting, port);
+    await due(waiting);
+    const calls = port.calls.length;
+    const held = async (why: string) => { for (const [id, state] of [[unknown, "unknown"], [waiting, "key_pending"]] as const) expect(await runMengantarRequest(platform, id, port)).toEqual({ state, stopped: why }); };
+    await setting(false);
+    await held("paused");
+    await setting(true, true);
+    await held("blocked");
+    await setting(true);
+    await platform.update(store).set({ status: "suspended" });
+    await held("store_inactive");
+    await platform.update(store).set({ status: "active" });
+    vi.stubEnv("NODE_ENV", "production");
+    await held("paused");
+    vi.stubEnv("NODE_ENV", "test");
+    expect(port.calls.length).toBe(calls);
+    // Suspended while the key is on its way: not connected, and tried again later.
+    expect(await runMengantarRequest(platform, waiting, during("currentKey", () => platform.update(store).set({ status: "suspended" }).where(eq(store.id, b.storeId)).then(() => {})))).toMatchObject({ state: "key_pending", retryAfterMs: expect.any(Number) });
+    expect((await account(b.storeId))?.sealedKey ?? null).toBeNull();
+  });
+
+  it("a requested key is replaced and removed like any other, also by the version before", async () => {
+    const s = await shop("toko-a"), t = await shop("toko-b");
+    for (const x of [s, t]) await runMengantarRequest(platform, await ask(x), port);
+    await paste(s);
+    expect(await account(s.storeId)).toMatchObject({ connectedVia: "own_key", status: "active", revision: 2 });
+    const ref = await issueSellerStepUp(t.me, SUBJECT);
+    expect(await code(withStore(db, t.storeId, async (tx) => {
+      await tx.execute(sql`update store_step_up_proof set consumed_at = now() where id = ${ref}::uuid`);
+      await tx.execute(sql`update store_shipping_account set sealed_key = null, key_id = null, sealed_at = null, key_fingerprint = null, key_hint = null, status = 'needs_key', last_checked_at = null, last_result = null, step_up_ref = ${ref}::uuid where kind = 'seller_owned'`);
+    }))).toBe("ok");
+    await paste(t);
+    expect(await account(t.storeId)).toMatchObject({ connectedVia: "own_key", status: "active" });
   });
 });

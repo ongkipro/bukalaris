@@ -10,7 +10,7 @@ CREATE TABLE "store_mengantar_consent" (
 	"account_phone" text NOT NULL,
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
 	CONSTRAINT "store_mengantar_consent_store_id_uq" UNIQUE("store_id","id"),
-	CONSTRAINT "store_mengantar_consent_values_chk" CHECK ("store_mengantar_consent"."text_version" > 0 and length(btrim("store_mengantar_consent"."account_name")) between 3 and 100 and length("store_mengantar_consent"."account_email") between 3 and 254 and "store_mengantar_consent"."account_phone" ~ '^628[0-9]{7,12}$')
+	CONSTRAINT "store_mengantar_consent_values_chk" CHECK ("store_mengantar_consent"."text_version" > 0 and length(btrim("store_mengantar_consent"."account_name")) >= 3 and length("store_mengantar_consent"."account_name") <= 100 and length("store_mengantar_consent"."account_email") between 3 and 254 and "store_mengantar_consent"."account_phone" ~ '^628[0-9]{7,12}$')
 );
 --> statement-breakpoint
 CREATE TABLE "store_mengantar_request" (
@@ -36,7 +36,7 @@ CREATE TABLE "store_mengantar_request" (
 	CONSTRAINT "store_mengantar_request_step_up_uq" UNIQUE("step_up_ref"),
 	CONSTRAINT "store_mengantar_request_external_chk" CHECK ("store_mengantar_request"."environment" in ('sandbox', 'production') and "store_mengantar_request"."external_id" ~ ('^bukalaris:' || "store_mengantar_request"."environment" || ':[0-9a-f-]{36}$')),
 	CONSTRAINT "store_mengantar_request_state_chk" CHECK ("store_mengantar_request"."state" in ('queued', 'unknown', 'key_pending', 'restricted', 'connected', 'email_taken', 'needs_input', 'cancelled', 'closed')),
-	CONSTRAINT "store_mengantar_request_values_chk" CHECK ("store_mengantar_request"."attempts" >= 0 and "store_mengantar_request"."generation" >= 0 and coalesce("store_mengantar_request"."result_code", 'x') ~ '^[a-z_]{1,40}$' and coalesce("store_mengantar_request"."result_field", 'name') in ('name', 'email', 'phone') and length(coalesce("store_mengantar_request"."provider_account_id", 'x')) between 1 and 100),
+	CONSTRAINT "store_mengantar_request_values_chk" CHECK ("store_mengantar_request"."attempts" >= 0 and "store_mengantar_request"."generation" >= 0 and coalesce("store_mengantar_request"."result_code", 'x') ~ '^[a-z_]{1,40}$' and coalesce("store_mengantar_request"."result_field", 'name') in ('name', 'email', 'phone') and coalesce("store_mengantar_request"."provider_account_id", 'x') ~ '^\S{1,100}$'),
 	CONSTRAINT "store_mengantar_request_account_chk" CHECK (("store_mengantar_request"."state" not in ('key_pending', 'connected') or "store_mengantar_request"."provider_account_id" is not null) and ("store_mengantar_request"."state" = 'connected') = ("store_mengantar_request"."connected_at" is not null))
 );
 --> statement-breakpoint
@@ -107,8 +107,11 @@ BEGIN
   IF NEW.generation < OLD.generation OR (NEW.state IN ('cancelled', 'closed') AND NEW.generation = OLD.generation) THEN
     RAISE EXCEPTION 'the generation of a request only grows' USING ERRCODE = 'insufficient_privilege';
   END IF;
-  IF (NEW.state = 'cancelled' AND (OLD.state <> 'queued' OR OLD.attempts <> 0))
-     OR (NEW.state = 'connected' AND (OLD.state <> 'key_pending' OR NEW.connected_at <> pg_catalog.now()))
+  -- From `queued` the way leads over `unknown`, written before a call. A request with an account, or one that waits for a person, never looks as if it had none.
+  IF (OLD.state = 'queued' AND NEW.state NOT IN ('queued', 'unknown', 'cancelled', 'closed')) OR (OLD.state = 'queued' AND NEW.state = 'unknown' AND NEW.attempts <= OLD.attempts)
+     OR (OLD.state = 'restricted' AND NEW.state NOT IN ('restricted', 'closed')) OR NEW.attempts < OLD.attempts - 1
+     OR (NEW.state = 'cancelled' AND (OLD.state <> 'queued' OR OLD.attempts <> 0))
+     OR (NEW.state = 'connected' AND (OLD.state <> 'key_pending' OR NEW.connected_at IS DISTINCT FROM pg_catalog.now()))
      OR (NEW.state = 'queued' AND OLD.state IN ('key_pending', 'restricted')) OR (OLD.state = 'key_pending' AND NEW.state NOT IN ('key_pending', 'restricted', 'connected', 'closed')) THEN
     RAISE EXCEPTION 'a request cannot move from % to %', OLD.state, NEW.state USING ERRCODE = 'insufficient_privilege';
   END IF;
@@ -150,10 +153,12 @@ BEGIN
       NEW.connected_via := 'own_key';
       v_new := pg_catalog.to_jsonb(NEW);
     END IF;
-    -- The worker re-seals a stored key under another ring key and does nothing else with it (removing it would change the hint). That the text inside is the same cannot be seen from here.
+    -- The worker re-seals a stored key under another ring key and does nothing else with it (removing it would change the hint): envelope, ring key id and the
+    -- fingerprint that depends on it move together, everything that says whose key it is stays. That the text inside is the same cannot be seen from here.
     IF TG_OP = 'UPDATE' AND v_old->>'kind' = 'seller_owned' AND v_old->>'sealed_key' IS NOT NULL AND NOT v_app AND NOT pg_catalog.pg_has_role(session_user, 'bukalaris_owner', 'MEMBER')
-       AND ((v_new->>'key_hint', v_new->>'environment', v_new->>'kind') IS DISTINCT FROM (v_old->>'key_hint', v_old->>'environment', v_old->>'kind')
-            OR (v_new->>'sealed_key' IS DISTINCT FROM v_old->>'sealed_key' AND v_new->>'key_id' IS NOT DISTINCT FROM v_old->>'key_id')) THEN
+       AND ((v_new->>'key_hint', v_new->>'environment', v_new->>'step_up_ref', v_new->>'connected_via') IS DISTINCT FROM (v_old->>'key_hint', v_old->>'environment', v_old->>'step_up_ref', v_old->>'connected_via')
+            OR (v_new->>'sealed_key' IS DISTINCT FROM v_old->>'sealed_key') <> (v_new->>'key_id' IS DISTINCT FROM v_old->>'key_id')
+            OR (v_new->>'sealed_key' IS NOT DISTINCT FROM v_old->>'sealed_key' AND v_new->>'key_fingerprint' IS DISTINCT FROM v_old->>'key_fingerprint')) THEN
       RAISE EXCEPTION 'the worker only re-seals a stored key' USING ERRCODE = 'insufficient_privilege';
     END IF;
     v_fresh := v_new->>'sealed_key' IS NOT NULL AND (v_old->>'sealed_key' IS NULL OR v_old->>'connected_via' IS DISTINCT FROM v_new->>'connected_via');

@@ -75,7 +75,7 @@ export const storeMengantarConsent = pgTable("store_mengantar_consent", {
   createdAt: at("created_at").notNull().defaultNow(),
 }, (t) => [
   unique("store_mengantar_consent_store_id_uq").on(t.storeId, t.id),
-  check("store_mengantar_consent_values_chk", sql`${t.textVersion} > 0 and length(btrim(${t.accountName})) between 3 and 100 and length(${t.accountEmail}) between 3 and 254 and ${t.accountPhone} ~ '^628[0-9]{7,12}$'`),
+  check("store_mengantar_consent_values_chk", sql`${t.textVersion} > 0 and length(btrim(${t.accountName})) >= 3 and length(${t.accountName}) <= 100 and length(${t.accountEmail}) between 3 and 254 and ${t.accountPhone} ~ '^628[0-9]{7,12}$'`),
 ]);
 
 /**
@@ -114,7 +114,7 @@ export const storeMengantarRequest = pgTable("store_mengantar_request", {
   uniqueIndex("store_mengantar_request_account_uq").on(t.environment, t.providerAccountId).where(sql`${t.providerAccountId} is not null`),
   check("store_mengantar_request_external_chk", sql`${t.environment} in ('sandbox', 'production') and ${t.externalId} ~ ('^bukalaris:' || ${t.environment} || ':[0-9a-f-]{36}$')`),
   check("store_mengantar_request_state_chk", sql`${t.state} in ('queued', 'unknown', 'key_pending', 'restricted', 'connected', 'email_taken', 'needs_input', 'cancelled', 'closed')`),
-  check("store_mengantar_request_values_chk", sql`${t.attempts} >= 0 and ${t.generation} >= 0 and coalesce(${t.resultCode}, 'x') ~ '^[a-z_]{1,40}$' and coalesce(${t.resultField}, 'name') in ('name', 'email', 'phone') and length(coalesce(${t.providerAccountId}, 'x')) between 1 and 100`),
+  check("store_mengantar_request_values_chk", sql`${t.attempts} >= 0 and ${t.generation} >= 0 and coalesce(${t.resultCode}, 'x') ~ '^[a-z_]{1,40}$' and coalesce(${t.resultField}, 'name') in ('name', 'email', 'phone') and coalesce(${t.providerAccountId}, 'x') ~ '^\\S{1,100}$'`),
   check("store_mengantar_request_account_chk", sql`(${t.state} not in ('key_pending', 'connected') or ${t.providerAccountId} is not null) and (${t.state} = 'connected') = (${t.connectedAt} is not null)`),
 ]);
 

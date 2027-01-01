@@ -15,7 +15,7 @@ import { enforceLimits } from "../seller/commerce/checkout.ts";
 import { keyFingerprint, keyHint, sealCredential, unsealCredential, type CredentialPurpose } from "../shipping/credentials.ts";
 import { PROVIDER_ENVIRONMENTS, storeShippingAccount, type ProviderEnvironment } from "../shipping/schema-accounts.ts";
 import { storeShippingSync } from "../shipping/schema-fulfillment.ts";
-import { closeForPaste } from "../shipping/account-request.ts";
+import { assertRequesterCurrent, closeForPaste } from "../shipping/account-request.ts";
 import { fakeAutoLaris } from "./fake.ts";
 import { gatewayEnabled } from "./gateway.ts";
 import { FAKE_AREAS, fakeMengantar } from "./providers.ts";
@@ -416,6 +416,7 @@ export async function connectRequestedKey(db: Db, r: { storeId: number; storeNam
   await (await import("../shipping/sync.ts")).assertDedicatedAccount({ exec: db, storeId: r.storeId }, r.environment, apiKey);
   await withStore(db, r.storeId, async (tx) => {
     if (!(await settle(tx))) throw new DomainError("conflict", "Permintaan ini sudah berubah.");
+    await assertRequesterCurrent(tx, r);
     const row = await lockedAccount(tx, r.storeId, "mengantar", r.environment);
     if (row.status === "active" || row.revision !== r.accountRevision) throw new DomainError("conflict", "Akun ini baru saja diubah.");
     const fingerprint = keyFingerprint(PURPOSE.mengantar, apiKey);

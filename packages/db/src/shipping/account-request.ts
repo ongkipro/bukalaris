@@ -211,11 +211,11 @@ async function claim(db: Db, requestId: number, p: MengantarAccountPort | null):
     };
     const [account] = await tx.select({ status: SHIP.status, revision: SHIP.revision }).from(SHIP).where(and(eq(SHIP.storeId, r.storeId), eq(SHIP.kind, "seller_owned")));
     if (account?.status === "active") return end("closed", "own_key");
-    const [owner] = await tx.select({ id: user.id }).from(user).innerJoin(membership, and(eq(membership.userId, user.id), eq(membership.storeId, r.storeId), eq(membership.role, "owner"))).where(and(eq(user.id, r.userId), eq(user.email, r.email), eq(user.emailVerified, true)));
+    const owner = await requesterIsOwner(tx, r);
     // The money of the account goes to whoever holds that e-mail. An account that exists already waits for a person; after `unknown` the lookup decides.
     if (!owner && r.prior !== "unknown") return end(r.accountId ? "restricted" : "closed", "owner_changed");
     const [c] = await tx.update(REQ).set({ state: r.prior === "queued" ? "unknown" : r.prior, attempts: r.attempts + 1, generation: r.generation + 1, leaseUntil: inMs(LEASE_MS), nextTryAt: null, resultCode: null, updatedAt: now() }).where(eq(REQ.id, r.id)).returning({ attempts: REQ.attempts, generation: REQ.generation });
-    return { ...r, ...c!, ownerIsCurrent: !!owner, accountRevision: account?.revision ?? 0 };
+    return { ...r, ...c!, ownerIsCurrent: owner, accountRevision: account?.revision ?? 0 };
   });
 }
 
@@ -227,10 +227,11 @@ async function settle(exec: Executor, c: Claim, set: Partial<Record<keyof typeof
 
 /** What `result_code` can hold; any other code is only "it did not connect". */
 const resultCode = (code: string) => (/^[a-z_]{1,40}$/.test(code) ? code : "not_connected");
-/** The account ids the row can hold. Anything else is an answer that says nothing. */
-const usable = (r: { accountId?: string }) => r.accountId === undefined || (r.accountId.trim() !== "" && r.accountId.length <= 100);
+/** What the row can hold of an answer. Anything else is an answer that says nothing. */
+const usable = (r: { accountId?: string; field?: string }) => (r.accountId === undefined || /^\S{1,100}$/.test(r.accountId)) && (r.field === undefined || ["name", "email", "phone"].includes(r.field));
+const isDuplicate = (err: unknown) => ((err as { cause?: { code?: string } })?.cause?.code ?? (err as { code?: string })?.code) === "23505";
 
-const answer = async <T extends { outcome: string; accountId?: string }>(call: () => Promise<T>): Promise<T | { outcome: "unknown" }> => {
+const answer = async <T extends { outcome: string; accountId?: string; field?: string }>(call: () => Promise<T>): Promise<T | { outcome: "unknown" }> => {
   try {
     const r = await call();
     return usable(r) ? r : { outcome: "unknown" };
@@ -238,6 +239,15 @@ const answer = async <T extends { outcome: string; accountId?: string }>(call: (
     return { outcome: "unknown" }; // the text of the error is never read: it may carry what the provider said
   }
 };
+
+/** The consent belongs to that owner and that address; the store has to be open for it. Asked again in the transaction that stores the key. */
+export async function assertRequesterCurrent(tx: Tx, r: { storeId: number; userId: string; email: string }): Promise<void> {
+  const [s] = await tx.select({ status: store.status }).from(store).where(eq(store.id, r.storeId));
+  if (s?.status !== "active") throw new DomainError("store_inactive", "Toko ini sedang tidak aktif.");
+  if (!(await requesterIsOwner(tx, r))) throw new DomainError("owner_changed", "Pemilik atau email pemilik toko sudah berubah.");
+}
+const requesterIsOwner = async (tx: Tx, r: { storeId: number; userId: string; email: string }) =>
+  (await tx.select({ id: user.id }).from(user).innerJoin(membership, and(eq(membership.userId, user.id), eq(membership.storeId, r.storeId), eq(membership.role, "owner"))).where(and(eq(user.id, r.userId), eq(user.email, r.email), eq(user.emailVerified, true)))).length > 0;
 
 /** One round of a request: look up, open, prove the account is ours, fetch its key, connect. Every provider call is outside a transaction. */
 export async function runMengantarRequest(db: Db, requestId: number, p: MengantarAccountPort | null = mengantarAccountPort()): Promise<RequestRound> {
@@ -253,6 +263,15 @@ async function round(db: Db, requestId: number, p: MengantarAccountPort | null):
   if (!("externalId" in claimed) || !p) return claimed as RequestRound;
   const c = claimed;
   const done = async (state: MengantarRequestState, set: Parameters<typeof settle>[2] = {}): Promise<RequestRound> => ((await settle(db, c, { state, ...set })) ? { state } : { state: "superseded" });
+  /** Writes which account this request has; the index decides when two requests are told the same one at the same time. */
+  const keep = async (id: string, state: MengantarRequestState, set: Parameters<typeof settle>[2]): Promise<RequestRound> => {
+    try {
+      return await done(state, { providerAccountId: id, ...set });
+    } catch (err) {
+      if (isDuplicate(err)) return done("restricted", { resultCode: "account_conflict" });
+      throw err;
+    }
+  };
   const again = async (state: MengantarRequestState, code: string, atLeastMs = 0): Promise<RequestRound> => {
     const ms = Math.max(backoffMs(c.attempts), atLeastMs);
     return (await settle(db, c, { state, resultCode: code, nextTryAt: inMs(ms) })) ? { state, retryAfterMs: ms } : { state: "superseded" };
@@ -265,15 +284,17 @@ async function round(db: Db, requestId: number, p: MengantarAccountPort | null):
         return again(known(), "busy", Math.min(Math.max(Number.isFinite(r.retryAfterSec) ? r.retryAfterSec : 0, 1), 86_400) * 1000);
       case "restricted":
         return done("restricted", { resultCode: "restricted" });
-      case "blocked":
+      case "blocked": {
         // About Bukalaris, not about this store: its attempt does not count, and every other request stops at its next claim.
         // Only while the claim is current: an old answer does not stop everybody again after the stop was cleared.
-        return db.transaction(async (tx): Promise<RequestRound> => {
+        const ended = await db.transaction(async (tx): Promise<RequestRound> => {
           if (!(await settle(tx, c, { state: known(), resultCode: "blocked", attempts: c.attempts - 1 }))) return { state: "superseded" };
           await tx.update(providerLiveSetting).set({ accountRequestsBlockedAt: sql`coalesce(${providerLiveSetting.accountRequestsBlockedAt}, now())` }).where(eq(providerLiveSetting.provider, "mengantar"));
-          console.log(JSON.stringify({ ts: new Date().toISOString(), level: "error", event: "shipping.account_request.blocked", storeId: c.storeId }));
           return { state: known(), stopped: "blocked" };
         });
+        if (ended.stopped) console.log(JSON.stringify({ ts: new Date().toISOString(), level: "error", event: "shipping.account_request.blocked", storeId: c.storeId }));
+        return ended;
+      }
       default:
         return again(c.accountId ? "key_pending" : "unknown", "unknown");
     }
@@ -285,7 +306,7 @@ async function round(db: Db, requestId: number, p: MengantarAccountPort | null):
     const found = await answer(() => p.find(c.externalId));
     if (found.outcome === "found") [accountId, proven] = [found.accountId, true];
     else if (found.outcome !== "none") return refused(found);
-    if (!c.ownerIsCurrent) return done(accountId ? "restricted" : "closed", { resultCode: "owner_changed", generation: c.generation + 1 });
+    if (!c.ownerIsCurrent) return accountId ? keep(accountId, "restricted", { resultCode: "owner_changed" }) : done("closed", { resultCode: "owner_changed", generation: c.generation + 1 });
   }
   if (!accountId) {
     const opened = await answer(() => p.open({ externalId: c.externalId, name: c.name, email: c.email, phone: c.phone }));
@@ -307,7 +328,8 @@ async function round(db: Db, requestId: number, p: MengantarAccountPort | null):
     const [taken] = await db.select({ id: REQ.id }).from(REQ).where(and(eq(REQ.environment, c.environment), eq(REQ.providerAccountId, accountId!), ne(REQ.id, c.id))).limit(1);
     const [legacy] = await db.select({ id: SHIP.id }).from(SHIP).where(and(isNotNull(SHIP.mengantarSellerId), eq(SHIP.mengantarSellerId, accountId!), ne(SHIP.storeId, c.storeId))).limit(1);
     if (taken || legacy) return done("restricted", { resultCode: "account_conflict" });
-    if (!(await settle(db, c, { state: "key_pending", providerAccountId: accountId, leaseUntil: inMs(LEASE_MS) }))) return { state: "superseded" };
+    const kept = await keep(accountId!, "key_pending", { leaseUntil: inMs(LEASE_MS) });
+    if (kept.state !== "key_pending") return kept;
     c.accountId = accountId;
   }
   const key = await answer(() => p.currentKey(accountId!));
@@ -318,7 +340,7 @@ async function round(db: Db, requestId: number, p: MengantarAccountPort | null):
     return { state: "connected" };
   } catch (err) {
     if (!(err instanceof DomainError)) throw err;
-    if (err.code === "account_not_empty") return done("restricted", { resultCode: "account_not_empty" });
+    if (err.code === "account_not_empty" || err.code === "owner_changed") return done("restricted", { resultCode: err.code });
     return again("key_pending", resultCode(err.code));
   }
 }

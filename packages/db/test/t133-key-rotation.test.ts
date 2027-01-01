@@ -516,7 +516,7 @@ describe("T-133 shipping ring rotation keeps what names the key (SEC-22, D-63)",
     }
     await drain(); // what the saves queued runs under the configured rings
     const [gone, next] = stores.map((s) => s.storeId) as [number, number];
-    await platform.update(storeShippingAccount).set({ keyId: "gone" }).where(own(gone));
+    await admin.update(storeShippingAccount).set({ keyId: "gone" }).where(own(gone));
     await platform.update(storeShippingSync).set({ webhookKeyId: "gone" }).where(eq(storeShippingSync.storeId, gone));
     await platform.update(storePaymentAccount).set({ keyId: "gone" }).where(eq(storePaymentAccount.storeId, gone));
     vi.stubEnv("KEYRING_SHIPPING_CREDENTIALS", `t133:${newKey()},${SHIP_RING}`);
@@ -541,7 +541,7 @@ describe("T-133 shipping ring rotation keeps what names the key (SEC-22, D-63)",
     const s = await seller("t133-acct-only");
     await s.connect(KEY);
     await s.setSecret(SECRET);
-    await platform.update(storeShippingAccount).set({ keyId: "gone" }).where(own(s.storeId));
+    await admin.update(storeShippingAccount).set({ keyId: "gone" }).where(own(s.storeId));
     vi.stubEnv("KEYRING_SHIPPING_CREDENTIALS", `t133:${newKey()},${SHIP_RING}`);
     const log = vi.spyOn(console, "log").mockImplementation(() => {});
     await enqueuePlatform(platform, { kind: "shipping.credentials.reseal", key: `t133-${ts++}` });
@@ -567,7 +567,7 @@ describe("T-133 shipping ring rotation keeps what names the key (SEC-22, D-63)",
       const released = new Promise<void>((r) => (release = r));
       let held!: () => void;
       const holding = new Promise<void>((r) => (held = r));
-      const done = platform.transaction(async (tx) => {
+      const done = admin.transaction(async (tx) => {
         await tx.execute(sql`select id from public.store_shipping_account where store_id = ${storeId} and kind = 'seller_owned' for update`);
         await tx.execute(sql`update public.store_shipping_account set key_fingerprint = 'moved-by-job-23' where store_id = ${storeId} and kind = 'seller_owned'`);
         held();
