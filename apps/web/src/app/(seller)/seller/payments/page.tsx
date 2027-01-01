@@ -43,13 +43,14 @@ export default async function ProviderAccountsPage({ searchParams }: PageProps<"
       </section>
     );
   const hasGateway = gatewayEnabled();
+  const courierFirst = mengantarAccountRequest(scope); // before the accounts below: see the order in the service
   const [data, prefs, bank, terms, user, courier, settings] = await Promise.all([
-    sellerProviderAccounts(scope),
+    courierFirst.then(() => sellerProviderAccounts(scope)),
     hasGateway ? sellerPaymentPreferences(scope) : Promise.resolve(null),
     sellerBankTransfer(scope),
     sellerTermsStatus(scope),
     currentUser(),
-    mengantarAccountRequest(scope),
+    courierFirst,
     getStoreSettings(scope),
   ]);
   const mfa = !!user?.twoFactorEnabled;

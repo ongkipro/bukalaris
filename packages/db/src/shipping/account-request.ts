@@ -156,13 +156,17 @@ export type MengantarAccountView = {
 export async function mengantarAccountRequest(scope: SellerScope): Promise<MengantarAccountView> {
   requireRead(scope, "shipping.read");
   return withStore(scope.exec, scope.storeId, async (tx) => {
+    const owner = scope.role === "owner";
+    // The request before the account: the worker ends both at once, and a round that ends between the two reads then shows as still waiting, which the
+    // screen asks about again. The other way round it would show as ended without an account, for good.
+    const [row] = owner ? await tx.select({ ...STATUS, by: CONSENT.userId, sent: CONSENT.accountEmail }).from(REQ).innerJoin(CONSENT, and(eq(CONSENT.storeId, REQ.storeId), eq(CONSENT.id, REQ.consentId))).where(eq(REQ.storeId, scope.storeId)).orderBy(desc(REQ.id)).limit(1) : [];
+    const open = owner ? await openRequests(tx, scope.storeId) : [];
     const [account] = await tx.select({ status: SHIP.status, via: SHIP.connectedVia, environment: SHIP.environment }).from(SHIP).where(and(eq(SHIP.storeId, scope.storeId), eq(SHIP.kind, "seller_owned")));
     const connected = account?.status === "active";
-    if (scope.role !== "owner") return { connected };
-    const [row] = await tx.select({ ...STATUS, by: CONSENT.userId, sent: CONSENT.accountEmail }).from(REQ).innerJoin(CONSENT, and(eq(CONSENT.storeId, REQ.storeId), eq(CONSENT.id, REQ.consentId))).where(eq(REQ.storeId, scope.storeId)).orderBy(desc(REQ.id)).limit(1);
+    if (!owner) return { connected };
     const available = (await requestsStopped(tx)) === null;
     const viaRequest = connected && account?.via === "request";
-    const reconnect = !available || (connected && !viaRequest) || (await openRequests(tx, scope.storeId)).length > 0 ? [] : (await ownConnected(tx, scope)).map((r) => r.environment).filter((e) => !connected || e === account?.environment);
+    const reconnect = !available || (connected && !viaRequest) || open.length > 0 ? [] : (await ownConnected(tx, scope)).map((r) => r.environment).filter((e) => !connected || e === account?.environment);
     if (!row) return { connected, available, viaRequest, request: null, reconnect };
     const { by, sent, ...request } = row;
     return { connected, available, viaRequest, request: { ...request, email: by === scope.userId ? sent : null }, reconnect: [...new Set(reconnect)] };

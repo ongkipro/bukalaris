@@ -1087,6 +1087,21 @@ describe("T-241 part 2: the screens", () => {
     expect(await code(ask(t))).toBe("ok");
   });
 
+  it("a round that ends while the owner's screen is read never shows as ended without an account", async () => {
+    const { s, id } = await connected("toko-a");
+    await again(s);
+    let view: ReturnType<typeof mengantarAccountRequest> | undefined;
+    await admin.transaction(async (tx) => {
+      await tx.execute(sql`set local session_replication_role = replica`);
+      await tx.execute(sql`lock table store_mengantar_request in access exclusive mode`);
+      view = mengantarAccountRequest(s.me);
+      await new Promise((r) => setTimeout(r, 300)); // it waits at the request now
+      await tx.execute(sql`update store_mengantar_request set state = 'connected', connected_at = now() where id = ${id}`);
+      await tx.execute(sql`update store_shipping_account set sealed_key = 'x', key_id = 'x', sealed_at = now(), key_fingerprint = repeat('0', 64), key_hint = '0000', status = 'active' where store_id = ${s.storeId} and kind = 'seller_owned'`);
+    });
+    expect(await view).toMatchObject({ connected: true, request: { state: "connected" } });
+  });
+
   it("a key pasted at the same moment is seen by the database before a request is opened again", async () => {
     const { s, id } = await connected("toko-a");
     const sealed = (await account(s.storeId))!;
