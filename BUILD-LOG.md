@@ -3659,3 +3659,11 @@ the one failure was the sign-in limit above. Screens were read at 320 px and des
 - Browser: `t241-mengantar-account.spec.ts` at desktop and 320 px, 6 passed; t48, t105, shipping, t113, t116 at 320 px and t104, passed. The first run found a copy button of 24 px on a phone and a folding arrow that stood above a long title; both repaired (`disclosure.tsx` is shared).
 - Full database suite: 3,261 tests, 2 failed in `t48-copy-guard`: six new sentences outside the account screen named the courier provider. They say "akun kurir" now, as the others do; the guard is unchanged and passes.
 - The first CI run of #112 failed in `t241-mengantar-account` at 320 px, and it was right: the screen read the account before the request. A round that ended between the two reads showed "Belum terhubung" and the page stopped asking, although the store was connected. The request is read first now, in the service and on the page. The new database test holds the request table while the round ends, and failed with the old order; the order on the page itself has no test of its own.
+
+## 2027-01-01 — #112 merged, and staging without a password
+
+- #112 (`12d1ccfa`) merged with all eight checks green; the owner agreed to merge without a second review.
+- Owner request: no user name and password on staging. `scripts/staging-gateway.mjs` lets everybody in. The Owner console and the local mailbox answer 403 without the secret link of #111, because the demo passwords stand in this public repository and the operators on staging have no second factor yet.
+- `scripts/staging-gateway.test.mjs`: 8 passed. Broken on purpose, each time it failed: no private part at all, an unreadable path let through, dots and doubled slashes not undone, escapes undone only once.
+- Known limit: the two parts are closed by their address. The rest is demo data that any visitor can read and change.
+- No independent review was run.

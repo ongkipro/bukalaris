@@ -1,6 +1,6 @@
 # Bukalaris — status
 
-Updated: 2027-01-01. `main` is at `git log -1 origin/main` and holds T-159 to T-239 (#87 to #110) and part 1 of T-241; migrations up to `0077`. Repository PUBLIC on GitHub. **Online since 2026-12-31 at https://bukalaris.com, with one operator and no store yet.**
+Updated: 2027-01-01. `main` is at `git log -1 origin/main` and holds T-159 to T-239 (#87 to #110) and T-241 parts 1 and 2 (#112); migrations up to `0078`. Repository PUBLIC on GitHub. **Online since 2026-12-31 at https://bukalaris.com, with one operator and no store yet.**
 
 **Merged with #95 (`223e6e83`, 2026-12-30):** T-211 to T-217: encrypted offsite backup, flash price and video on landing pages, quantity price (migration `0068`), the gaps of a page-by-page audit, and a checkout with less text and no affiliate code (D-113), and a phone view with a bottom bar and a sticky order button (D-114), and landing pages without a FAQ (D-115). Checks are in `BUILD-LOG.md` 2026-12-29. The owner confirmed D-112 (quantity price) on 2026-12-29.
 
@@ -22,7 +22,7 @@ Updated: 2027-01-01. `main` is at `git log -1 origin/main` and holds T-159 to T-
 
 **Merged with #106 to #108 (2027-01-01):** cash on delivery that never changes by itself (D-132), a cancelled order that gives its flash sale quota back (T-238, D-133, migration `0075`), and no store registered with the courier aggregator by itself (T-239, migration `0076`). All three are on staging and were tried there.
 
-**Resume point (Round 4, 2027-01-01).** The old Partner code left the repository (T-240, #109). A store can ask for a Mengantar account: part 1 (database, services, worker) works against a fake only and is switched off (T-241, ADR-0018, migration `0077`); part 2, the screens and the switch (D-135, migration `0078`), is built, reviewed once and repaired, and not merged. For production, in order: (1) the owner tries cash on delivery, bank transfer, cancelling and the voucher on a phone; (2) one production deploy, asked first: `docs/reviews/2026-12-31-production-go-no-go.md`; (3) the owner's answers of that sheet. New findings go to `docs/TASKS.md` (T-235). Production still runs `0bd70434`.
+**Resume point (Round 4, 2027-01-01).** The old Partner code left the repository (T-240, #109). A store can ask for a Mengantar account: part 1 (database, services, worker) works against a fake only and is switched off (T-241, ADR-0018, migration `0077`); part 2, the screens and the switch (D-135, migration `0078`), is merged (#112), reviewed once and repaired; the switch is off. For production, in order: (1) the owner tries cash on delivery, bank transfer, cancelling and the voucher on a phone; (2) one production deploy, asked first: `docs/reviews/2026-12-31-production-go-no-go.md`; (3) the owner's answers of that sheet. New findings go to `docs/TASKS.md` (T-235). Production still runs `0bd70434`.
 
 **Production, prepared on 2026-12-24:** the server with Coolify, PostgreSQL 17 without a public port (five roles; 50 migrations then, 72 since the first deploy), hourly backups on the server with a proven restore and an encrypted copy outside it since 2026-12-31, the application's settings, and the sender domain for mail (D-106). Procedure and order: `docs/DEPLOY-COOLIFY.md`.
 
