@@ -87,7 +87,7 @@ docs/*
 | `packages/db/src/*/*` | 212 |
 | `packages/db/src/*/*/*.ts` | 60 |
 | `packages/db/docker/*` | 3 |
-| `scripts/*` | 23 |
+| `scripts/*` | 24 |
 | `docs/*` | 33 |
 
 <!-- codemap:inventory:end -->
@@ -184,6 +184,7 @@ docs/*
 - Add a new database table with RLS and grants (tambah tabel baru): [packages/db/src/platform/isolation-registry.ts](packages/db/src/platform/isolation-registry.ts) — every table and every `SECURITY DEFINER` function needs an entry; then regenerate the GRANT block of `packages/db/drizzle-pending/t59-contract.sql`.
 - Deploy to production (deploy, rilis, Coolify): [docs/DEPLOY-COOLIFY.md](docs/DEPLOY-COOLIFY.md) — a deploy is started by hand after the owner agrees; automatic deploy stays off.
 - Start or refresh the staging site (staging, uji coba sebelum produksi): [scripts/staging.sh](scripts/staging.sh) — demo data open to everybody, the Owner console behind a secret link, with every provider simulated; never give it a real key.
+- Bring the staging demo data to another computer (pindah data demo staging ke device lain, tanpa akses server bagi penerima): [scripts/staging-data.sh](scripts/staging-data.sh) — `export` over SSH into one bundle, `load` into a new local database; never overwrites.
 - Check production secrets, environment configuration, and compose stack: [packages/db/src/platform/production-config.ts](packages/db/src/platform/production-config.ts) — paired with `platform/boot-secrets.ts` and `docker-compose.production.yml` to refuse startup on invalid secrets, hosts, mail, or upload paths.
 - Run database backups, health checks, and restore rehearsals with erasure replay (cadangan database, pulihkan data): [scripts/db-restore-rehearsal.sh](scripts/db-restore-rehearsal.sh) — restores atomic `scripts/db-backup.sh` dumps, replays privacy erasures, and verifies the isolation registry.
 - Run unit, RLS integration, migration, map, and browser E2E tests: [packages/db/test](packages/db/test) — `pnpm verify` in `package.json` chains ops, migration, map, lint, typecheck, Vitest, build, and Playwright (`apps/web/e2e`).
@@ -921,6 +922,7 @@ Route-by-route inventory, service links, capabilities, and status live in the co
 - [scripts/production-env.sh](scripts/production-env.sh): generates fresh production secrets into a new `0600` file outside Git without printing any secret values.
 - [scripts/staging-gateway.mjs](scripts/staging-gateway.mjs): the public door of the staging stack: open to everybody, except the Owner console and the mailbox, which need the 30-day cookie of the secret link; passes requests on as localhost, so the simulations stay on; puts the public address in pages and counts the length of React's long text rows again.
 - [scripts/staging-gateway.test.mjs](scripts/staging-gateway.test.mjs): the door of staging: what is open, what needs the link, expired and forged cookies, that the app never sees the gateway's cookie, and that the rows of a page stay readable after the address is replaced.
+- [scripts/staging-data.sh](scripts/staging-data.sh): `export` writes the staging database and uploaded files into one bundle; `load` restores a bundle into a new database of the compose Postgres.
 - [scripts/staging.sh](scripts/staging.sh): `up`, `reset`, `down` and `link` (the secret sign-in link) of the staging stack; makes its secrets once, outside the checkout.
 - [scripts/db-backup.sh](scripts/db-backup.sh): atomic `pg_dump -Fc` backup into `var/backups/`, readability proof via `pg_restore --list`, and age-based retention pruning.
 - [scripts/db-backup-health.sh](scripts/db-backup-health.sh): self-contained Bash monitor checking latest backup age, offsite marker, and retention pruning status.

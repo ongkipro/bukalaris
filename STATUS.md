@@ -22,7 +22,8 @@ Waiting for the owner, not started: any clean-up of old worktrees, build caches 
 1. `git clone git@github.com:ongkipro/bukalaris.git && cd bukalaris` (or `git pull` on an existing clone of `main`).
 2. Node 24, pnpm (version in `package.json`), Docker. Then the commands in `AGENTS.md` "Commands": `pnpm install`, `docker compose up -d db`, copy `.env.example` to `.env`, `pnpm db:migrate`, `pnpm db:seed`, `pnpm dev`.
 3. Not in the repository, move by a private channel when needed: server and deploy access, application secrets, backup key and private partner notes. Local development needs none of them.
-4. Read first: this file, `docs/TASKS.md` (open-task index), `BUILD-LOG.md` (end), `CODEMAP.md`.
+4. The staging demo data (optional): someone with server access runs `STAGING_SSH=user@host scripts/staging-data.sh export`, and hands the bundle over privately; the receiver runs `docker compose up -d db` and `scripts/staging-data.sh load <bundle>`, without server access.
+5. Read first: this file, `docs/TASKS.md` (open-task index), `BUILD-LOG.md` (end), `CODEMAP.md`.
 
 **Merged with #95 (`223e6e83`, 2026-12-30):** T-211 to T-217: encrypted offsite backup, flash price and video on landing pages, quantity price (migration `0068`), the gaps of a page-by-page audit, and a checkout with less text and no affiliate code (D-113), and a phone view with a bottom bar and a sticky order button (D-114), and landing pages without a FAQ (D-115). Checks are in `BUILD-LOG.md` 2026-12-29. The owner confirmed D-112 (quantity price) on 2026-12-29.
 
