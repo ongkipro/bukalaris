@@ -3709,3 +3709,8 @@ the one failure was the sign-in limit above. Screens were read at 320 px and des
 - Checked: typecheck, lint, codemap, colour contrast, partner exposure; `public-site`, `ui-public`, `t125`, `t228` and `host-mode-two-root` at 320 px and desktop (before the three text repairs; `public-site` and `ui-public` again after them); screenshots at 390 and 1366 px. No independent review was run.
 - Measured: no sideways scroll at 390 and 1366; the hero ends at 645 px (390x844) and 864 px (1366x900); `/fitur` is 4,395 px at 390 (was 5,760; aim 4,200, not reached).
 
+## 2027-01-02 — Staging demo data on another computer
+
+- `scripts/staging-data.sh`: `export` takes the staging database and uploaded files into one bundle over SSH (reads only); `load` restores it into a new local database and refuses an existing one.
+- Checked: exported from staging (20 MB) and loaded into a scratch database on the RAM test server: 6 stores, 78 products, 547 orders, 751 files; the app role without a store context saw 0 products; a second load was refused. Not checked: the compose database itself and the app running on a loaded copy.
+
